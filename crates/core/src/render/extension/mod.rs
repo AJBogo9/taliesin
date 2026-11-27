@@ -205,8 +205,7 @@ fn input_shortcode(
     // Derive the control's DOM id from its reactive name, not the source line, so the
     // block's content-hash `data-block-id` stays stable when an edit above shifts the line.
     // A line-based id (the old `tali-in-<line>`) re-hashes the block on any shift, forcing a live
-    // re-render that discards the control's DOM/JS state (and, in a deck, defeats the
-    // section-signature re-mount that keeps untouched slides alive). Deduped so two controls
+    // re-render that discards the control's DOM/JS state. Deduped so two controls
     // binding the same name still get unique ids; an anonymous control (no name, hence no
     // reactive identity to preserve) keeps the line-based fallback.
     let ctrl_id = if name.is_empty() {

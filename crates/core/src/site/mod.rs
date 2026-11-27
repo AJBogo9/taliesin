@@ -549,9 +549,9 @@ impl Site {
     }
 
     /// The page whose source file is `input`, or `None` when this project publishes no such
-    /// page — which is a real answer, not a lookup failure: a deck held out of `pages`, a
-    /// `draft: true` chapter, an `_includes/` partial and a file in a sibling directory all
-    /// land here, and none of them may be linted as a page of this site.
+    /// page. That is a real answer, not a lookup failure: a `draft: true` chapter, an
+    /// `_includes/` partial and a file in a sibling directory all land here, and none of them
+    /// may be linted as a page of this site.
     ///
     /// Compared by canonical path, because the caller's path and `Page.input` reach this
     /// from different directions (a CLI argument as typed, an editor's absolute URI, a root

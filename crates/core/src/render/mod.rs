@@ -95,12 +95,9 @@ mod image_meta;
 use image_meta::ImageAnnotator;
 // The executor sizes a cell's embedded figures as it wraps the output (`exec.rs`).
 pub use image_meta::size_embedded_pngs;
-// Text projection: a plain-text VIEW of the block model, not an output format. Named for
-// the `read` verb until wave 9 cut it, and documented as reached via a
-// `RenderedDoc::body_text()` that no longer exists anywhere in the tree. Its live
-// consumers are `indexable_text` and `heading_text` below.
+// Visible-text extraction: `indexable_text` and `heading_text` below.
 mod text;
-// The search index's text extraction, shared with the `read`/TOC/slug path above rather
+// The search index's text extraction, shared with the TOC/slug path rather
 // than re-derived in `site/` (where a weaker copy silently indexed KaTeX three times).
 pub(crate) use text::{heading_text, indexable_text};
 mod theme;
@@ -229,7 +226,7 @@ pub(crate) fn render_numbers_scoped_with_site(
     render_doc_with_includes_impl(src, base_dir, chapter, None, site, true)
 }
 
-/// Render one **invoked** document: `build`, `preview`, `check`, `read`, `map` or the LSP
+/// Render one **invoked** document: `build`, `preview` or the LSP
 /// handed a single `.tmd` rather than a project directory.
 ///
 /// The one place the single-document containment root is decided (see
@@ -262,7 +259,7 @@ fn render_doc_with_includes_impl(
 ) -> RenderedDoc {
     let (expanded, origins, include_warnings) =
         crate::includes::resolve_warned_in(src, base_dir, root);
-    // Declarative shortcodes (`{{< embed >}}` / `{{< video >}}` / `{{< input >}}`)
+    // Declarative shortcodes (`{{< input >}}`)
     // expand after includes, line-preserving so `origins` stays valid. A `{{< name >}}`
     // that no built-in declares is left verbatim but reported, so a typo'd shortcode
     // doesn't ship silently as literal text.
@@ -1336,8 +1333,6 @@ fn render_internal_impl(
     // No gathered endnote section: each note renders beside its own reference (see the
     // splice in the walk above). Keeping a trailing list as well would put every note's
     // text in the DOM twice, which Ctrl-F and the search index would each report twice.
-    // (There were four text projections when this was written; `taliesin read`, `skim.rs`
-    // and `llms-full.txt` have all since been cut, leaving the index.)
     // A visible title block. It is a generated block (no sourcepos), so it rides the
     // block model + diff like the References section.
     // A dated document is an article (a post), which gates the standalone `og:type`. An

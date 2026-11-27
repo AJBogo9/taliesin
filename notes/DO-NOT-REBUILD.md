@@ -241,7 +241,9 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
     file had already gone with the verb. `exec::cell_cache_keys` was extracted for it and went too.
     The 2026-07-18 DX audit's "make caching legible" item is **open again**, and the honest place
     for it is the preview, not the editor.
-  - **220** the `check --explain` cause+fix is in the **hover**, merged under the token's own answer.
+  - **220** the `check --explain` cause+fix went into the **hover**, under the token's own answer.
+    Since 2026-11-27 hover repeats no diagnostic at all: VS Code shows a squiggle's message in
+    the same hover box, so the echo printed it twice. **Do not re-add it.**
   - **222** the 3.17 pull model (`lsp_diag.rs`). **Push or pull, never both** — a pull client keeps
     those results in its own collection, so a server doing both doubles every finding. `resultId` is
     folded out of the project stat stamps + the buffer text, so `vscode-languageclient`'s 2-second

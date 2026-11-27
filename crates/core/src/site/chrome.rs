@@ -1074,11 +1074,10 @@ mod tests {
 
     // --- `logo:` — the brand image, on all three brand slots (item 74) -----------------
     //
-    // Decks have carried a front-matter `logo:` since the deck-chrome overlay
-    // (`render::deck::deck_overlay_html`); the website navbar and the book topbar/drawer
-    // were text-only, so a branded book or site was impossible. The same key name now
-    // reaches all three, and the brand link is the only place it lands: one image slot,
-    // no size/position sub-keys (`.tali-brand-logo` in site.css owns the sizing).
+    // The website navbar and the book topbar/drawer were text-only, so a branded book or
+    // site was impossible. `logo:` reaches all three brand slots, and the brand link is
+    // the only place it lands: one image slot, no size/position sub-keys
+    // (`.tali-brand-logo` in site.css owns the sizing).
     //
     // Needle the WHOLE `<a …><img …></a>` construct in these, never a bare `logo`
     // substring: every page inlines the entire CSS + JS payload, so a loose `contains`
@@ -1383,7 +1382,7 @@ mod tests {
     fn a_blank_title_still_leaves_the_logo_link_an_accessible_name() {
         // The logo IS the link's content, so `alt=""` would leave a link with no
         // accessible name at all — the failure a decorative empty alt is correct for
-        // everywhere else (the deck overlay's standalone logo included).
+        // everywhere else.
         let html = site_with("brandlogonotitle", "title: \"  \"\nlogo: brand.svg\n");
         assert!(
             html.contains("<img class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"Home\" />"),
