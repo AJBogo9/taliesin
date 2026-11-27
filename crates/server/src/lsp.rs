@@ -228,10 +228,6 @@ fn main_loop(
     // Separate from `project` above because it is the one memo on the per-keystroke path:
     // see `lsp_project::SiteCache` for the measurement that makes it mandatory.
     let mut sites = crate::lsp_project::SiteCache::new();
-    // The last diagnostics published for each open buffer — what the editor is showing right
-    // now. Read by hover, so a hover over a squiggle answers with the finding under it.
-    let mut published: std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Diagnostic>> =
-        std::collections::HashMap::new();
     // Which FOREIGN URIs (include partials) each open buffer's last publish reached, so a
     // re-publish can retract the ones that no longer carry diagnostics: nothing else ever
     // publishes for a partial the editor has not opened. See `publish`.
@@ -264,15 +260,7 @@ fn main_loop(
                     for uri in pending.take() {
                         if let Some(text) = docs.get(&uri) {
                             match crate::serve::guarded(|| {
-                                publish(
-                                    connection,
-                                    &docs,
-                                    &mut sites,
-                                    &mut published,
-                                    &mut foreign,
-                                    &uri,
-                                    text,
-                                )
+                                publish(connection, &docs, &mut sites, &mut foreign, &uri, text)
                             }) {
                                 Ok(Ok(())) => {}
                                 Ok(Err(e)) => crate::log::error(&format!(
@@ -352,14 +340,7 @@ fn main_loop(
                 // it should.
                 let (id, method) = (req.id.clone(), req.method.clone());
                 let failure = match crate::serve::guarded(|| {
-                    handle_request(
-                        connection,
-                        &docs,
-                        &mut project,
-                        &mut sites,
-                        &mut published,
-                        req,
-                    )
+                    handle_request(connection, &docs, &mut project, &mut sites, req)
                 }) {
                     Ok(Ok(())) => None,
                     // JSON-RPC InvalidParams.
@@ -399,7 +380,6 @@ fn main_loop(
                         connection,
                         &mut docs,
                         &mut sites,
-                        &mut published,
                         &mut foreign,
                         &mut pending,
                         debounce,
@@ -539,12 +519,10 @@ pub(crate) const PANIC_PROBE_TEXT: &str = "taliesin-test-panic-in-publish";
 
 /// Dispatch a text-document notification: keep the open-buffer store current and
 /// (re)publish diagnostics for the affected buffer.
-#[allow(clippy::too_many_arguments)]
 fn handle_notification(
     connection: &Connection,
     docs: &mut std::collections::HashMap<lsp_types::Url, String>,
     sites: &mut crate::lsp_project::SiteCache,
-    published: &mut std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Diagnostic>>,
     foreign: &mut std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Url>>,
     pending: &mut PendingPublishes,
     debounce: std::time::Duration,
@@ -572,15 +550,7 @@ fn handle_notification(
         if p.text_document.language_id == "taliesin" || is_tmd_uri(&p.text_document.uri) {
             let uri = p.text_document.uri;
             docs.insert(uri.clone(), p.text_document.text);
-            publish(
-                connection,
-                docs,
-                sites,
-                published,
-                foreign,
-                &uri,
-                &docs[&uri],
-            )?;
+            publish(connection, docs, sites, foreign, &uri, &docs[&uri])?;
         } else {
             crate::log::warn(&format!(
                 "lsp: ignoring {} (languageId {:?} is not `taliesin` and the path is not .tmd)",
@@ -623,7 +593,6 @@ fn handle_notification(
     } else if method == DidCloseTextDocument::METHOD {
         let p: DidCloseTextDocumentParams = serde_json::from_value(notif.params)?;
         docs.remove(&p.text_document.uri);
-        published.remove(&p.text_document.uri);
         // Before the clear below, or a window that closes after this would re-publish
         // diagnostics for a buffer that is gone.
         pending.forget(&p.text_document.uri);
@@ -633,27 +602,24 @@ fn handle_notification(
         // The foreign URIs this buffer's publishes reached are ours to retract too,
         // except one the author has open in its own right: its own publishes govern it.
         if let Some(targets) = foreign.remove(&p.text_document.uri) {
-            retract_foreign(connection, docs, published, targets)?;
+            retract_foreign(connection, docs, targets)?;
         }
     }
     Ok(())
 }
 
-/// Retract a parent's foreign publishes at `uris`: remove each from `published` AND send
-/// the empty publish, always together (splitting the pair desyncs hover from the
-/// squiggles), skipping any URI the author has open in its own right (its own publishes
-/// govern it, and `did_close` empties it when it goes).
+/// Retract a parent's foreign publishes at `uris` by sending each the empty publish,
+/// skipping any URI the author has open in its own right (its own publishes govern it, and
+/// `did_close` empties it when it goes).
 fn retract_foreign(
     connection: &Connection,
     docs: &std::collections::HashMap<lsp_types::Url, String>,
-    published: &mut std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Diagnostic>>,
     uris: impl IntoIterator<Item = lsp_types::Url>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     for t in uris {
         if docs.contains_key(&t) {
             continue;
         }
-        published.remove(&t);
         publish_diagnostics(connection, &t, Vec::new())?;
     }
     Ok(())
@@ -661,13 +627,11 @@ fn retract_foreign(
 
 /// Answer a request from the open-buffer store. Only `textDocument/definition` is handled;
 /// any other request gets a `MethodNotFound` reply so the client never hangs waiting.
-#[allow(clippy::too_many_arguments)]
 fn handle_request(
     connection: &Connection,
     docs: &std::collections::HashMap<lsp_types::Url, String>,
     project: &mut crate::lsp_project::ProjectCache,
     sites: &mut crate::lsp_project::SiteCache,
-    published: &mut std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Diagnostic>>,
     req: lsp_server::Request,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use lsp_types::request::{
@@ -714,9 +678,7 @@ fn handle_request(
         let params: lsp_types::HoverParams = serde_json::from_value(req.params)?;
         lsp_server::Response {
             id: req.id,
-            result: Some(serde_json::to_value(resolve_hover(
-                docs, project, published, &params,
-            ))?),
+            result: Some(serde_json::to_value(resolve_hover(docs, project, &params))?),
             error: None,
         }
     } else if req.method == DocumentSymbolRequest::METHOD {
@@ -869,93 +831,15 @@ pub(crate) const CELL_REGIONS_METHOD: &str = "taliesin/cellRegions";
 /// going with the verb, which is the doctrine anyway: editor intelligence lives in the LSP.
 pub(crate) const SITE_MAP_METHOD: &str = "taliesin/siteMap";
 
-/// Hover: the token under the cursor, plus the message of any diagnostic that covers it.
-///
-/// The two are merged rather than chosen between, because a hover is the one surface where
-/// both questions get asked at the same position — "what is `@fig-2`" and "why is it
-/// squiggled". The diagnostic is a *section under* the token's answer, never in place of it.
-///
-/// The message is the whole explanation now. It used to be joined by a catalogued cause + fix
-/// for the diagnostic's `TAL-*` code, and both went with that catalogue on 2026-08-08: every
-/// message that has a mechanical fix already names it inline (a did-you-mean), so the second
-/// body was mostly a restatement to keep true.
-fn resolve_hover(
-    docs: &std::collections::HashMap<lsp_types::Url, String>,
-    project: &mut crate::lsp_project::ProjectCache,
-    published: &std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Diagnostic>>,
-    params: &lsp_types::HoverParams,
-) -> Option<lsp_types::Hover> {
-    use lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
-
-    let uri = &params.text_document_position_params.text_document.uri;
-    let pos = params.text_document_position_params.position;
-    let token = token_hover(docs, project, params);
-    // The diagnostics the editor is *currently showing* for this buffer, not a fresh lint: it
-    // is the squiggle under the pointer that the author is asking about, and re-linting here
-    // would put a whole-project walk on the pointer-move path.
-    let empty = Vec::new();
-    let diagnostics = published.get(uri).unwrap_or(&empty);
-    let range = crate::lsp_diag::narrowest_range_at(diagnostics, pos);
-    // Innermost first, deduplicated on the text: a precise token span is a better answer than
-    // the whole-line squiggle it sits inside, and two providers can publish the same sentence.
-    let mut covering: Vec<&lsp_types::Diagnostic> = diagnostics
-        .iter()
-        .filter(|d| d.source.as_deref() == Some(crate::lint::LSP_SOURCE))
-        .filter(|d| d.range.start <= pos && pos <= d.range.end)
-        .collect();
-    covering.sort_by_key(|d| {
-        (
-            d.range.end.line - d.range.start.line,
-            d.range
-                .end
-                .character
-                .saturating_sub(d.range.start.character),
-        )
-    });
-    let mut messages: Vec<&str> = Vec::new();
-    for d in covering {
-        if !messages.contains(&d.message.as_str()) {
-            messages.push(&d.message);
-        }
-    }
-    if messages.is_empty() {
-        return token;
-    }
-    let body = messages.join("\n\n---\n\n");
-    match token {
-        Some(t) => {
-            let head = match t.contents {
-                HoverContents::Markup(m) => m.value,
-                // Neither other variant is ever constructed below; keep the diagnostic
-                // rather than dropping it if that ever changes.
-                _ => String::new(),
-            };
-            Some(Hover {
-                contents: HoverContents::Markup(MarkupContent {
-                    kind: MarkupKind::Markdown,
-                    value: format!("{head}\n\n---\n\n{body}"),
-                }),
-                range: t.range,
-            })
-        }
-        // No token here, only a squiggle: highlight the diagnostic's own span so the tooltip
-        // is anchored to something rather than floating.
-        None => Some(Hover {
-            contents: HoverContents::Markup(MarkupContent {
-                kind: MarkupKind::Markdown,
-                value: body,
-            }),
-            range,
-        }),
-    }
-}
-
 /// Resolve hover for the token under the cursor: an xref's rendered label + number, a
 /// front-matter key's documentation, or a citation's BibTeX entry. `None` when the token
 /// resolves to nothing (an unknown xref, an undocumented key, a missing/absent `.bib` entry)
 /// or is not a hoverable kind (an include path is go-to-definition only, mirroring the
 /// companion). Markdown content, ranged to the token so the editor highlights it.
-fn token_hover(
+///
+/// A diagnostic under the pointer is not repeated here: the editor already shows a squiggle's
+/// message in the same hover box.
+fn resolve_hover(
     docs: &std::collections::HashMap<lsp_types::Url, String>,
     project: &mut crate::lsp_project::ProjectCache,
     params: &lsp_types::HoverParams,
@@ -1686,12 +1570,7 @@ fn is_tmd_uri(uri: &lsp_types::Url) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("tmd"))
 }
 
-/// Lint `text` as the document at `uri`, publish the result, and remember it.
-///
-/// Remembered because two later readers need the diagnostics the editor is *currently
-/// showing*, not a fresh lint of their own: hover, to put the `--explain` body under the
-/// squiggle the pointer is on, and the pull-diagnostic arms, which must not contradict the
-/// squiggles in the window above the Problems panel.
+/// Lint `text` as the document at `uri` and publish the result.
 ///
 /// A diagnostic a validator located into an INCLUDE PARTIAL publishes under the partial's
 /// own URI (`publishDiagnostics` may target any URI), never on this buffer at the
@@ -1710,7 +1589,6 @@ fn publish(
     connection: &Connection,
     docs: &std::collections::HashMap<lsp_types::Url, String>,
     sites: &mut crate::lsp_project::SiteCache,
-    published: &mut std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Diagnostic>>,
     foreign: &mut std::collections::HashMap<lsp_types::Url, Vec<lsp_types::Url>>,
     uri: &lsp_types::Url,
     text: &str,
@@ -1725,7 +1603,6 @@ fn publish(
     // read-only preview: no broken cross-page anchors at all, and broken links described by
     // a rule that does not apply to a site page.
     let routed = crate::lsp_diag::diagnose_file(sites, &path, text);
-    published.insert(uri.clone(), routed.own.clone());
     publish_diagnostics(connection, uri, routed.own)?;
     let mut reached: Vec<lsp_types::Url> = Vec::new();
     for (fpath, diags) in routed.foreign {
@@ -1735,7 +1612,6 @@ fn publish(
         if docs.contains_key(&furi) {
             continue;
         }
-        published.insert(furi.clone(), diags.clone());
         publish_diagnostics(connection, &furi, diags)?;
         reached.push(furi);
     }
@@ -1743,7 +1619,7 @@ fn publish(
     // one the author has open in its own right: its own publishes govern it now.
     if let Some(prev) = foreign.remove(uri) {
         let stale = prev.into_iter().filter(|s| !reached.contains(s));
-        retract_foreign(connection, docs, published, stale)?;
+        retract_foreign(connection, docs, stale)?;
     }
     if !reached.is_empty() {
         foreign.insert(uri.clone(), reached);
@@ -1803,21 +1679,14 @@ mod tests {
     }
 
     // Send initialize + initialized so the server enters its main loop. Declares no client
-    // capabilities, which is the PUSH transport — what an editor predating LSP 3.17 has, and
-    // what every test written before the pull model exercises.
+    // capabilities.
     fn handshake(client: &Connection) {
-        handshake_with(client, serde_json::json!({}));
-    }
-
-    /// [`handshake`] with the client capabilities spelled out, for the tests that need the
-    /// pull transport (which is chosen from `textDocument.diagnostic`, not by us).
-    fn handshake_with(client: &Connection, capabilities: serde_json::Value) {
         client
             .sender
             .send(Message::Request(Request {
                 id: RequestId::from(1),
                 method: "initialize".to_owned(),
-                params: serde_json::json!({ "capabilities": capabilities }),
+                params: serde_json::json!({ "capabilities": {} }),
             }))
             .unwrap();
         let _ = client.receiver.recv().unwrap(); // InitializeResult
@@ -2018,13 +1887,8 @@ mod tests {
             cross_page_fixture("hover", "# Two {#sec-two}\n", "See @sec-two.\n");
         let mut project = crate::lsp_project::ProjectCache::new();
 
-        let hover = resolve_hover(
-            &docs,
-            &mut project,
-            &Default::default(),
-            &hover_params(&uri, 0, 6),
-        )
-        .expect("a cross-page xref must hover");
+        let hover = resolve_hover(&docs, &mut project, &hover_params(&uri, 0, 6))
+            .expect("a cross-page xref must hover");
         let lsp_types::HoverContents::Markup(m) = hover.contents else {
             panic!("expected markup");
         };
@@ -3375,16 +3239,12 @@ mod tests {
         thread.join().unwrap().unwrap();
     }
 
-    // The reject axis for the same lookup: a key the vocab does not document gets no key
-    // documentation. Without this, a lookup that always answers something (a constant, or
-    // "the first entry that isn't this one") looks correct from the positive case alone — and
-    // would invent documentation for a key that has none, which is worse than saying nothing.
-    //
-    // What it *does* get is the other half of item 220: an unknown key is a diagnostic, and
-    // the diagnostic reaches the hover rather than only the gutter. That is a different answer
-    // from a key's docs, and this test is where the two must not be confused for one another.
+    // The reject axis for the same lookup: a key the vocab does not document gets no hover.
+    // Without this, a lookup that always answers something (a constant, or "the first entry
+    // that isn't this one") looks correct from the positive case alone, and would invent
+    // documentation for a key that has none, which is worse than saying nothing.
     #[test]
-    fn hover_on_an_undocumented_frontmatter_key_shows_the_diagnostic_instead() {
+    fn hover_on_an_undocumented_frontmatter_key_is_empty() {
         let (server, client) = Connection::memory();
         let thread = std::thread::spawn(move || run(server));
         handshake(&client);
@@ -3394,15 +3254,10 @@ mod tests {
         did_open(&client, &uri, text);
         let _ = recv_publish(&client);
 
-        let h = hover_raw_at(&client, &uri, 53, 1, 2).expect("the diagnostic under the pointer");
-        let md = hover_markdown(&h);
+        let h = hover_raw_at(&client, &uri, 53, 1, 2);
         assert!(
-            !md.contains("`frobnicate:`"),
-            "an undocumented key must not be handed another key's documentation: {md:?}"
-        );
-        assert!(
-            md.contains("unknown front-matter key `frobnicate`"),
-            "the squiggle under the pointer is what the author is asking about: {md:?}"
+            h.is_none(),
+            "an undocumented key must not be handed any documentation: {h:?}"
         );
 
         shutdown(&client);
@@ -4833,12 +4688,6 @@ mod tests {
         shutdown(&client);
         thread.join().unwrap().unwrap();
     }
-
-    // -----------------------------------------------------------------------------------
-    // The 3.17 pull model (backlog item 222). The push half above is unchanged and is what
-    // an editor predating 3.17 still gets; these own the half that lets the Problems panel
-    // list a book rather than only the chapters that happen to be open.
-    // -----------------------------------------------------------------------------------
 
     // -----------------------------------------------------------------------------------
     // `$/cancelRequest` + `$/progress` (backlog item 223).
