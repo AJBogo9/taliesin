@@ -82,13 +82,18 @@ fn nested_projects(root: &Path, inputs: &[PathBuf], warnings: &mut Vec<Warning>)
 pub(super) fn website_page(root: &Path, input: PathBuf, warnings: &mut Vec<Warning>) -> Page {
     let rel = rel_str(root, &input);
     let url = tmd_to_html(&rel);
-    let fm = parse_front_matter(&input, &rel, warnings);
+    // Read once: the front matter and the leading `# H1` come from the same text. An
+    // unreadable file reads as empty, which discovers to a page with neither.
+    let src = crate::includes::read_source(&input).unwrap_or_default();
+    let fm = parse_front_matter(&src, &rel, warnings);
     let card_image = card_image(&rel, fm.image);
     // A page with no front-matter `title:` takes its leading `# H1` (as a book
     // chapter does), so <title>, og:title, listing cards, nav, and search — all of
     // which read `Page.title` — agree instead of falling back to the site name /
     // rel-path. Front matter still wins when present.
-    let title = fm.title.or_else(|| chapter_heading(&input));
+    let title = fm
+        .title
+        .or_else(|| crate::render::leading_h1(&src).map(|(text, _)| text));
     Page {
         input,
         rel,

@@ -1,10 +1,9 @@
-//! Per-page `---` front-matter parsing (the fields discovery needs: title,
-//! date, listings, about/hero blocks, page-layout). Split out of mod.rs.
+//! What discovery keeps of a page's front matter ([`FrontInfo`]: title, date, description,
+//! authors, image, categories, listings, hero, draft), read from the one parse,
+//! [`crate::frontmatter::FrontMatter`].
 
 use super::*;
-use std::path::Path;
 
-#[derive(Default)]
 pub(crate) struct FrontInfo {
     pub(crate) title: Option<String>,
     pub(crate) date: Option<String>,
@@ -24,23 +23,17 @@ pub(crate) struct FrontInfo {
     pub(crate) draft: bool,
 }
 
-/// Parse a page's `---` front-matter block (YAML) into the fields discovery
-/// needs. Tolerant: a missing or malformed block just yields defaults. `label` (the
-/// page rel) locates any warning (`warnings`) raised while parsing, e.g. a `listing:`
-/// with no `contents:`, at the line of the page that wrote it.
+/// The fields discovery needs from the front matter of the page source `src`, which the
+/// caller has read once (it reads the leading `# H1` from the same text). Tolerant: a
+/// missing or malformed block just yields defaults. `label` (the page rel) locates any
+/// warning (`warnings`) raised while parsing, e.g. a `listing:` with no `contents:`, at
+/// the line of the page that wrote it.
 ///
 /// Only what discovery alone decides is reported here. An `author:` sub-key typo was too,
 /// and the page's own render reports it again, located, so every project lint printed it
 /// twice: once from here, pinned on `_site.yml`.
-pub(crate) fn parse_front_matter(
-    path: &Path,
-    label: &str,
-    warnings: &mut Vec<Warning>,
-) -> FrontInfo {
-    let Ok(src) = crate::includes::read_source(path) else {
-        return FrontInfo::default();
-    };
-    let fm = crate::frontmatter::FrontMatter::of(&src);
+pub(crate) fn parse_front_matter(src: &str, label: &str, warnings: &mut Vec<Warning>) -> FrontInfo {
+    let fm = crate::frontmatter::FrontMatter::of(src);
     // A warning about a top-level key of this page, at the line that key is written on.
     let at = |key: &str, message: String| {
         let mut w = Warning::new(message);
