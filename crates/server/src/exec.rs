@@ -4,7 +4,7 @@
 //! ## Granularity & the persistent cache
 //!
 //! Cell outputs are keyed by a cumulative content hash (see [`crate::freeze`]):
-//! cell `i`'s key folds in every same-language cell's code up to and including it,
+//! cell `i`'s key folds in every cell's code up to and including it,
 //! so editing a cell — or anything upstream — moves its key and every downstream
 //! key. Each run plans (via [`plan`]) which contiguous range of cells must actually
 //! execute:
@@ -47,8 +47,8 @@ const KERNEL_RETRY_AFTER: Duration = Duration::from_secs(20);
 /// did. The two share an HTML shape on purpose (a `tali-error` pre, styled as an error), so
 /// the kind travels as data beside the output rather than in it, and the console can say
 /// "did not run" instead of "raised an uncaught exception" (AP11-1).
-/// No kernel could be started for the cell's language (a missing/bad interpreter, a failed
-/// boot). The most likely setup failure there is.
+/// No kernel could be started (a missing/bad interpreter, a failed boot). The most likely
+/// setup failure there is.
 pub(crate) const NOT_RUN_UNAVAILABLE: &str = "kernel-unavailable";
 /// The kernel process exited while THIS cell was running: most likely the cell crashed it
 /// (`os._exit`, a segfaulting extension, the OOM killer). Distinct from [`NOT_RUN_DIED`] so
@@ -140,17 +140,13 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// The one language a kernel runs (`render::executes_to_kernel` decides which cells), as it
-/// names the interpreter in the freeze key (`python::…`, [`interp_identity`]) and in the
-/// messages about its kernel.
-const KERNEL_LANG: &str = "python";
-
 /// The interpreter identity that seeds a page's cumulative hash chain.
 ///
 /// Byte-identical output is load-bearing: this string is hashed into every freeze key, so any
-/// change to its shape silently invalidates every existing `_freeze/` on every machine.
-pub(crate) fn interp_identity(lang: &str, program: &Path, version: &str) -> String {
-    format!("{lang}::{}::{version}", program.display())
+/// change to its shape silently invalidates every existing `_freeze/` on every machine. The
+/// `python::` prefix names the one kernel language and stays for that reason.
+pub(crate) fn interp_identity(program: &Path, version: &str) -> String {
+    format!("python::{}::{version}", program.display())
 }
 
 /// The version line to fold into [`interp_identity`], from a `--version` probe's two streams.
@@ -355,7 +351,7 @@ struct CacheTally {
 
 /// The warm kernel and the cells it has executed.
 #[derive(Default)]
-struct LangState {
+struct KernelState {
     kernel: Option<Kernel>,
     /// When the last kernel *start* failed (None = never failed / recovered).
     /// Drives a retry backoff instead of a permanent "failed" latch.
@@ -391,15 +387,10 @@ pub struct Executor {
     /// [`Executor::set_interpreters`]. The trail is what the build's "no kernel
     /// available" failure prints.
     python: Resolved,
-    /// The warm kernel, created lazily, and the cells it has executed. One, since `{r}` was
-    /// withdrawn on 2026-08-08. It was a map keyed by language, kept so a second language
-    /// could not reuse the first's state unnoticed; what that guarded is the freeze key's
-    /// `python::` prefix, which [`interp_identity`] builds and
-    /// `a_successful_probe_pins_the_freeze_key_format` pins byte for byte.
-    state: LangState,
-    /// Disk-backed output cache for this document (the L2 behind the per-language
-    /// in-memory `ran`). Disabled by [`Executor::new`]; bound to a `_freeze/` file
-    /// by [`Executor::with_freeze`].
+    /// The warm kernel, created lazily, and the cells it has executed.
+    state: KernelState,
+    /// Disk-backed output cache for this document (the L2 behind the in-memory `ran`).
+    /// Disabled by [`Executor::new`]; bound to a `_freeze/` file by [`Executor::with_freeze`].
     freeze: FreezeCache,
     /// Set by [`Executor::restart_kernel`]: makes the *next* run ignore disk-cache
     /// hits and re-execute every cell against the fresh kernel (then re-persist),
@@ -492,7 +483,7 @@ impl Executor {
         let cwd = std::path::Path::new(".");
         Self {
             python: crate::interpreter::resolve_python(None, cwd),
-            state: LangState::default(),
+            state: KernelState::default(),
             freeze,
             force_next: false,
             no_exec: exec_disabled(),
@@ -624,7 +615,6 @@ impl Executor {
         if s.kernel.is_some() || s.failed_at.is_none() {
             return None;
         }
-        let lang = KERNEL_LANG;
         let resolved = self.resolved();
         let tried = resolved.path.display();
         let why = s
@@ -634,11 +624,11 @@ impl Executor {
             .unwrap_or_default();
         let order = resolved.trail.report(resolved.provenance);
         let body = format!(
-            "no {lang} kernel available, but this document has {lang} cells\n\
+            "no python kernel available, but this document has python cells\n\
              tried {tried}{why}\n\
-             {lang} interpreter resolution, in order:\n{order}\n\
+             python interpreter resolution, in order:\n{order}\n\
              fix: give that interpreter its Jupyter kernel package (ipykernel), or point \
-             TALIESIN_PYTHON / `_site.yml {lang}:` at one that has it. `taliesin doctor` \
+             TALIESIN_PYTHON / `_site.yml python:` at one that has it. `taliesin doctor` \
              reports which it is.\n\
              to render code cells as source on purpose instead, pass --no-exec."
         );
@@ -655,17 +645,17 @@ impl Executor {
     /// message is shared with the headless `build` path and CI, where that dev-menu action doesn't
     /// exist (PA-B1); the live preview still surfaces the Restart button in its dev menu.
     fn kernel_unavailable_message(path: &str, last_error: Option<&str>) -> String {
-        let (lang, var) = (KERNEL_LANG, "TALIESIN_PYTHON");
         match last_error {
             Some(e) => format!(
-                "{lang} kernel unavailable ({path}): {e}. Code cells render as source; fix \
-                 the interpreter ({var} or _site.yml {lang}:) or install its Jupyter kernel \
-                 package. Run `taliesin doctor` to see which."
+                "python kernel unavailable ({path}): {e}. Code cells render as source; fix \
+                 the interpreter (TALIESIN_PYTHON or _site.yml python:) or install its Jupyter \
+                 kernel package. Run `taliesin doctor` to see which."
             ),
             None => format!(
-                "{lang} kernel unavailable ({path}); code cells render as source (set {var} \
-                 or _site.yml {lang}: to an interpreter with the Jupyter kernel). Run \
-                 `taliesin doctor` to see whether it's the interpreter or a missing kernel package."
+                "python kernel unavailable ({path}); code cells render as source (set \
+                 TALIESIN_PYTHON or _site.yml python: to an interpreter with the Jupyter \
+                 kernel). Run `taliesin doctor` to see whether it's the interpreter or a missing \
+                 kernel package."
             ),
         }
     }
@@ -679,7 +669,7 @@ impl Executor {
     pub fn restart_kernel(&mut self) {
         reset_announcements();
         crate::packages::forget(&self.python.path);
-        self.state = LangState::default();
+        self.state = KernelState::default();
         self.force_next = true;
     }
 
@@ -731,7 +721,7 @@ impl Executor {
 
         // A document with no cells left to run drops the kernel and its warm state.
         if cells.is_empty() {
-            self.state = LangState::default();
+            self.state = KernelState::default();
             return blocks;
         }
 
@@ -823,12 +813,11 @@ impl Executor {
     /// Also returns a [`CacheTally`] (how many cells replayed vs re-ran) so the caller
     /// can print one legible cache summary per run (DX9).
     async fn compute_outputs(&mut self, cells: &[CellRef]) -> (Vec<CellOut>, CacheTally) {
-        let lang = KERNEL_LANG;
         // The interpreter identity seeds the cumulative hash chain (a different
         // interpreter/version can't serve another's outputs). Computed up front so
         // even a full cold replay — which never boots the kernel — can key the cache.
         let program = self.python.path.clone();
-        let interp = interp_id(lang, &program).await;
+        let interp = interp_id(&program).await;
         let code_refs: Vec<&str> = cells.iter().map(|c| c.code.as_str()).collect();
         let hashes = freeze::cumulative_hashes(&interp, &code_refs);
 
@@ -844,7 +833,7 @@ impl Executor {
         // is.
         let state = &mut self.state;
         if state.kernel.as_mut().is_some_and(|k| !k.is_alive()) {
-            crate::log::warn(&format!("{lang} kernel exited; discarding its warm state"));
+            crate::log::warn("python kernel exited; discarding its warm state");
             state.kernel = None;
             state.ran.clear();
         }
@@ -920,12 +909,12 @@ impl Executor {
         // emit a terminal state for them). The cells still render as source.
         let boot_failed = to_run > 0 && !has_kernel;
         // Whether the kernel this run executes in has run the shared prefix and nothing else
-        // (see `LangState::executed`). Read before the loop below adds this run's cells.
+        // (see `KernelState::executed`). Read before the loop below adds this run's cells.
         let pristine = has_kernel && self.state.executed == shared;
         if boot_failed {
             emit(
                 &self.sink,
-                crate::protocol::build_state("error", 0, to_run as u32, lang),
+                crate::protocol::build_state("error", 0, to_run as u32),
             );
             emit_cell_errors(&self.sink, cells, shared..run_end);
         }
@@ -983,7 +972,7 @@ impl Executor {
                     outputs.push(match cached {
                         Some(value) => CellOut::restored(cell, value),
                         None => CellOut::failed(
-                            kernel_unavailable_html(lang, self.state.last_error.as_deref()),
+                            kernel_unavailable_html(self.state.last_error.as_deref()),
                             Failure::NotRun(NOT_RUN_UNAVAILABLE),
                         ),
                     });
@@ -1019,7 +1008,6 @@ impl Executor {
                                 "executing",
                                 ran_count as u32,
                                 to_run as u32,
-                                lang,
                             ),
                         );
                     }
@@ -1173,7 +1161,7 @@ impl Executor {
         if !boot_failed {
             emit(
                 &sink,
-                crate::protocol::build_state("idle", to_run as u32, to_run as u32, lang),
+                crate::protocol::build_state("idle", to_run as u32, to_run as u32),
             );
         }
         // Cache legibility (DX9): the warm prefix `[0, shared)` and the disk tail
@@ -1234,7 +1222,6 @@ impl Executor {
     /// against itself — and `packages::manifest` is memoized process-wide, making the two
     /// identical by construction.
     fn warn_if_packages_moved(&self, was: Option<&str>) {
-        let lang = KERNEL_LANG;
         let now = self.packages_now();
         if !crate::packages::crossed(was, now.as_ref().map(|m| m.digest.as_str())) {
             return;
@@ -1242,7 +1229,7 @@ impl Executor {
         // Both are `Some` once `crossed` said yes, so neither unwrap below can fire.
         let (was, now) = (was.unwrap_or_default(), now.unwrap_or_default());
         announce_once(&format!(
-            "{lang}: restored cached cell output produced under a different package set \
+            "python: restored cached cell output produced under a different package set \
              (was {was}, now {} — {} packages installed). If a result looks stale, \
              `TALIESIN_NO_CACHE=1` re-runs everything; `#| cache: false` marks one cell that \
              reads something the key cannot see.",
@@ -1264,7 +1251,6 @@ impl Executor {
     /// The `warming-kernel` signal is emitted **only** on the genuine cold-start
     /// path, so a still-live kernel never shows a long warm-up.
     async fn ensure_kernel(&mut self, to_run: usize) {
-        let lang = KERNEL_LANG;
         // Build the launch spec before borrowing the kernel state mutably.
         let program = self.python.path.clone();
         let spec = KernelSpec::python(&program);
@@ -1278,7 +1264,7 @@ impl Executor {
                 if k.is_alive() {
                     return; // already warm — no boot, no warming signal
                 }
-                crate::log::warn(&format!("{lang} kernel exited; restarting"));
+                crate::log::warn("python kernel exited; restarting");
                 state.kernel = None;
                 state.ran.clear(); // kernel state is gone; re-run everything
             }
@@ -1292,7 +1278,7 @@ impl Executor {
             // no cells never claims an interpreter.
             if !state.announced {
                 crate::log::kernel(&format!(
-                    "{lang} -> {}  (from {})",
+                    "python -> {}  (from {})",
                     program.display(),
                     prov.label()
                 ));
@@ -1304,9 +1290,9 @@ impl Executor {
         // that presents `warming-kernel`, so the signal is honest.
         emit(
             &self.sink,
-            crate::protocol::build_state("warming-kernel", 0, to_run as u32, lang),
+            crate::protocol::build_state("warming-kernel", 0, to_run as u32),
         );
-        crate::log::kernel(&format!("starting {lang} ({})", program.display()));
+        crate::log::kernel(&format!("starting python ({})", program.display()));
         // Retry a transient start failure with a fresh port allocation. That re-roll now
         // lives on the primitive that allocates the ports (`Kernel::start_with_retry`),
         // because every caller needs it and the one that lacked it flaked; before it
@@ -1315,7 +1301,7 @@ impl Executor {
         let state = &mut self.state;
         match started {
             Ok(k) => {
-                crate::log::kernel(&format!("{lang} ready ({})", program.display()));
+                crate::log::kernel(&format!("python ready ({})", program.display()));
                 state.kernel = Some(k);
                 state.executed = 0;
                 state.failed_at = None;
@@ -1570,14 +1556,14 @@ fn failure_of(outs: &crate::kernel::Outputs) -> Option<Failure> {
 /// broken.
 const INTERP_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// A stable identity for a language's interpreter, used to seed the cumulative
+/// A stable identity for the kernel's interpreter, used to seed the cumulative
 /// hash chain so a different interpreter (or an upgraded one) can't serve outputs
 /// it didn't compute. Runs `<program> --version` once and memoizes the *answer* per
-/// `(lang, program)` for the process; if the interpreter can't be asked (not
+/// program for the process; if the interpreter can't be asked (not
 /// installed, or the probe times out), falls back to the program path so the id is
 /// still stable.
-async fn interp_id(lang: &str, program: &Path) -> String {
-    probe_interp_id(lang, program, INTERP_PROBE_TIMEOUT).await
+async fn interp_id(program: &Path) -> String {
+    probe_interp_id(program, INTERP_PROBE_TIMEOUT).await
 }
 
 /// [`interp_id`] with an injectable bound, so the timeout path is testable in
@@ -1594,21 +1580,20 @@ async fn interp_id(lang: &str, program: &Path) -> String {
 ///     is what keeps the probe to one fork per process.
 ///   - **A successful probe's string is byte-identical to before.** Anything else
 ///     silently changes cache identity and invalidates every existing `_freeze/`.
-async fn probe_interp_id(lang: &str, program: &Path, bound: Duration) -> String {
-    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    let key = format!("{lang}\u{0}{}", program.display());
+async fn probe_interp_id(program: &Path, bound: Duration) -> String {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(id) = cache.lock().get(&key) {
+    if let Some(id) = cache.lock().get(program) {
         return id.clone();
     }
     // The lock is NOT held across the await below: two rebuilds racing the same cold
     // interpreter may both probe, but they compute the same id, so the duplicate fork
-    // is the whole cost. Holding it would serialize every language behind one probe.
+    // is the whole cost. Holding it would serialize every interpreter behind one probe.
     let answer = probe_version(program, bound).await;
     let version = answer.clone().unwrap_or_default();
-    let id = interp_identity(lang, program, &version);
+    let id = interp_identity(program, &version);
     if answer.is_some() {
-        cache.lock().insert(key, id.clone());
+        cache.lock().insert(program.to_path_buf(), id.clone());
     }
     id
 }
@@ -1644,14 +1629,14 @@ async fn probe_version(program: &Path, bound: Duration) -> Option<String> {
 /// styled as an error AND treated as uncacheable (never persisted to the freeze cache).
 /// The last kernel error (e.g. a ZMQ "address already in use" from a port-allocation
 /// race under concurrent starts) is appended when known, so the page names *why*.
-pub(crate) fn kernel_unavailable_html(lang: &str, last_error: Option<&str>) -> String {
+pub(crate) fn kernel_unavailable_html(last_error: Option<&str>) -> String {
     let detail = match last_error {
         Some(e) if !e.is_empty() => format!(" ({})", esc(e)),
         _ => String::new(),
     };
     format!(
-        "<pre class=\"tali-error\">{} kernel unavailable; this cell did not execute{detail}</pre>",
-        esc(lang)
+        "<pre class=\"tali-error\">python kernel unavailable; this cell did not \
+         execute{detail}</pre>"
     )
 }
 
@@ -2292,7 +2277,7 @@ mod tests {
                 crate::interpreter::Provenance::Field,
             ));
             let _ = rt.block_on(ex.run(blocks.clone()));
-            let key = rt.block_on(interp_id("python", py));
+            let key = rt.block_on(interp_id(py));
             (ex, key)
         };
         let digest = |py: &Path| crate::packages::probe(py).map(|m| m.digest);
@@ -2472,10 +2457,10 @@ mod tests {
     /// deliberately never memoized (that is the contract these tests pin), so a retry
     /// genuinely re-probes, while a wrong id is served identically on every call and the
     /// loop simply expires with the assertion still failing.
-    async fn interp_id_settled(lang: &str, program: &Path, want: &str) -> String {
+    async fn interp_id_settled(program: &Path, want: &str) -> String {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
-            let id = probe_interp_id(lang, program, Duration::from_secs(10)).await;
+            let id = probe_interp_id(program, Duration::from_secs(10)).await;
             if id == want || std::time::Instant::now() >= deadline {
                 return id;
             }
@@ -2497,14 +2482,14 @@ mod tests {
         let out = dir.join("on-stdout");
         write_exe(&out, "#!/bin/sh\necho 'Python 3.12.3'\n");
         let want = format!("python::{}::Python 3.12.3", out.display());
-        assert_eq!(interp_id_settled("python", &out, &want).await, want);
+        assert_eq!(interp_id_settled(&out, &want).await, want);
 
         // Version on stderr only (how `python -V` used to report): stdout is empty, so
         // the probe falls back to stderr rather than recording an empty version.
         let err = dir.join("on-stderr");
         write_exe(&err, "#!/bin/sh\necho 'Python 2.7.18' >&2\n");
         let want = format!("python::{}::Python 2.7.18", err.display());
-        assert_eq!(interp_id_settled("python", &err, &want).await, want);
+        assert_eq!(interp_id_settled(&err, &want).await, want);
 
         // Chatty multi-line output with padding: first line only, trimmed (R's banner).
         let multi = dir.join("multi-line");
@@ -2512,8 +2497,8 @@ mod tests {
             &multi,
             "#!/bin/sh\nprintf '  R version 4.3.1 (2023-06-16) \\nCopyright (C)\\n'\n",
         );
-        let want = format!("r::{}::R version 4.3.1 (2023-06-16)", multi.display());
-        assert_eq!(interp_id_settled("r", &multi, &want).await, want);
+        let want = format!("python::{}::R version 4.3.1 (2023-06-16)", multi.display());
+        assert_eq!(interp_id_settled(&multi, &want).await, want);
 
         // Non-zero exit that still prints a version: the interpreter ANSWERED, so its
         // version must reach the id. Gating the probe on exit status instead of on
@@ -2521,7 +2506,7 @@ mod tests {
         let nz = dir.join("nonzero-exit");
         write_exe(&nz, "#!/bin/sh\necho 'Python 3.1.2'\nexit 3\n");
         let want = format!("python::{}::Python 3.1.2", nz.display());
-        assert_eq!(interp_id_settled("python", &nz, &want).await, want);
+        assert_eq!(interp_id_settled(&nz, &want).await, want);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2539,7 +2524,7 @@ mod tests {
 
         // Probe 1: the binary does not exist yet -> spawn fails. This is "we failed to
         // ask", not an answer, so it must not be cached.
-        let missing = interp_id("python", &prog).await;
+        let missing = interp_id(&prog).await;
         assert_eq!(
             missing,
             format!("python::{}::", prog.display()),
@@ -2555,7 +2540,7 @@ mod tests {
         // failure is served from the cache on every retry, so the version never appears.
         let want = format!("python::{}::Python 9.9.9", prog.display());
         assert_eq!(
-            interp_id_settled("python", &prog, &want).await,
+            interp_id_settled(&prog, &want).await,
             want,
             "the earlier FAILURE must not be memoized: a later successful probe has to \
              report the real version, or the freeze key stays poisoned for the process"
@@ -2580,7 +2565,7 @@ mod tests {
         write_exe(&prog, "#!/bin/sh\nsleep 300\n");
 
         let started = Instant::now();
-        let id = probe_interp_id("python", &prog, Duration::from_millis(200)).await;
+        let id = probe_interp_id(&prog, Duration::from_millis(200)).await;
         let elapsed = started.elapsed();
 
         assert!(
@@ -2669,7 +2654,7 @@ mod tests {
         // `bogus`: the probe can't run a nonexistent program, so both calls take the
         // fallback and produce the same value (it is NOT memoized -- see
         // `a_failed_interp_probe_is_not_memoized_for_the_process_lifetime`).
-        let interp = interp_id("python", &bogus).await;
+        let interp = interp_id(&bogus).await;
         let hashes = freeze::cumulative_hashes(&interp, &["a = 1", "b = 2"]);
         ex.freeze
             .put(hashes[0].clone(), "<pre>CACHED_A_OUTPUT</pre>".to_string());
@@ -2762,12 +2747,6 @@ mod tests {
         );
 
         let msgs = captured.lock().unwrap();
-        // Every `build-state` is well-formed. (The same sink now also carries
-        // `cell-state` messages — covered by the cell-state tests below — so this is
-        // scoped to build-state rather than asserting over every message.)
-        for v in msgs.iter().filter(|v| v["type"] == "build-state") {
-            assert_eq!(v["lang"], "python");
-        }
         // The "executing" `ran` values climb 1, 2, 3 (one per cell), each ≤ total.
         let executing: Vec<u64> = msgs
             .iter()
@@ -3072,7 +3051,7 @@ mod tests {
         });
 
         let py = ex.python.path.clone();
-        let interp = rt.block_on(interp_id("python", &py));
+        let interp = rt.block_on(interp_id(&py));
         let hashes = freeze::cumulative_hashes(&interp, &[a, b, c2]);
         // Control row: A is upstream of the failure and IS persisted, so a green run
         // cannot mean "the cache was simply off" or "the hashes do not line up".
@@ -3330,7 +3309,7 @@ mod tests {
         let mut ex = Executor::with_freeze(dir.join("page.json"));
         let bogus = PathBuf::from("/nonexistent/tali-no-python-for-emptyfloat-test");
         ex.python.path = bogus.clone();
-        let interp = interp_id("python", &bogus).await;
+        let interp = interp_id(&bogus).await;
         let hashes = freeze::cumulative_hashes(&interp, &["quiet()"]);
         ex.freeze.put(hashes[0].clone(), String::new());
 

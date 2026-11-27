@@ -119,11 +119,9 @@ pub fn error(message: &str) -> String {
 /// `build-state`: document-level execution phase + a deterministic k-of-N count.
 /// `phase` is one of "warming-kernel" | "executing" | "idle" | "error". It names no page:
 /// each page has its own socket.
-pub fn build_state(phase: &str, ran: u32, total: u32, lang: &str) -> String {
-    serde_json::json!({
-        "type": "build-state", "phase": phase, "ran": ran, "total": total, "lang": lang
-    })
-    .to_string()
+pub fn build_state(phase: &str, ran: u32, total: u32) -> String {
+    serde_json::json!({ "type": "build-state", "phase": phase, "ran": ran, "total": total })
+        .to_string()
 }
 
 /// `cell-state`: per-cell execution state. `state` is one of
@@ -395,13 +393,12 @@ mod tests {
 
     #[test]
     fn build_state_serializes_phase_and_counts() {
-        let s = super::build_state("executing", 3, 8, "python");
+        let s = super::build_state("executing", 3, 8);
         let v: serde_json::Value = serde_json::from_str(&s).unwrap();
         assert_eq!(v["type"], "build-state");
         assert_eq!(v["phase"], "executing");
         assert_eq!(v["ran"], 3);
         assert_eq!(v["total"], 8);
-        assert_eq!(v["lang"], "python");
     }
 
     #[test]

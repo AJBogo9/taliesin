@@ -24,7 +24,7 @@
  * @typedef {{ type: "error", message: string }} ErrorMsg
  * @typedef {{ type: "reload" }} ReloadMsg
  * @typedef {{ type: "title", title: ?string }} TitleMsg
- * @typedef {{ type: "build-state", phase: "warming-kernel"|"executing"|"idle"|"error", ran: number, total: number, lang: string }} BuildStateMsg
+ * @typedef {{ type: "build-state", phase: "warming-kernel"|"executing"|"idle"|"error", ran: number, total: number }} BuildStateMsg
  * @typedef {{ type: "cell-state", cell_id: string, state: "queued"|"running"|"done"|"error", started_ms: ?number, duration_ms: ?number, source: ?("cache"|"fresh") }} CellStateMsg
  * @typedef {{ type: "cell-output-append", cell_id: string, op: "append"|"replace_last", html: string }} CellOutputAppendMsg
  * @typedef {FullRenderMsg|DiagnosticsMsg|UpdateMsg|InsertMsg|RemoveMsg|SetMetaMsg|ErrorMsg|ReloadMsg|TitleMsg|BuildStateMsg|CellStateMsg|CellOutputAppendMsg} ServerMessage
@@ -611,16 +611,16 @@
       document.title = "error — " + baseTitle;
       return;
     }
-    // warming-kernel: a distinct, timed phase — "Starting <lang> kernel… (Ns)". No
+    // warming-kernel: a distinct, timed phase, "Starting Python kernel… (Ns)". No
     // k/N bar (nothing has run yet), and queued cells stay `queued` (the server emits
     // no `running` cell-state during warm-up), so nothing falsely shows as running.
     var isWarming = msg.phase === "warming-kernel";
     if (isWarming) {
       if (warmStartMs === null) {
         warmStartMs = Date.now();
-        warmTimer = setInterval(function () { renderWarming(el, msg.lang); }, 200);
+        warmTimer = setInterval(function () { renderWarming(el); }, 200);
       }
-      renderWarming(el, msg.lang);
+      renderWarming(el);
       el.setAttribute("data-state", "warming");
       el.title = "Starting kernel…";
       document.title = "starting kernel… — " + baseTitle;
@@ -643,9 +643,8 @@
     document.title = "building… — " + baseTitle;
   }
 
-  // Render the warm-up chip: a dot + "Starting <lang> kernel… (Ns)". The lang and
-  // elapsed are set via textContent so a server-controlled `lang` can't inject HTML.
-  function renderWarming(/** @type {HTMLElement} */ el, /** @type {string} */ lang) {
+  // Render the warm-up chip: a dot + "Starting Python kernel… (Ns)".
+  function renderWarming(/** @type {HTMLElement} */ el) {
     if (!el.querySelector(".tali-prog-label")) {
       el.innerHTML =
         "<span class=\"tali-prog-dot\"></span>" +
@@ -654,7 +653,7 @@
     var secs = warmStartMs !== null ? ((Date.now() - warmStartMs) / 1000).toFixed(1) : "0.0";
     var warmLabel = el.querySelector(".tali-prog-label");
     if (warmLabel)
-      warmLabel.textContent = "Starting " + lang + " kernel… (" + secs + "s)";
+      warmLabel.textContent = "Starting Python kernel… (" + secs + "s)";
   }
 
   // A `{js}` cell can error asynchronously (its async body runs after the mount);
@@ -1169,8 +1168,7 @@
     ws.onerror = () => ws?.close();
   };
 
-  // Click-to-source: report the clicked block to the server (the editor client
-  // will act on this in Phase 3). Also highlight it locally.
+  // Click-to-source: the clicked block's source location.
   const blockRef = (/** @type {HTMLElement} */ el) => ({
     block_id: el.dataset.blockId,
     source_file: el.dataset.sourceFile || null,
@@ -1311,9 +1309,6 @@
     if (!el) return;
     e.preventDefault(); // suppress text selection / link navigation on the jump
     pulse(el, "tali-hl-flash");
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "click_block", ...blockRef(el) }));
-    }
     openSource(el);
   });
 

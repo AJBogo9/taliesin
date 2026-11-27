@@ -38,39 +38,43 @@ pub(crate) struct ProjectScan {
 /// watching the filesystem.
 type Stamp = (PathBuf, Option<std::time::SystemTime>, u64);
 
-/// The stat-validated memo described in the module docs, keyed by project root.
+/// The stat-validated memo described in the module docs, keyed by project root: `build`
+/// runs again only when a page's or `_site.yml`'s `(mtime, len)` stamp moved.
 ///
 /// Keyed rather than single-entry because an editor routinely has files from more than one
 /// project open at once (a chapter of the guide beside a corpus document). A single entry
 /// would re-walk both whenever the author moved between them, turning the memo into pure
 /// overhead exactly when it matters.
-pub(crate) struct ProjectCache {
-    entries: HashMap<PathBuf, (ProjectScan, Vec<Stamp>)>,
-    /// How many real walks have happened. Test-visible so the memo cannot be decoration.
-    walks: usize,
+pub(crate) struct StatMemo<T> {
+    build: fn(&Path) -> T,
+    entries: HashMap<PathBuf, (T, Vec<Stamp>)>,
+    /// How many real builds have happened. Test-visible so the memo cannot be decoration.
+    builds: usize,
 }
 
-impl ProjectCache {
-    pub(crate) fn new() -> Self {
+impl<T> StatMemo<T> {
+    fn with(build: fn(&Path) -> T) -> Self {
         Self {
+            build,
             entries: HashMap::new(),
-            walks: 0,
+            builds: 0,
         }
     }
 
-    /// Walks completed. The `an_unchanged_project_is_not_re_walked` pin reads this; without
-    /// it a memo that always missed would still pass every correctness test.
+    /// Builds actually performed. Read by `an_unchanged_project_is_not_re_walked` and
+    /// `an_unchanged_project_is_not_re_discovered`; without it a memo that always missed would
+    /// still pass every correctness test.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn walks(&self) -> usize {
-        self.walks
+    pub(crate) fn builds(&self) -> usize {
+        self.builds
     }
 
-    /// The scan for `page`'s enclosing project, or `None` when it has no `_site.yml` above it.
+    /// The value for `page`'s enclosing project, or `None` when no `_site.yml` sits above it.
     ///
     /// Uses the `.git`-crossing walk, matching `anchors_defined_elsewhere_in_project`: these
-    /// two answer the same question for the same editor, and a page whose project one of them
+    /// answer the same question for the same editor, and a page whose project one of them
     /// finds and the other does not would resolve a reference in the squiggle and not in F12.
-    pub(crate) fn get(&mut self, page: &Path) -> Option<&ProjectScan> {
+    pub(crate) fn get(&mut self, page: &Path) -> Option<&T> {
         let root = taliesin_core::site::enclosing_site_root_across_git(page.parent()?)?;
         let stamps = stamps_for(&root);
         let fresh = self
@@ -78,10 +82,20 @@ impl ProjectCache {
             .get(&root)
             .is_some_and(|(_, seen)| *seen == stamps);
         if !fresh {
-            self.entries.insert(root.clone(), (walk(&root), stamps));
-            self.walks += 1;
+            self.entries
+                .insert(root.clone(), ((self.build)(&root), stamps));
+            self.builds += 1;
         }
-        self.entries.get(&root).map(|(scan, _)| scan)
+        self.entries.get(&root).map(|(value, _)| value)
+    }
+}
+
+/// The project's cross-reference anchors ([`ProjectScan`]), for go-to-definition and hover.
+pub(crate) type ProjectCache = StatMemo<ProjectScan>;
+
+impl ProjectCache {
+    pub(crate) fn new() -> Self {
+        Self::with(walk)
     }
 }
 
@@ -100,49 +114,17 @@ impl ProjectCache {
 /// `_site.yml`) rebuilds it and nothing serves a stale registry. The buffer being edited is
 /// *not* read from disk — `validate_cross_page_links_for_src` takes the live text — so the
 /// author's own unsaved typing never invalidates this.
-pub(crate) struct SiteCache {
-    entries: HashMap<PathBuf, (taliesin_core::Site, Vec<Stamp>)>,
-    builds: usize,
-}
+pub(crate) type SiteCache = StatMemo<taliesin_core::Site>;
 
 impl SiteCache {
-    pub(crate) fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            builds: 0,
-        }
-    }
-
-    /// Discoveries actually performed. Read by `an_unchanged_project_is_not_re_discovered`,
-    /// without which a cache that always missed would still pass every correctness test.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn builds(&self) -> usize {
-        self.builds
-    }
-
-    /// The project enclosing `page`, or `None` when no `_site.yml` sits above it.
-    ///
-    /// Whether `page` is a *page* of that project is settled by the caller
+    /// Whether a file is a *page* of the project `get` returns is settled by the caller
     /// (`lint::buffer_diagnostics_in_site`), so that one place decides it: an include
     /// partial and a `draft: true` chapter are both inside a project and are both linted
     /// standalone.
     ///
     /// `DraftMode::Exclude` matches `build --check-only`, the parity this whole path claims.
-    pub(crate) fn get(&mut self, page: &Path) -> Option<&taliesin_core::Site> {
-        let root = taliesin_core::site::enclosing_site_root_across_git(page.parent()?)?;
-        let stamps = stamps_for(&root);
-        let fresh = self
-            .entries
-            .get(&root)
-            .is_some_and(|(_, seen)| *seen == stamps);
-        if !fresh {
-            self.entries.insert(
-                root.clone(),
-                (taliesin_core::Site::discover_registry(&root), stamps),
-            );
-            self.builds += 1;
-        }
-        self.entries.get(&root).map(|(site, _)| site)
+    pub(crate) fn new() -> Self {
+        Self::with(taliesin_core::Site::discover_registry)
     }
 }
 
@@ -571,10 +553,10 @@ mod tests {
         let probe = root.join("index.tmd");
         let mut cache = ProjectCache::new();
         cache.get(&probe).unwrap();
-        let first = cache.walks();
+        let first = cache.builds();
         cache.get(&probe).unwrap();
         assert_eq!(
-            cache.walks(),
+            cache.builds(),
             first,
             "a second get on an unchanged project re-walked"
         );

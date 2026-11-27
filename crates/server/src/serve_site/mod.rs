@@ -1360,8 +1360,6 @@ async fn client_conn(
                             ));
                         }
                         let _ = project.build_tx.send(BuildMsg::Restart(rel.clone()));
-                    } else {
-                        handle_client_msg(t.as_str());
                     }
                 }
                 Some(Ok(Message::Close(_))) | None => break,
@@ -1379,20 +1377,6 @@ fn is_restart_kernel(text: &str) -> bool {
         .and_then(|v| v.get("type")?.as_str().map(str::to_string))
         .as_deref()
         == Some("restart_kernel")
-}
-
-fn handle_client_msg(text: &str) {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
-        return;
-    };
-    if v.get("type").and_then(|t| t.as_str()) == Some("click_block") {
-        let file = v
-            .get("source_file")
-            .and_then(|f| f.as_str())
-            .unwrap_or("(primary)");
-        let pos = v.get("sourcepos").and_then(|p| p.as_str()).unwrap_or("?");
-        crate::log::source(&format!("{file}  {pos}"));
-    }
 }
 
 // --- messages -----------------------------------------------------------

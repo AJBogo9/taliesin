@@ -229,7 +229,7 @@ false` cells **and everything downstream of one** (the key would claim an output
 from upstream code when it does not; `first_uncacheable` in `exec.rs` is the one
 definition that rule and `plan`'s re-run range share), and anything a WARM kernel re-ran:
 a run persists only when its kernel executed exactly the reused prefix
-(`LangState::executed == shared`), because a kernel that ran an earlier version of a cell
+(`KernelState::executed == shared`), because a kernel that ran an earlier version of a cell
 still holds the names it defined, so the preview persists cold runs only.
 `TALIESIN_NO_CACHE` skips the cache; "Restart kernel" forces a fresh re-run. Kernel
 *variable* state is never cached, so a cold start skips work only when the whole document
