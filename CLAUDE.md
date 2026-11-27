@@ -301,10 +301,6 @@ bypassed by `--no-verify`.
   the only thing that says the read is gone.
 - **A new front-matter key trips TWO drift gates**, both inside `taliesin-core`:
   `KNOWN_KEYS`, and `vocab.rs` + its `descriptions_present`.
-  A `_site.yml` key also reaches `crates/core/assets/schema/tali-site.schema.json`, which
-  is GENERATED from `site::NATIVE_KEYS` by the bless path in `schema.rs`
-  (`TALIESIN_BLESS=1 cargo test -p taliesin-core --lib schema`) and golden-locked by
-  `site_schema_matches_committed`.
 - **A new subcommand is ONE row in `main.rs`'s `COMMANDS` table** (dispatch, the
   did-you-mean and both help surfaces derive from it). Every prose claim here is ungated:
   grep, do not trust.

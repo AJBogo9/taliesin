@@ -539,12 +539,11 @@ mod cli_microcopy_tests {
     #[test]
     fn env_help_lists_every_runtime_env_var() {
         // Not runtime knobs, so not the CLI's business to document: `TALIESIN_GIT_SHA` is
-        // stamped by `build.rs` and read with `env!`; `TALIESIN_BLESS` (snapshot blessing)
-        // and `TALIESIN_REQUIRE_KERNEL` (the CI kernel job) are read only under
-        // `#[cfg(test)]`. Everything else a user can set must appear in the ENV block.
+        // stamped by `build.rs` and read with `env!`; `TALIESIN_REQUIRE_KERNEL` (the CI
+        // kernel job) is read only under `#[cfg(test)]`. Everything else a user can set must
+        // appear in the ENV block.
         const NOT_RUNTIME_KNOBS: &[&str] = &[
             "TALIESIN_GIT_SHA",
-            "TALIESIN_BLESS",
             "TALIESIN_REQUIRE_KERNEL",
             // Like TALIESIN_REQUIRE_KERNEL: a CI-only gate that turns a "tool missing, so
             // skip" into a hard failure (here, Node for the JS-equivalence guard). Not a
