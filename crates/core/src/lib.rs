@@ -53,11 +53,6 @@ pub use frontmatter::{closest, closest_of};
 pub use includes::single_doc_root;
 pub use minify::minify_css;
 pub use render::Severity;
-/// The built-in shortcodes the renderer dispatches on, re-exported because the LSP's
-/// completion list is a second copy of this set and nothing else ties the two together
-/// (`lsp_complete.rs`'s `shortcode_names_and_cell_option_values_are_non_empty_closed_sets`).
-/// `render::extension` itself stays crate-private.
-pub use render::extension::SHORTCODE_NAMES;
 pub use render::{
     AssetMode, Block, ExternalAssets, FONT_FILES, FONT_PRELOAD_NAME, KATEX_FONT_FILES, OutputMode,
     PREVIEW_MERMAID_PATH, PageParts, RenderedDoc, SEARCH_JS, TOC_SPY_JS, assemble_html_page,

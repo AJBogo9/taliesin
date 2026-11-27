@@ -1356,7 +1356,7 @@ fn resolve_completion(
         }
         // `{{< ` then a name. Each item inserts the full `name ` so the path/argument
         // completion that follows opens straight away.
-        Ctx::ShortcodeName { typed } => crate::lsp_complete::shortcode_names()
+        Ctx::ShortcodeName { typed } => vocab::shortcodes()
             .iter()
             .filter(|(name, _)| name.starts_with(typed.as_str()))
             .map(|(name, description)| CompletionItem {
@@ -1402,7 +1402,7 @@ fn resolve_completion(
             })
             .collect(),
         // A `#| echo: ` style option whose value has a closed set.
-        Ctx::CellOptionValue { key, typed } => crate::lsp_complete::cell_option_values(&key)
+        Ctx::CellOptionValue { key, typed } => vocab::cell_option_values(&key)
             .iter()
             .filter(|(value, _)| value.starts_with(typed.as_str()))
             .map(|(value, description)| {

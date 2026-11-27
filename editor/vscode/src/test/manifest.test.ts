@@ -287,13 +287,27 @@ function rustStrList(relPath: string, constName: string): string[] {
   return out;
 }
 
+/**
+ * The names of a `const NAME: Vocab = Vocab(&[Term::new("name", …), …]);` table, read out
+ * of a Rust source. Only the first string of each `Term::new(` is a name: descriptions and
+ * the `(value, description)` pairs of `.with_values(…)` are skipped.
+ */
+function rustTermNames(relPath: string, constName: string): string[] {
+  const src = fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
+  const m = new RegExp(`const ${constName}: Vocab =\\s*Vocab\\(&\\[([\\s\\S]*?)\\]\\);`).exec(src);
+  assert.ok(m, `${relPath} declares ${constName}`);
+  const out = [...m![1].matchAll(/Term::new\(\s*"([^"]+)"/g)].map((x) => x[1]);
+  assert.ok(out.length > 0, `${constName} parsed as empty, so this gate proves nothing`);
+  return out;
+}
+
 const VALIDATE_RS = "crates/core/src/render/validate.rs";
 const names = (list: string[]) => list;
 const vocab = {
-  calloutKinds: rustStrList(VALIDATE_RS, "CALLOUT_KINDS"),
-  cellOptions: rustStrList(VALIDATE_RS, "CELL_OPTION_KEYS"),
+  calloutKinds: rustTermNames(VALIDATE_RS, "CALLOUT_KINDS"),
+  cellOptions: rustTermNames(VALIDATE_RS, "CELL_OPTION_KEYS"),
   inputTypes: rustStrList(VALIDATE_RS, "INPUT_TYPES"),
-  divClasses: rustStrList("crates/core/src/vocab.rs", "DIV_CLASS_NAMES"),
+  divClasses: rustTermNames("crates/core/src/vocab.rs", "DIV_CLASS_NAMES"),
   // `XREF_LABELS` is `&[(prefix, label)]`, so the pair list is read whole. There is no
   // subtraction any more: the seven retired theorem prefixes and the `RETIRED_XREF_PREFIXES`
   // list that filtered them back out were both deleted on 2026-08-18, so the table is the

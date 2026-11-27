@@ -5,6 +5,7 @@
 //! map stays valid; `use super::*` reaches the shared `Warning` and HTML-escape helpers.
 
 use super::*;
+use crate::vocab::{Term, Vocab};
 
 /// Expand declarative shortcodes (`{{< name args >}}`) to inline HTML. Line-preserving
 /// — each invocation opens and closes on one line — so the include source map stays
@@ -48,12 +49,14 @@ pub(super) fn expand_shortcodes(src: &str) -> (String, Vec<Warning>) {
     (out, warnings)
 }
 
-/// Every built-in shortcode name the tool implements, and the whole CLOSED vocabulary —
-/// which is what lets a leftover `{{< video >}}` draw a located, named warning instead of
-/// shipping as literal text in silence. Neither is expanded by `expand_in_line`'s general
-/// path: `input` is dispatched ahead of it, and `include` is resolved a whole pass earlier
-/// (`crate::includes`).
-pub const SHORTCODE_NAMES: &[&str] = &["input", "include"];
+/// The built-in shortcodes, with the description completion shows. The vocabulary is
+/// CLOSED: `expand_in_line` dispatches `input` by name, `include` is resolved a whole pass
+/// earlier (`crate::includes`), and any other name, a leftover `{{< video >}}` say, draws a
+/// located, named warning instead of shipping as literal text in silence.
+pub(crate) const SHORTCODE_NAMES: Vocab = Vocab(&[
+    Term::new("include", "Splice another .tmd file in at this point."),
+    Term::new("input", "A reader-facing control that {js} cells can read."),
+]);
 
 /// Replace every `{{< name args >}}` that opens and closes on this line with its
 /// declared template; leave unrecognized ones (and unterminated spans) verbatim.

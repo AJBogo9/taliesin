@@ -81,9 +81,9 @@ pub(crate) use validate::{CALLOUT_KINDS, CELL_OPTION_KEYS, INPUT_TYPES};
 // call inert on its language, and a cell `label:` only the prefixes that number it.
 pub use validate::{NUMBERED_LABEL_PREFIXES, cell_option_keys, option_acts_on_language};
 // The IMPLEMENTED div classes. The validator uses this directly; outside `render` its only
-// reader is `vocab.rs`'s drift test, which pins the OFFERED subset (`vocab::DIV_CLASS_NAMES`,
-// several classes shorter) as a subset of it so a class the editor suggests always gets a
-// did-you-mean when it is typo'd. `#[cfg(test)]` because that is now the whole of it.
+// reader is `vocab.rs`'s drift test, which pins the OFFERED subset (`vocab::DIV_CLASS_NAMES`)
+// as a subset of it so a class the editor suggests always gets a did-you-mean when it is
+// typo'd. `#[cfg(test)]` because that is now the whole of it.
 #[cfg(test)]
 pub(crate) use validate::DIV_FEATURE_CLASSES;
 

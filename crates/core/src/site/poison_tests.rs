@@ -116,7 +116,8 @@ fn project(tag: &str, poison: &Poison) -> PathBuf {
         .filter_map(|k| site_value(k, p).map(|v| format!("{k}: {v}\n")))
         .collect();
     let post_fm: String = KNOWN_KEYS
-        .iter()
+        .names()
+        .into_iter()
         .map(|k| (k, fm_value(k, p)))
         .filter(|(_, v)| !v.is_empty())
         .map(|(k, v)| format!("{k}: {v}\n"))
@@ -194,9 +195,9 @@ fn shapes(root: &Path) -> Vec<(String, Vec<String>)> {
 /// excluded above with its reason.
 #[test]
 fn the_poison_fixture_covers_every_known_key() {
-    for k in KNOWN_KEYS {
+    for k in KNOWN_KEYS.names() {
         assert!(
-            !fm_value(k, "p").is_empty() || matches!(*k, "listing" | "hero"),
+            !fm_value(k, "p").is_empty() || matches!(k, "listing" | "hero"),
             "front-matter key `{k}` is not in the poison fixture"
         );
     }

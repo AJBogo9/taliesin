@@ -9,40 +9,60 @@
 //! for click-to-source); rendering is unaffected, an unknown key still renders.
 
 use crate::render::{Severity, Warning};
+use crate::vocab::{Named, ON_OFF, Term, Vocab};
 
 /// Top-level front-matter keys taliesin recognizes: the closed set of keys it
 /// actually implements, plus every key the corpus/docs use. Intentionally tight
 /// (the native flip), so a key taliesin doesn't implement, or a typo,
 /// now warns instead of being silently ignored. Top-level keys plus the immediate
 /// children of `execute:` / `listing:` / `hero:` are linted; `format:` is not a key,
-/// so it draws the ordinary unknown-key warning.
-pub(crate) const KNOWN_KEYS: &[&str] = &[
+/// so it draws the ordinary unknown-key warning. Each row also carries the description
+/// completion and hover show, and the closed values completion offers.
+pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
     // Identity / metadata
-    "title",
-    "subtitle",
-    "author",
-    "date",
-    "description",
-    "categories",
+    Term::new("title", "The document or page title."),
+    Term::new("subtitle", "A secondary title shown under the title."),
+    Term::new("author", "Author name(s)."),
+    Term::new("date", "Publication date."),
+    Term::new(
+        "description",
+        "Short summary used for listings and social cards.",
+    ),
+    Term::new(
+        "categories",
+        "Tags for the page; each becomes a `<category>` in the Atom feed.",
+    ),
     // Images / social
-    "image",
-    "image-alt",
+    Term::new("image", "Social-card and listing thumbnail image path."),
+    Term::new("image-alt", "Alt text for `image`."),
     // Drafts: `draft: true` holds a page (or book chapter) out of the published build
     // (output, nav, listings); the live preview still shows it, badged.
-    "draft",
+    Term::new(
+        "draft",
+        "`true` excludes the page from a site build, nav, and listings.",
+    )
+    .with_values(ON_OFF),
     // Title block: `title-block-style: none` is honored (suppresses the visible
     // header); see `render::DocFront::title_block_hidden`.
-    "title-block-style",
+    Term::new(
+        "title-block-style",
+        "`none` suppresses the visible title header.",
+    )
+    .with_values(&[("none", "Hide the visible title header.")]),
     // Table of contents
-    "toc",
+    Term::new(
+        "toc",
+        "Force the table of contents on or off (otherwise it is automatic).",
+    )
+    .with_values(ON_OFF),
     // Citations
-    "bibliography",
+    Term::new("bibliography", "Path(s) to `.bib` file(s) for citations."),
     // Execution
-    "execute",
+    Term::new("execute", "Document-level code-cell execution defaults."),
     // Listings / project pages
-    "listing",
-    "hero",
-];
+    Term::new("listing", "Auto-generated listing of child pages."),
+    Term::new("hero", "Landing-page hero block configuration."),
+]);
 
 /// `execute:` sub-keys taliesin honors (document-level cell defaults; see
 /// `render::DocFront::exec_cache`).
@@ -50,29 +70,53 @@ pub(crate) const KNOWN_KEYS: &[&str] = &[
 /// One key, and that is the whole set on purpose: `echo`/`include` were document-wide
 /// defaults for something every real document says per cell (`#| echo:`), so they were
 /// retired on 2026-08-02 rather than kept as a second way to say it.
-pub(crate) const EXECUTE_KEYS: &[&str] = &["cache"];
+pub(crate) const EXECUTE_KEYS: Vocab =
+    Vocab(&[Term::new("cache", "Persist the cell's output in `_freeze/`.").with_values(ON_OFF)]);
 
 /// `listing:` sub-keys taliesin honors (see `site::frontmatter::parse_listing_spec`).
 ///
 /// No `sort:`. A listing is newest-first, which is what all four real listings wrote out
 /// longhand, and `parse_listing_spec` does not read the key
 /// (`a_retired_listing_sort_cannot_reverse_the_cards_or_the_feed` pins that).
-pub(crate) const LISTING_KEYS: &[&str] = &["contents", "id", "type", "max-items"];
+pub(crate) const LISTING_KEYS: Vocab = Vocab(&[
+    Term::new("contents", "Glob(s) of pages to include."),
+    Term::new("id", "Listing element id."),
+    Term::new(
+        "type",
+        "Listing layout (`default` text rows, `list` rows with thumbnails).",
+    )
+    .with_values(LISTING_TYPES),
+    Term::new("max-items", "Maximum entries shown."),
+]);
 
-/// The `listing: type:` values `site::frontmatter::parse_listing_spec` reads. Any other
-/// value renders the default text list, so it is reported rather than accepted in silence.
-pub(crate) const LISTING_TYPES: &[&str] = &["list"];
+/// The `listing: type:` values `site::frontmatter::parse_listing_spec` reads, offered by the
+/// `type` row above. Any other value renders the default text list, so it is reported
+/// rather than accepted in silence.
+const LISTING_TYPES: &[Named] = &[("list", "Rows with thumbnails.")];
 
 /// `hero:` sub-keys taliesin honors (see `site::frontmatter::parse_hero`).
 ///
 /// Text and links only: the banner is type, not a figure. `image`/`image-alt` were retired
 /// on 2026-08-02 unused.
-pub(crate) const HERO_KEYS: &[&str] = &["eyebrow", "headline", "lead", "actions"];
+pub(crate) const HERO_KEYS: Vocab = Vocab(&[
+    Term::new("eyebrow", "Small label above the headline."),
+    Term::new("headline", "Hero headline."),
+    Term::new("lead", "Hero lead paragraph."),
+    Term::new("actions", "Call-to-action buttons."),
+]);
 
 /// The keys of one `hero.actions:` entry (`{ text, href, primary }`). A typo here used to
 /// be silent — the item parses, the button renders with no label or no link — which is the
 /// same failure shape the `chapters:` validator exists to prevent, so it warns.
-pub(crate) const HERO_ACTION_KEYS: &[&str] = &["text", "href", "primary"];
+pub(crate) const HERO_ACTION_KEYS: Vocab = Vocab(&[
+    Term::new("text", "The button's visible label."),
+    Term::new("href", "Where the button links."),
+    Term::new(
+        "primary",
+        "`true` styles this as the filled, primary button.",
+    )
+    .with_values(ON_OFF),
+]);
 
 /// Validate a document's front matter against taliesin's vocabulary: every unknown
 /// top-level key, plus every unknown immediate child of the nested `execute:`,
@@ -95,7 +139,7 @@ pub fn validate_front_matter(src: &str) -> Vec<Warning> {
     for key in map.keys().filter_map(|k| k.as_str()) {
         if !KNOWN_KEYS.contains(&key) {
             out.push(located_span(
-                unknown_key_message("front-matter key", key, KNOWN_KEYS),
+                unknown_key_message("front-matter key", key, &KNOWN_KEYS.names()),
                 block_key_span(block, key),
             ));
         }
@@ -300,7 +344,7 @@ fn validate_nested(
     map: &serde_yaml::Mapping,
     parent: &str,
     what: &str,
-    allowed: &[&'static str],
+    allowed: Vocab,
     block: &str,
     out: &mut Vec<Warning>,
 ) {
@@ -313,14 +357,14 @@ fn validate_child_keys(
     m: &serde_yaml::Mapping,
     parent: &str,
     what: &str,
-    allowed: &[&'static str],
+    allowed: Vocab,
     block: &str,
     out: &mut Vec<Warning>,
 ) {
     for key in m.keys().filter_map(|k| k.as_str()) {
         if !allowed.contains(&key) {
             out.push(located_span(
-                unknown_key_message(what, key, allowed),
+                unknown_key_message(what, key, &allowed.names()),
                 nested_key_span(block, parent, key),
             ));
         }
@@ -351,16 +395,17 @@ fn validate_bool_value(
     ));
 }
 
-/// A `listing:` value its parser cannot use: a `type:` outside [`LISTING_TYPES`], which
+/// A `listing:` value its parser cannot use: a `type:` outside `LISTING_TYPES`, which
 /// renders the default text list, and a `max-items:` that is not a whole number (`"2"`,
 /// `2.0`, `-1`), which leaves the listing uncapped and so also makes it the posts' owning
 /// listing. Both used to be dropped in silence.
 fn validate_listing_values(m: &serde_yaml::Mapping, block: &str, out: &mut Vec<Warning>) {
+    let types: Vec<&str> = LISTING_TYPES.iter().map(|(v, _)| *v).collect();
     if let Some(ty) = crate::site::scalar(m.get("type"))
-        && !LISTING_TYPES.contains(&ty.as_str())
+        && !types.contains(&ty.as_str())
     {
         out.push(located_span(
-            unknown_key_message("listing type", &ty, LISTING_TYPES),
+            unknown_key_message("listing type", &ty, &types),
             nested_key_span(block, "listing", "type"),
         ));
     }
@@ -404,7 +449,7 @@ fn validate_hero_actions(map: &serde_yaml::Mapping, block: &str, out: &mut Vec<W
         for key in m.keys().filter_map(|k| k.as_str()) {
             if !HERO_ACTION_KEYS.contains(&key) {
                 out.push(located_span(
-                    unknown_key_message("hero action key", key, HERO_ACTION_KEYS),
+                    unknown_key_message("hero action key", key, &HERO_ACTION_KEYS.names()),
                     nested_key_span(block, "hero", key).or_else(|| block_key_span(block, "hero")),
                 ));
             }

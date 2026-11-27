@@ -11,25 +11,51 @@
 
 use super::{CellRole, Warning};
 use crate::frontmatter::{closest, unknown_key_message};
+use crate::vocab::{Term, Vocab};
 use std::collections::HashMap;
 
 /// Cell options taliesin recognizes on a code cell's leading `#|` / `//|` / `%%|`
 /// lines (the union across all cell languages; each is read in `cell_option` /
-/// `parse_js_opts` / `code_fold`).
-pub(crate) const CELL_OPTION_KEYS: &[&str] = &[
-    "echo",
-    "include",
-    "cache",
-    "label",
-    "fig-cap",
-    "lst-cap",
-    "tbl-cap",
-    "code-fold",
-    "code-summary",
-    "name",   // {js}
-    "viewof", // {js}
-    "input",  // {js}
-];
+/// `parse_js_opts` / `code_fold`), with the description and closed values completion offers.
+pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
+    Term::new(
+        "echo",
+        "Show the cell's source code (no effect on a `{js}` cell).",
+    )
+    .with_values(&[
+        ("true", "Show the cell's source."),
+        ("false", "Hide the cell's source."),
+    ]),
+    Term::new("include", "Include the cell's output.").with_values(&[
+        ("true", "Include the cell's output."),
+        ("false", "Run the cell but show nothing."),
+    ]),
+    Term::new(
+        "cache",
+        "Persist the cell's output in `_freeze/` (no effect on a `{js}` cell).",
+    )
+    .with_values(&[
+        ("true", "Persist the output in `_freeze/`."),
+        ("false", "Never persist this cell's output."),
+    ]),
+    Term::new("label", "Cross-reference id (for example `fig-scree`)."),
+    Term::new("fig-cap", "Figure caption."),
+    Term::new("lst-cap", "Listing (code) caption."),
+    Term::new("tbl-cap", "Table caption."),
+    Term::new("code-fold", "Collapse the code block (`true` or `show`).").with_values(&[
+        ("true", "Start collapsed."),
+        ("false", "Never collapse."),
+        ("show", "Collapsible, but start expanded."),
+    ]),
+    Term::new("code-summary", "Summary label for a folded code block."),
+    // {js}
+    Term::new(
+        "name",
+        "Reactive `{js}` cell name that other cells can depend on.",
+    ),
+    Term::new("viewof", "Bind a `{js}` input control to this name."),
+    Term::new("input", "Reactive `{js}` inputs this cell depends on."),
+]);
 
 /// Options only a client-language cell reads (`parse_js_opts` answers empty for every
 /// other language), so each is inert on a kernel or display cell.
@@ -72,7 +98,11 @@ pub fn option_acts_on_language(key: &str, lang: &str) -> bool {
 /// as `warning`, and no reader could reliably tell the three apart. A document that still
 /// writes one gets the same unknown-kind diagnostic as any other name this tool does not
 /// define.
-pub(crate) const CALLOUT_KINDS: &[&str] = &["note", "tip", "warning"];
+pub(crate) const CALLOUT_KINDS: Vocab = Vocab(&[
+    Term::new("note", "Informational callout."),
+    Term::new("tip", "Helpful tip callout."),
+    Term::new("warning", "Warning callout."),
+]);
 
 /// Structural feature classes a `:::` fenced div can carry. This is **not** a closed
 /// vocabulary — a div may carry any custom class (styled by the author's own CSS) — so this list
@@ -139,8 +169,8 @@ pub(crate) fn validate_cell_options(
             let message = if !CELL_OPTION_KEYS.contains(&k.as_str()) {
                 // A suggestion the author accepts must not draw the inert warning next.
                 let acting: Vec<&str> = CELL_OPTION_KEYS
-                    .iter()
-                    .copied()
+                    .names()
+                    .into_iter()
                     .filter(|key| option_acts_on_language(key, lang))
                     .collect();
                 unknown_key_message("cell option", &k, &acting)
@@ -215,7 +245,12 @@ pub(crate) fn validate_callout_kind(
     file: Option<String>,
 ) -> Option<Warning> {
     (!CALLOUT_KINDS.contains(&kind)).then(|| {
-        Warning::new(unknown_key_message("callout kind", kind, CALLOUT_KINDS)).at(file, line as u32)
+        Warning::new(unknown_key_message(
+            "callout kind",
+            kind,
+            &CALLOUT_KINDS.names(),
+        ))
+        .at(file, line as u32)
     })
 }
 
@@ -515,8 +550,8 @@ mod tests {
     fn the_language_rule_is_the_one_completion_asks() {
         let inert = |lang| {
             CELL_OPTION_KEYS
-                .iter()
-                .copied()
+                .names()
+                .into_iter()
                 .filter(|k| !option_acts_on_language(k, lang))
                 .collect::<Vec<_>>()
         };
@@ -525,8 +560,8 @@ mod tests {
         // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
         assert_eq!(inert("mermaid"), ["cache", "name", "viewof", "input"]);
         for lang in ["js", "python", "mermaid"] {
-            for key in CELL_OPTION_KEYS {
-                let value = if *key == "label" { "fig-a" } else { "x" };
+            for key in CELL_OPTION_KEYS.names() {
+                let value = if key == "label" { "fig-a" } else { "x" };
                 assert_eq!(
                     option_acts_on_language(key, lang),
                     inert_option_message(key, value, lang, None).is_none(),
@@ -694,8 +729,8 @@ mod tests {
             "the live div-class vocabulary should be exactly the two width escapes"
         );
         assert_eq!(
-            CALLOUT_KINDS,
-            &["note", "tip", "warning"],
+            CALLOUT_KINDS.names(),
+            ["note", "tip", "warning"],
             "callout vocabulary should be exactly 3"
         );
     }
