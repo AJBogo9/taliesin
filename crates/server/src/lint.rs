@@ -773,15 +773,10 @@ fn collect_site_diagnostics(
     kernel_cells: &mut usize,
 ) -> Result<Vec<Diagnostic>, String> {
     let site = taliesin_core::Site::discover(root);
-    if site.pages.is_empty() {
-        return Err(format!("no .tmd pages found under {}", root.display()));
-    }
     // Drafts (`draft: true`) are held out of the published set and so out of this lint. A
     // lint that reports nothing is read as "this project is clean", so the omission is
     // printed rather than left implicit; the live preview lints them where they are written.
-    if let Some(line) = crate::build::draft_report_line(&site.excluded_drafts) {
-        log::info(&line);
-    }
+    crate::build::project_header(&site, root)?;
     // The project's own diagnostics, each at the file and line that wrote it (relative to
     // the site root, like a page's `rel`) and at the severity its validator set. They were
     // strings, every one reported as an error in `_site.yml` with no line, a page's
@@ -803,26 +798,36 @@ fn collect_site_diagnostics(
         *kernel_cells += kernel_cell_count(&pass.doc.blocks);
         out.append(&mut pass.diags);
     }
+    out.extend(
+        site_wide_warnings(&site)
+            .iter()
+            .map(|(rel, w)| diag_from(w, rel)),
+    );
+    Ok(out)
+}
+
+/// The checks only the whole project can judge, each with the site-relative file it locates
+/// into: what `build <dir>` and `--check-only` on a project both report after the pages.
+pub(crate) fn site_wide_warnings(
+    site: &taliesin_core::Site,
+) -> Vec<(String, taliesin_core::render::Warning)> {
     // Cross-page relative-link + anchor existence, resolved against the site page
     // registry (file links here, not the single-doc `validate_local_links`: a `.tmd`
     // link rewrites to its built `.html` and only the registry knows the real urls).
-    for (page_rel, w) in site.validate_cross_page_links() {
-        out.push(diag_from(&w, &page_rel));
-    }
-    // The `_site.yml` chrome's own hrefs. The loop above harvests links out of rendered
-    // page *bodies*, and a `nav:`/`footer:` href never passes through one — it goes
-    // straight from the config onto every page, so a typo there was the one broken link
-    // class nothing checked and the one that ships site-wide.
+    let mut out = site.validate_cross_page_links();
+    // The `_site.yml` chrome's own hrefs. A page pass harvests links out of rendered page
+    // *bodies*, and a `nav:`/`footer:` href never passes through one: it goes straight
+    // from the config onto every page, so a typo there ships site-wide.
     for w in site.validate_chrome_links() {
-        out.push(diag_from(&w, "_site.yml"));
+        out.push(("_site.yml".to_string(), w));
     }
     // Hygiene for the project-wide `bibliography:`, reported against `_site.yml` because
     // that is where it is declared. Unused-entry is site-wide by necessity: a shared entry
     // one page cites is used, however many pages leave it alone.
     for w in site.validate_shared_bibliography() {
-        out.push(diag_from(&w, "_site.yml"));
+        out.push(("_site.yml".to_string(), w));
     }
-    Ok(out)
+    out
 }
 
 /// Serialize a `--format json` failure (an unreadable path, an empty project) as a
@@ -2080,6 +2085,14 @@ mod tests {
             collect_diagnostics(&dir, &mut 0).is_err(),
             "empty site -> Err"
         );
+        // Pages that are all drafts are named, in the words `build` uses.
+        fs::write(
+            dir.join("wip.tmd"),
+            "---\ntitle: W\ndraft: true\n---\n\nW.\n",
+        )
+        .unwrap();
+        let err = collect_diagnostics(&dir, &mut 0).expect_err("all drafts -> Err");
+        assert!(err.contains("all 1 are drafts (wip.tmd)"), "{err}");
         let _ = fs::remove_dir_all(&dir);
     }
 

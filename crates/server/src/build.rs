@@ -1818,6 +1818,30 @@ pub(crate) fn draft_report_line(excluded: &[String]) -> Option<String> {
     Some(format!("{n} {noun} not published: {}", excluded.join(", ")))
 }
 
+/// What `build <dir>` and `--check-only` on a project say before any page: the drafts held
+/// back, then, when no page is left to publish, the error that ends the run.
+pub(crate) fn project_header(site: &taliesin_core::Site, root: &Path) -> Result<(), String> {
+    if let Some(line) = draft_report_line(&site.excluded_drafts) {
+        log::info(&line);
+    }
+    if !site.pages.is_empty() {
+        return Ok(());
+    }
+    // "no pages found" would be a lie when there ARE pages and every one is a draft, and
+    // `--format json` shows only this diagnostic, so an agent would go hunting for files
+    // that exist. Name the real cause instead.
+    Err(if site.excluded_drafts.is_empty() {
+        format!("no .tmd pages found under {}", root.display())
+    } else {
+        format!(
+            "no publishable .tmd pages under {}: all {} are drafts ({})",
+            root.display(),
+            site.excluded_drafts.len(),
+            site.excluded_drafts.join(", ")
+        )
+    })
+}
+
 /// `build <dir>`: the site build ([`build_site_async`]) on a tokio runtime, its diagnostics
 /// printed as JSON under `--format json`. `cmd_build` has already refused a directory
 /// with no `_site.yml`, ahead of `--stdout` (`project_required.rs`).
@@ -1892,29 +1916,13 @@ async fn build_site_async(
         .iter()
         .filter(|w| taliesin_core::site::is_malformed_config_warning(w))
         .count();
-    for w in &site.warnings {
-        log_located(w, "_site.yml");
-        diagnostics.push(crate::lint::diag_from(w, "_site.yml"));
+    for d in crate::lint::project_diagnostics(&site, "_site.yml") {
+        log_diag(&d);
+        diagnostics.push(d);
     }
     // Drafts (`draft: true`) are excluded from the build; report what was held back so a
     // forgotten `draft:` flag is visible rather than a silently missing page.
-    if let Some(line) = draft_report_line(&site.excluded_drafts) {
-        log::info(&line);
-    }
-    if site.pages.is_empty() {
-        // "no pages found" would be a lie when there ARE pages and every one is a draft —
-        // and `--format json` shows only this diagnostic, so an agent would go hunting for
-        // files that exist. Name the real cause instead.
-        let msg = if site.excluded_drafts.is_empty() {
-            format!("no .tmd pages found under {}", root.display())
-        } else {
-            format!(
-                "no publishable .tmd pages under {}: all {} are drafts ({})",
-                root.display(),
-                site.excluded_drafts.len(),
-                site.excluded_drafts.join(", ")
-            )
-        };
+    if let Err(msg) = project_header(&site, root) {
         log::error(&msg);
         diagnostics.push(crate::lint::Diagnostic::new(
             root.display().to_string(),
@@ -2279,23 +2287,11 @@ async fn build_site_async(
     }
     // The site-wide half of the check-superset: rules only the whole page registry can
     // judge. A broken cross-page link is exactly the defect a `--strict` build used to
-    // deploy with exit 0.
-    for (rel, w) in site.validate_cross_page_links() {
-        problems += 1;
+    // deploy with exit 0. Counted as a page's findings are: advice reported, never counted.
+    for (rel, w) in crate::lint::site_wide_warnings(&site) {
+        problems += usize::from(!crate::lint::is_advice(&w));
         log_located(&w, &rel);
         diagnostics.push(crate::lint::diag_from(&w, &rel));
-    }
-    // The `_site.yml` chrome's own hrefs, which no page body carries and so no page-body
-    // harvest could ever see. Same registry, same rules; site-wide blast radius.
-    for w in site.validate_chrome_links() {
-        problems += 1;
-        log_located(&w, "_site.yml");
-        diagnostics.push(crate::lint::diag_from(&w, "_site.yml"));
-    }
-    for w in site.validate_shared_bibliography() {
-        problems += 1;
-        log_located(&w, "_site.yml");
-        diagnostics.push(crate::lint::diag_from(&w, "_site.yml"));
     }
 
     // Second asset pass: ship the files pages actually reference that mirror_assets left
