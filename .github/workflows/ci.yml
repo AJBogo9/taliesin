@@ -93,8 +93,8 @@ jobs:
           TALIESIN_CELL_TIMEOUT: "30"
         run: cargo test -p taliesin-server
 
-  # Type-check the preview client JS (client.js + the sibling shipped scripts:
-  # search.js, toc-spy.js). They carry `// @ts-check` and have silently
+  # Type-check the preview client JS (client.js + the sibling shipped script
+  # toc-spy.js). They carry `// @ts-check` and have silently
   # regressed to tsc errors before a release; this gate keeps them honest.
   typecheck:
     runs-on: ubuntu-latest

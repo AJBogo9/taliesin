@@ -95,11 +95,10 @@ mod image_meta;
 use image_meta::ImageAnnotator;
 // The executor sizes a cell's embedded figures as it wraps the output (`exec.rs`).
 pub use image_meta::size_embedded_pngs;
-// Visible-text extraction: `indexable_text` and `heading_text` below.
+// Visible-text extraction, shared with the TOC/slug path rather than re-derived in
+// `site/` (where a weaker copy silently read KaTeX three times).
 mod text;
-// The search index's text extraction, shared with the TOC/slug path rather
-// than re-derived in `site/` (where a weaker copy silently indexed KaTeX three times).
-pub(crate) use text::{heading_text, indexable_text};
+pub(crate) use text::indexable_text;
 mod theme;
 // The long-lived big-stack threads renders run on.
 mod workers;
@@ -1332,7 +1331,7 @@ fn render_internal_impl(
     ));
     // No gathered endnote section: each note renders beside its own reference (see the
     // splice in the walk above). Keeping a trailing list as well would put every note's
-    // text in the DOM twice, which Ctrl-F and the search index would each report twice.
+    // text in the DOM twice, which Ctrl-F would report twice.
     // A visible title block. It is a generated block (no sourcepos), so it rides the
     // block model + diff like the References section.
     // A dated document is an article (a post), which gates the standalone `og:type`. An
@@ -2217,24 +2216,9 @@ pub(super) fn code_scripts_in(body: &str, mode: OutputMode, mermaid_src: &str) -
 pub const TOC_SPY_JS: &str = include_str!("../../../../web-client/toc-spy.js");
 
 /// The scripts that only make sense with an on-page TOC: the scrollspy.
-/// **Does not include [`search_scripts`]** — Cmd-K is a whole-book affordance
-/// and its button renders on every page, so gating it on this page's heading count made
-/// the palette advertise itself and then come up empty on any chapter under
-/// `MIN_TOC_HEADINGS` (the preview injects unconditionally, so the author never saw it).
 pub fn toc_scripts() -> String {
     format!("<script>{TOC_SPY_JS}</script>")
 }
-
-/// The Cmd-K palette runtime. Ships wherever the palette's button ships, independently
-/// of whether this page earned a table of contents.
-pub fn search_scripts() -> String {
-    format!("<script>{SEARCH_JS}</script>")
-}
-
-/// Cmd/Ctrl-K command palette: searches the whole book (via the cross-page index) or
-/// the current document's headings. Its trigger is part of the page chrome, so this
-/// ships on every page of a site, TOC or not.
-pub const SEARCH_JS: &str = include_str!("../../../../web-client/search.js");
 
 // Native interactive `{js}` cells: vendored d3 + Observable Plot (UMD globals) the
 // cells draw with. The small enhancer (`tali-js.js`) ships unconditionally in
@@ -2343,13 +2327,8 @@ pub fn site_css() -> &'static str {
 /// cell's `import("./helper.js")` would wrongly resolve against `/_assets/` (a 404), so the
 /// External page keeps that runtime INLINE instead (see `assemble_html_page`), anchoring
 /// the resolution base to the page itself.
-pub fn core_enhance_js(with_search: bool) -> String {
-    let mut parts = vec![CODE_ENHANCE_JS, TOC_SPY_JS];
-    // Cmd-K is a book's: a website bundle carries no palette and no Cmd-K binding.
-    if with_search {
-        parts.push(SEARCH_JS);
-    }
-    parts.join("\n;\n")
+pub fn core_enhance_js() -> String {
+    [CODE_ENHANCE_JS, TOC_SPY_JS].join("\n;\n")
 }
 
 /// The vendored mermaid library plus its loader (CDN placeholder already resolved), for
@@ -3668,8 +3647,8 @@ fn strip_tags(html: &str) -> String {
 }
 
 /// [`strip_tags`], but with a space at every tag boundary, so text from *adjacent
-/// blocks* stays word-separated when a run of block HTML is read as one string (the
-/// search index's case: `<p>First.</p><p>Second.</p>` must not fuse into
+/// blocks* stays word-separated when a run of block HTML is read as one string
+/// ([`indexable_text`]: `<p>First.</p><p>Second.</p>` must not fuse into
 /// "First.Second."). The TOC/slug path must NOT do this — a space there would split
 /// `<em>Fig</em>ure` into two words and change every slug.
 fn strip_tags_separated(html: &str) -> String {
@@ -3681,7 +3660,7 @@ fn strip_tags_separated(html: &str) -> String {
 enum Separate {
     /// Never — the TOC/slug path, where a space changes every slug.
     Never,
-    /// At every tag — a run of blocks read as one string (the search index).
+    /// At every tag: a run of blocks read as one string ([`indexable_text`]).
     EveryTag,
 }
 
@@ -3832,11 +3811,11 @@ fn leading_h1_text(blocks: &[Block]) -> Option<String> {
 }
 
 /// Reverse [`escape_html`], and the one character-reference decoder for text or an
-/// attribute value lifted back out of finished HTML ([`Attr::value`], the search index, a
-/// page title). Decodes the named references the renderer emits (`&amp;`, `&lt;`, `&gt;`,
-/// `&quot;`, `&apos;`, `&nbsp;`) and every numeric one (`&#39;`, `&#x2019;`), in ONE pass,
-/// as HTML does: a literal, double-encoded `&amp;#8217;` is the text `&#8217;`, where a
-/// numeric pass after the named one would decode it twice.
+/// attribute value lifted back out of finished HTML ([`Attr::value`], a page title).
+/// Decodes the named references the renderer emits (`&amp;`, `&lt;`, `&gt;`, `&quot;`,
+/// `&apos;`, `&nbsp;`) and every numeric one (`&#39;`, `&#x2019;`), in ONE pass, as HTML
+/// does: a literal, double-encoded `&amp;#8217;` is the text `&#8217;`, where a numeric pass
+/// after the named one would decode it twice.
 ///
 /// Any other named reference (`&eacute;`) is left as written. The renderer never emits
 /// one, so only hand-written raw HTML can carry it, and a full table is 2,000 entries for

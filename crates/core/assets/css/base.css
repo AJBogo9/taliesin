@@ -4,40 +4,6 @@
      declared exactly once. See tokens.css. */
   html { scroll-behavior: smooth; }
 
-
-  /* Search-hit flash (Cmd-K → land on the heading, then flash the matched term via the
-     CSS Custom Highlight API; search.js). Registered as an animatable colour so it can
-     fade to transparent; the keyframes are per-theme because @keyframes can't read a var
-     dynamically. `search.js` toggles `.tali-search-flashing` for the run. */
-  @property --tali-search-flash {
-    syntax: "<color>";
-    inherits: true;
-    initial-value: transparent;
-  }
-  ::highlight(tali-search-flash) { background-color: var(--tali-search-flash); color: inherit; }
-  /* Fallback for engines without the Custom Highlight API: a transient <mark> that
-     fades itself out (a mark CAN be CSS-animated, unlike ::highlight). */
-  mark.tali-search-mark { color: inherit; border-radius: var(--tali-radius); background-color: rgba(34, 32, 26, .16);
-    animation: tali-search-mark-fade 1.5s ease-out forwards; }
-  @keyframes tali-search-mark-fade { 0%, 45% { background-color: rgba(34, 32, 26, .16); } 100% { background-color: transparent; } }
-  /* The dark page's ink at the same 16% (composites to #363530, body 9.9:1 on it).
-     (`color: inherit`, so only the surface moves.) */
-  html[data-theme="dark"] mark.tali-search-mark { background-color: rgba(234, 231, 224, .16); }
-  @keyframes tali-search-mark-fade-dark { 0%, 45% { background-color: rgba(234, 231, 224, .16); } 100% { background-color: transparent; } }
-  html[data-theme="dark"] mark.tali-search-mark { animation-name: tali-search-mark-fade-dark; }
-  html.tali-search-flashing { animation: tali-search-flash 1.5s ease-out forwards; }
-  @keyframes tali-search-flash {
-    0%, 45% { --tali-search-flash: rgba(34, 32, 26, .16); }
-    100% { --tali-search-flash: transparent; }
-  }
-  /* A search hit is the ink at 16%: it is page state, not data, so it takes no hue. Body
-     text stays 11.8:1 on it in light (#DCDBDA) and 9.9:1 in dark (#363530). */
-  html[data-theme="dark"].tali-search-flashing { animation-name: tali-search-flash-dark; }
-  @keyframes tali-search-flash-dark {
-    0%, 45% { --tali-search-flash: rgba(234, 231, 224, .16); } /* body 9.9:1 */
-    100% { --tali-search-flash: transparent; }
-  }
-
   /* Reactive input controls ({{< input ... >}}). A labeled native control feeding the
      {js} reactive graph; native controls inherit color-scheme so dark just works. */
   .tali-input { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
@@ -1004,10 +970,9 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important;
       transition-duration: .001ms !important; scroll-behavior: auto !important; }
-    /* Except a search hit's highlight: a colour fade, not motion, and collapsing it lands on
-       its transparent end keyframe, so the hit was never marked at all. The preview's
-       click-to-source outline is the same fade (fill-mode forwards), so it is kept too. */
-    html.tali-search-flashing, mark.tali-search-mark { animation-duration: 1.5s !important; }
+    /* Except the preview's click-to-source outline: a colour fade, not motion, and
+       collapsing it (fill-mode forwards) lands on its transparent end keyframe, so the
+       target was never marked at all. */
     [data-block-id].tali-hl-flash { animation-duration: .7s !important; }
   }
   /* Cross-document view transitions: a crossfade on same-origin navigation, so moving

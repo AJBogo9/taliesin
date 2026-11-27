@@ -84,21 +84,6 @@
     text-decoration-color: var(--tali-accent); text-decoration-thickness: 2px;
     text-underline-offset: 6px; }
   .tali-nav-active:hover { background: transparent; }
-  /* visible search control (navbar + book sidebar) that opens the Cmd-K palette */
-  .tali-search-btn { display: inline-flex; align-items: center; gap: .4rem;
-    background: var(--tali-code-bg); color: var(--tali-muted);
-    border: 1px solid var(--tali-border); border-radius: var(--tali-radius);
-    padding: .32rem .55rem; font: inherit; font-size: .9rem; line-height: 1;
-    cursor: pointer; transition: border-color var(--tali-dur) ease, color var(--tali-dur) ease; }
-  .tali-search-btn:hover { border-color: var(--tali-accent); color: var(--tali-fg); }
-  .tali-search-btn svg { flex: none; }
-  /* `<kbd>` carries a UA default of `monospace`, so without a family here the badge
-     rendered "Ctrl K" in the SYSTEM mono while every other code glyph on the page was
-     JetBrains Mono. Caught in a render: the tell probe counts families in the sheets,
-     and a family nothing declares is exactly what it cannot see. */
-  .tali-search-kbd { font-family: var(--tali-font-mono); font-size: .72rem;
-    border: 1px solid var(--tali-border); border-radius: var(--tali-radius);
-    padding: 0 .3rem; color: var(--tali-muted); }
   /* `page.rs` emits a second skip link, "Skip to table of contents", because the TOC is
      rendered after the reading column and lands ~56 tab stops in. Once the nav script has
      carried the TOC into the burger panel that link points at a `display: none` target and
@@ -336,29 +321,15 @@
   .tali-card-desc { margin: 0; font-size: .92rem; color: var(--tali-muted); line-height: 1.5; }
 
   @media (max-width: 40rem) {
-    /* Narrow desktop windows: the hint is real (there IS a ⌘/Ctrl key) but the row is
-       cramped, so it still goes. The capability half of this lives below — see MOB-3. */
-    .tali-search-kbd { display: none; }
     /* The BOOK topbar's spacer, and only it. The website navbar's moved up to the 60rem
        block on 2026-09-11 with the rest of the burger; a book has neither a burger nor a
        `#TOC`, so there is nothing for its bar to collapse EARLIER for and its behaviour is
-       deliberately unchanged. A bare `.tali-nav-spacer` is what these two bars shared, and
-       widening that one declaration would have bunched a book's search control against its
-       brand on every tablet — a book regression bought by a website fix. */
+       deliberately unchanged. */
     .tali-book-topbar .tali-nav-spacer { display: none; }
   }
 
-  /* --- input capability, not viewport width (the 2026-07-26 mobile audit's root cause) ---
-     The rule above hides the ⌘K badge under 40rem, and its own comment stated the intent as
-     capability ("meaningless on a touch phone"). 40rem is 640px, so it missed every phone in
-     LANDSCAPE and every tablet: measured at 844×390 with touch, the badge rendered a literal
-     "Ctrl K" to a reader with no Ctrl key. Width and capability are different questions, so
-     both gates stand — this one is about the keyboard, that one about the room.
-     (`search.js` rewrites the server-rendered ⌘K to "Ctrl K" off `navigator.platform` with no
-     touch check; once the badge is hidden on every touch device that swap can no longer reach
-     one. The button's `aria-keyshortcuts` is untouched and still lists both.) */
+  /* --- input capability, not viewport width (the 2026-07-26 mobile audit's root cause) --- */
   @media (hover: none) and (pointer: coarse) {
-    .tali-search-kbd { display: none; }
     /* MOB-7: the burger appears only under 40rem, so a landscape phone gets the full 7-link
        desktop nav at a 26px minimum link height — clearing the 24px AA floor but under the
        44px AAA target. Deliberately NOT forcing the burger: a tablet has room for the real
@@ -530,7 +501,7 @@ body.tali-book-body [data-block-id] { scroll-margin-top: calc(var(--tali-nav-h) 
   .tali-nav-active, .tali-book-active, a[aria-current="page"] {
     text-decoration: underline; text-underline-offset: 3px;
   }
-  .tali-search-btn, .tali-nav-burger, .tali-book-drawer-btn { border: 1px solid CanvasText; }
+  .tali-nav-burger, .tali-book-drawer-btn { border: 1px solid CanvasText; }
 }
 
 /* Draft indicators (preview only — a built page/listing never contains a draft).

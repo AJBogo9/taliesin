@@ -33,7 +33,7 @@
   const root = document.getElementById("tali-root");
   if (!root) return; // the client mounts into #tali-root; nothing to do without it
   // Honour prefers-reduced-motion for JS-initiated scrolls (PA-B6): the CSS scroll-behavior
-  // gate never covers a programmatic scrollIntoView/scrollTo. Mirrors search.js's helper.
+  // gate never covers a programmatic scrollIntoView/scrollTo.
   const scrollBehavior = () =>
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? "auto"
@@ -696,8 +696,7 @@
     // `innerHTML`, so any `{#id}` carrying `"`/`<`/`&` corrupted the nav (and executed in
     // preview). `setAttribute` takes the id verbatim, which also makes the fragment match
     // the anchor for an id like `r&d-notes` — the client half of the same defect
-    // `render::toc_html` had. `search.js` already refuses to do this; the same pattern is
-    // followed here.
+    // `render::toc_html` had.
     const list = document.createElement("ul");
     let cur = list; // the <ul> the next entry is appended to
     let level = base;
@@ -1281,13 +1280,8 @@
     window.location.href = "vscode://file" + encodeURI(abs) + ":" + line + ":" + col;
   };
 
-  // Command-palette hooks (web-client/search.js). These globals exist ONLY in the preview
-  // client, so the palette offers their actions only in a live preview — a static build
-  // ships search.js but not client.js, so `typeof window.taliRestartKernel` is undefined
-  // there and the action is hidden. Each reuses the dev menu's existing behavior verbatim.
-  window.taliRestartKernel = () => {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "restart_kernel" }));
-  };
+  // Exists ONLY in the preview client, so a `{js}` cell's error box (tali-js.js) shows the
+  // full stack only in a live preview: a static build ships no client.js.
   window.taliOpenPageSource = () => gotoSource(null, 1);
 
   const inDevMenu = (/** @type {Element} */ t) => !!t.closest("#tali-controls");

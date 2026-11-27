@@ -197,7 +197,8 @@ resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `feature
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
 2026-08-08) and `taliesin new` (cut 2026-08-17).
 
-- **2026-11-13 search stays in books and goes from websites** (owner ruling). A `_site.yml`
+- **2026-11-13 search stays in books and goes from websites** (owner ruling; superseded
+  2026-11-27, when search was cut from books too). A `_site.yml`
   project without `chapters:` has no search button, no `search-index.js`, no
   `TALIESIN_SEARCH_URL` and no Cmd-K binding, in `build` and the preview alike, and a standalone
   document ships no palette either. The owner: "It is more important in books, but I feel like my

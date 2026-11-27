@@ -38,7 +38,7 @@ taliesin build my-site --check-only          # lint, write nothing
 ```
 crates/core     parser (comrak + sourcepos), block model, render
 crates/server   CLI, dev server, websocket, kernel, LSP
-web-client/     browser scripts: the preview client, search, scrollspy
+web-client/     browser scripts: the preview client, scrollspy
 editor/vscode/  the VS Code companion (preview webview + source sync)
 corpus/         the real documents the test suite renders
 ```

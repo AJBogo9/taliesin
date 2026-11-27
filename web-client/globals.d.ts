@@ -38,11 +38,8 @@ interface Window {
    *  current one. Passing anything but `"light"`/`"dark"` clears the stored override and
    *  returns the page to the device. */
   taliSetTheme?: (choice: 'auto' | 'light' | 'dark') => void;
-  /** Restart the warm Jupyter kernel (preview client only; the palette's "Restart kernel"
-   *  action gates on its presence, so it's hidden in a static build). */
-  taliRestartKernel?: () => void;
-  /** Open the previewed document's source in the editor (preview client only; the palette's
-   *  "Open source in editor" action gates on its presence). */
+  /** Open the previewed document's source in the editor (preview client only; a `{js}`
+   *  cell's error box shows the full stack only where it exists). */
   taliOpenPageSource?: () => void;
   /** Runs all registered enhancers over `root` (the registry runner, code-enhance.js). */
   taliEnhanceCode?: (root: ParentNode | null) => void;
@@ -54,39 +51,7 @@ interface Window {
   /** (Re)collects `#TOC` links and runs the scrollspy (shared toc-spy.js). */
   taliInitTocSpy?: () => void;
 
-  // --- Cmd-K search palette (search.js) ---
-  /** Install-once guard so the palette wires its global listeners a single time. */
-  taliSearchInstalled?: boolean;
-  /** The server's search index, lazy-loaded (site + book) or inlined (a single-file
-   *  build): raw serialized
-   *  entries (i=anchor id, t=title, l=level [0 = a whole-page entry], b=body text,
-   *  u=page url, p=page label, c=book chapter number, h=ancestor heading path).
-   *  `c` and `h` are absent outside a book / on a top-level heading, and are what let
-   *  the palette render the index as the book's outline rather than a flat row list. */
-  TALIESIN_SEARCH_INDEX?: Array<{
-    i: string;
-    t: string;
-    l: number;
-    b?: string;
-    u?: string;
-    p?: string;
-    c?: number;
-    h?: string;
-  }>;
-  /** URL of the lazy-loaded cross-page index script (a site/book links to it rather
-   *  than inlining the full-text index into every page). */
-  TALIESIN_SEARCH_URL?: string;
-  /** Set by the index loader's onerror so the palette shows a load-failure row
-   *  instead of a silently-empty result list. */
-  TALIESIN_SEARCH_LOAD_FAILED?: boolean;
-  /** This page's own url, so a search hit on the current page scrolls in place
-   *  rather than triggering a same-page navigation. */
-  TALIESIN_PAGE_URL?: string;
-  /** Site root prefix for cross-page search navigation when served under a mount. */
-  TALIESIN_SITE_ROOT?: string;
   /** Focus-trap helper (code-enhance/04-focus-trap.js): traps focus inside
    *  `container`, focuses `initial`, and returns a release function. */
   taliFocusTrap?: (container: Element, initial?: Element | null) => () => void;
-  /** Programmatic Cmd-K opener (search.js). */
-  taliOpenSearch?: () => void;
 }

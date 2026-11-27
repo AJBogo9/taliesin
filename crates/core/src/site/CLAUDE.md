@@ -21,7 +21,7 @@ Module map:
 - `bibliography.rs` the project-wide `bibliography:`, resolved once at discovery against the
                   site root and laid **under** each page's own; plus the hygiene check of
                   the shared files (`validate_shared_bibliography`)
-- `book.rs` `fanout.rs` `feed.rs` `meta.rs` `search.rs` `seo.rs` `xref.rs`
+- `book.rs` `fanout.rs` `feed.rs` `meta.rs` `seo.rs` `xref.rs`
 
 Conventions:
 - Submodules use `use super::*`; expose an item to `mod.rs`/siblings via a `pub(crate) use`

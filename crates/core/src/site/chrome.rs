@@ -5,10 +5,6 @@
 
 use super::*;
 
-/// Magnifier glyph for the search control (single-quoted attrs so it embeds in a
-/// double-quoted Rust string; `currentColor` so it inherits the control's colour).
-const SEARCH_ICON: &str = "<svg width='15' height='15' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.6' aria-hidden='true'><circle cx='7' cy='7' r='4.5'/><path d='M10.5 10.5 14 14' stroke-linecap='round'/></svg>";
-
 /// Tiny idempotent script that makes the mobile burger keyboard- and
 /// screen-reader-operable: it toggles the button's `aria-expanded` and a
 /// `.tali-nav-open` class on the `.tali-nav-links` menu (the CSS reveals the menu on
@@ -80,25 +76,6 @@ const NAV_TOGGLE_SCRIPT: &str = "<script>(function(){var b=document.getElementBy
 /// *Not verified on real WebKit* — iOS Safari is known to honour a root `overflow: hidden`
 /// less completely than Chromium, and the 2026-07-26 round was Chromium emulation only.
 const BOOK_DRAWER_SCRIPT: &str = "<script>(function(){var b=document.getElementById('tali-book-drawer-btn'),d=document.getElementById('tali-book-drawer');if(!b||!d||b.dataset.drawerWired)return;b.dataset.drawerWired='1';var panel=d.querySelector('.tali-book-drawer-panel')||d,release=null;function set(o){d.hidden=!o;b.setAttribute('aria-expanded',o?'true':'false');document.documentElement.style.overflow=o?'hidden':'';if(o){var f=d.querySelector('.tali-book-chapter[aria-current]')||d.querySelector('.tali-book-chapter,a,button');if(window.taliFocusTrap){release=window.taliFocusTrap(panel,f);}else if(f){f.focus();}}else if(release){release();release=null;}else{b.focus();}}b.addEventListener('click',function(){set(d.hidden);});d.addEventListener('click',function(e){if(e.target.closest('[data-tali-drawer-close]')||e.target.closest('a'))set(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!d.hidden)set(false);});})();</script>";
-
-/// A search control that opens the Cmd-K palette. It carries `data-tali-search`,
-/// which `web-client/search.js` wires (by click delegation) to open the same
-/// palette the keyboard shortcut does. Rendered in the book topbar only: a website has no
-/// search (owner ruling 2026-11-13).
-fn search_button() -> String {
-    // WCAG 2.5.3 Label-in-Name is about VISIBLE text: a voice-control user says what they
-    // see, so the accessible name must CONTAIN the kbd hint. `aria-hidden` on the kbd never
-    // satisfied that (it hides the hint from a screen reader, not from sight — the
-    // 2026-07-28 audit's item 124 measured the failure); it stays only so the name is
-    // announced once. `search.js` rewrites the visible hint to "Ctrl K" off Mac and
-    // re-syncs this label from the same string, so the two cannot diverge.
-    format!(
-        "<button class='tali-search-btn' type='button' data-tali-search \
-         aria-label='Search: \u{2318}K' \
-         aria-keyshortcuts='Control+K Meta+K'>{SEARCH_ICON}\
-         <kbd class='tali-search-kbd' aria-hidden='true'>\u{2318}K</kbd></button>"
-    )
-}
 
 /// Resolve a `_site.yml` asset path (`logo:` and `favicon:`) for a page whose depth prefix
 /// is `up`. A project-relative path gets the `../` climb back to the site root; a
@@ -514,8 +491,8 @@ impl Site {
             .unwrap_or_else(|| "index.html".to_string())
     }
 
-    /// The book chrome: a slim sticky topbar (a "Chapters" drawer launcher, the title
-    /// linking home, a search button, and the light/dark toggle) followed by the chapter
+    /// The book chrome: a slim sticky topbar (a "Chapters" drawer launcher and the title
+    /// linking home) followed by the chapter
     /// list inside an off-canvas drawer. A book reads as one centred column, so the chapter
     /// list is summoned, not a permanent rail. (Returned together from one method because
     /// the page assembler threads a single `book_chrome` string; the topbar is `.tali-book-
@@ -526,7 +503,7 @@ impl Site {
         };
         let up = "../".repeat(depth);
         let mut s = String::new();
-        // --- slim sticky topbar: Chapters launcher · brand · search · Settings gear ---
+        // --- slim sticky topbar: Chapters launcher · brand ---
         s.push_str(
             "<header class=\"tali-book-topbar\" data-tali-src=\"_site.yml\">\
              <div class=\"tali-book-topbar-inner\">",
@@ -541,10 +518,6 @@ impl Site {
         );
         s.push_str(&self.book_brand_html(book.title.as_ref(), &up));
         s.push_str("<span class=\"tali-nav-spacer\"></span>");
-        // A search button, opening the same Cmd-K palette. The light/dark toggle that used
-        // to sit here became the reader Settings gear, and the gear was removed on
-        // 2026-08-13: a page follows the reader's device and offers no override.
-        s.push_str(&search_button());
         s.push_str("</div></header>");
         // --- the chapter drawer: an off-canvas overlay summoned from the topbar ---
         s.push_str(
@@ -894,8 +867,8 @@ mod tests {
     /// A page's href is built from its file name, which can hold URL syntax: `#` starts a
     /// fragment, `?` a query, `%` an escape and a space ends nothing but is no URL byte. So
     /// each is percent-encoded wherever a link is built from a file name (the brand, a
-    /// listing card, the back link, a cross-page reference, the book drawer and pager, the
-    /// page-url global and the search index), or `posts/p#1.html` links to `posts/p` with a
+    /// listing card, the back link, a cross-page reference, the book drawer and pager), or
+    /// `posts/p#1.html` links to `posts/p` with a
     /// fragment `1.html` and the reader gets a 404.
     #[test]
     fn a_file_name_with_url_syntax_is_percent_encoded_in_every_href() {
@@ -969,14 +942,6 @@ mod tests {
         assert!(
             links.iter().any(|l| l == "i%23x.html"),
             "the pager: {links:?}"
-        );
-        assert!(
-            first.contains("window.TALIESIN_PAGE_URL=\"i%23x.html\""),
-            "the page-url global the palette compares a result's url with"
-        );
-        assert!(
-            site.search_index_json.contains("\"i%23x.html\""),
-            "the search index's page url, which the palette navigates to"
         );
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1391,46 +1356,6 @@ mod tests {
         assert!(
             !html.contains("class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"\""),
             "a meaningful brand image must never ship an empty alt:\n{html}"
-        );
-    }
-
-    #[test]
-    fn search_buttons_accessible_name_contains_its_visible_shortcut_hint() {
-        // WCAG 2.5.3 Label-in-Name is about VISIBLE text: `aria-hidden` on the kbd keeps
-        // a screen reader from hearing the hint twice, but a sighted voice-control user
-        // still SEES "⌘K" / "Ctrl K", and speaking what they see must reach the button —
-        // so the accessible name must CONTAIN the visible hint. The 2026-07-28 audit
-        // (item 124) measured exactly this mismatch. Read the fragment through the tag
-        // walker, never a substring scan.
-        let b = search_button();
-        let kbd = crate::render::tags(&b)
-            .find(|t| t.name.eq_ignore_ascii_case("kbd"))
-            .expect("the button renders a kbd hint");
-        let content_start = kbd.at + kbd.text.len();
-        let content_end = content_start
-            + b[content_start..]
-                .find("</kbd>")
-                .expect("the kbd hint is closed");
-        let visible = &b[content_start..content_end];
-        assert!(
-            !visible.is_empty(),
-            "the kbd hint carries visible text: {b}"
-        );
-        let button = crate::render::tags(&b)
-            .find(|t| t.name.eq_ignore_ascii_case("button"))
-            .expect("search_button emits a button");
-        let label = crate::render::attrs(&button)
-            .find(|a| a.name.eq_ignore_ascii_case("aria-label"))
-            .expect("the icon button names itself")
-            .value;
-        assert!(
-            label.contains(visible),
-            "the accessible name `{label}` must contain the visible hint `{visible}`: {b}"
-        );
-        // The kbd stays aria-hidden so a screen reader hears the name once, not twice.
-        assert!(
-            b.contains("<kbd class='tali-search-kbd' aria-hidden='true'>"),
-            "the shortcut hint kbd must stay aria-hidden: {b}"
         );
     }
 

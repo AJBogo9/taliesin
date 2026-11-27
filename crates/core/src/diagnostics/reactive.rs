@@ -70,7 +70,7 @@ fn folded_client_nodes(container: &Block) -> Vec<JsNode> {
             }
         }
         if defines.is_empty() && inputs.is_empty() {
-            continue; // not a client cell: a bundled library, the search index, …
+            continue; // not a client cell: a bundled library, …
         }
         let label = defines
             .first()

@@ -258,12 +258,6 @@ fn the_repro_site_populates_every_guarded_aggregate() {
         .unwrap_or_else(|_| panic!("`{name}` is not UTF-8"))
     };
 
-    // A website has no search (owner ruling 2026-11-13), so no index is written.
-    assert!(
-        !out.contains_key("search-index.js"),
-        "a website build wrote a search-index.js"
-    );
-
     // Listing → Atom feed; site url → sitemap + robots. (`llms.txt` and the `og/*.png`
     // social cards were named here too until wave 4 cut both on 2026-08-08. The feed and
     // the sitemap are what is left of the url:-gated `emit` closure, and both are still

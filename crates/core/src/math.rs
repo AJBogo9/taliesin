@@ -22,7 +22,7 @@ type Key = (String, bool);
 /// A bounded `(latex, display_mode) -> rendered HTML` memo that keeps what it holds: once
 /// full it takes nothing more, rather than evicting.
 ///
-/// Evicting was a cliff. A whole-project pass (the Cmd-K index, a build) reads the project's
+/// Evicting was a cliff. A whole-project pass (the xref harvest, a build) reads the project's
 /// math in page order, the same order every time, so a policy that makes room for the newest
 /// entry (oldest-first, or least-recently-used) evicts each expression just before the pass
 /// comes round to it again: past the cap no pass hit at all, and a save of a book with 9,693
@@ -216,7 +216,7 @@ mod tests {
         );
     }
 
-    /// A whole-project pass (the Cmd-K index, a build) reads the project's math in page
+    /// A whole-project pass (the xref harvest, a build) reads the project's math in page
     /// order, the same order every time. Evicting the oldest entry, past the cap each
     /// expression was evicted just before it came round again: no pass ever hit, and every
     /// save re-typeset the whole project on the one KaTeX thread (audit 2026-09-24, F1).

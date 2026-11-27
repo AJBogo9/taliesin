@@ -2407,16 +2407,6 @@ fn a_built_page_ships_no_reader_facing_theme_control() {
             "a built page must carry no reader theme control, found `{gone}`"
         );
     }
-    // The CALL form, not the bare identifier: the comment in search.js explaining why the
-    // action was removed names the global, and a bare-name needle matched that prose.
-    assert!(
-        !super::SEARCH_JS.contains("window.taliToggleTheme"),
-        "the Cmd-K palette's theme action is offered on every static build; it must be gone"
-    );
-    assert!(
-        !super::SEARCH_JS.contains(r#"id: "theme""#),
-        "no palette action may toggle the theme"
-    );
 }
 
 #[test]
@@ -2560,66 +2550,6 @@ fn a_document_cannot_force_its_theme_because_the_key_is_gone() {
 }
 
 #[test]
-fn search_js_ships_tokenizing_matcher() {
-    // The Cmd-K matcher is multi-term/prefix/fuzzy with a shared range emitter, not a single
-    // whole-query indexOf. emitRanges is the marker symbol of the rework.
-    assert!(
-        super::SEARCH_JS.contains("emitRanges"),
-        "search.js still ships the old single-indexOf matcher"
-    );
-}
-
-#[test]
-fn search_js_ships_the_command_palette_actions() {
-    // DX8: Cmd-K runs commands, not only search. The palette must ship the action registry
-    // (each action gating on its capability global) + the action branch in go() + the
-    // "run a command" placeholder. JS is include_str!'d, so this is the drift guard.
-    let js = super::SEARCH_JS;
-    // `taliToggleTheme` was the first needle here, labelled "the always-available theme
-    // action", until 2026-08-16. That action was removed on 2026-08-13 and the only
-    // occurrence left in search.js is the COMMENT explaining the removal, so the assertion
-    // had been passing on prose for three days. Its sibling twenty lines up
-    // (`!SEARCH_JS.contains("window.taliToggleTheme")`) already carries the warning: match
-    // the call form, never the bare name. Removed rather than re-spelled, because there is
-    // no theme action left to guard.
-    for needle in [
-        "taliRestartKernel",       // preview-only kernel action
-        "taliOpenPageSource",      // preview-only open-in-editor action
-        "availableActions",        // the capability-gated action list
-        "item.action",             // go()/itemEl() branch on actions vs content
-        "Search or run a command", // the palette-not-just-search placeholder
-    ] {
-        assert!(
-            js.contains(needle),
-            "search.js missing command-palette wiring: {needle}"
-        );
-    }
-}
-
-#[test]
-fn search_js_locks_the_background_scroller_while_the_palette_is_modal() {
-    // The palette declares `aria-modal="true"` (taliFocusTrap sets it), which tells a
-    // reader nothing behind it is reachable — but a real PageDown scrolled the page 787px
-    // underneath it. Whatever else changes, the root `overflow` must be locked on open and
-    // put back on close, and it must be put back to the SAVED value: the book drawer locks
-    // the same property and Cmd-K opens over it, so restoring `''` would unlock the page
-    // under a drawer that is still up.
-    let js = super::SEARCH_JS;
-    assert!(
-        js.contains("document.documentElement.style.overflow = \"hidden\""),
-        "search.js opens a modal palette without locking the page scroller"
-    );
-    assert!(
-        js.contains("prevRootOverflow"),
-        "search.js must restore the SAVED root overflow, not a hardcoded ''"
-    );
-    assert!(
-        !js.contains("document.documentElement.style.overflow = \"\""),
-        "restoring '' unlocks a book drawer that was open before the palette"
-    );
-}
-
-#[test]
 fn the_dev_menu_toggle_is_wired_in_the_preview_client_not_the_head_script() {
     // `theme_head` defined `taliToggleTheme`, `taliWireThemeToggles` and two inline SVG
     // icons until 2026-08-16, and every BUILT page carried them. Only the preview client
@@ -2656,59 +2586,6 @@ fn the_dev_menu_toggle_is_wired_in_the_preview_client_not_the_head_script() {
             "the preview client must both create and wire the toggle: missing `{needle}`"
         );
     }
-}
-
-/// Tab / Shift-Tab move the palette's selection, as the arrow keys do.
-///
-/// Tab did not previously *escape* the overlay — the shared modal trap in `04-focus-trap.js`
-/// already confines it — it was inert, because the input is the palette's only focusable
-/// element, so the trap simply cycled focus back to it. Browser-verified on a built book:
-/// Tab advances, Shift-Tab reverses, both wrap, and Enter still follows the selection.
-#[test]
-fn search_js_navigates_results_with_tab_and_shift_tab() {
-    // Scan CODE lines only. The comment on the handler explains the Tab behaviour at
-    // length, so a whole-file search for `"Tab"` matches the prose rather than the
-    // implementation — the exact trap three pins fell into last session.
-    let code: String = super::SEARCH_JS
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        code.contains("e.key === \"Tab\" && !e.shiftKey"),
-        "Tab must advance the palette selection"
-    );
-    assert!(
-        code.contains("e.key === \"Tab\" && e.shiftKey"),
-        "Shift-Tab must move the palette selection backwards"
-    );
-    // The hint bar is the only discovery surface for this, so it must advertise it.
-    assert!(
-        super::SEARCH_JS.contains("<kbd>tab</kbd> navigate"),
-        "the palette hint must advertise tab alongside the arrows"
-    );
-}
-
-#[test]
-fn search_js_localizes_the_kbd_hint_off_mac() {
-    // The kbd badge is server-rendered with the Mac glyph (⌘K); the shipped client JS must
-    // rewrite it to "Ctrl K" on non-Mac platforms (the badge class is the rewrite target).
-    assert!(
-        super::SEARCH_JS.contains("Ctrl K"),
-        "search.js must localize the ⌘K hint to Ctrl K off Mac"
-    );
-    assert!(
-        super::SEARCH_JS.contains("tali-search-kbd"),
-        "search.js must target the .tali-search-kbd badge to localize it"
-    );
-    // WCAG 2.5.3 Label-in-Name: the rewrite changes the VISIBLE label, so it must re-sync
-    // the button's accessible name from the same string, or the two diverge on every
-    // non-Mac (visible "Ctrl K", name "Search: ⌘K").
-    assert!(
-        super::SEARCH_JS.contains("setAttribute(\"aria-label\", \"Search: \" + text)"),
-        "the localizer must update the button's aria-label from the same string it writes \
-         into the kbd"
-    );
 }
 
 #[test]
@@ -2885,9 +2762,7 @@ fn footnotes_emit_ref_and_a_margin_sidenote_at_the_reference() {
         "the sidenote shows its number: {page}"
     );
     // One copy, in one place. A gathered endnote list in addition to the margin note
-    // would put every note's text in the DOM twice, which Ctrl-F and all four text
-    // projections (`taliesin read`, skim, the search index, llms-full.txt) would each
-    // report twice.
+    // would put every note's text in the DOM twice, which Ctrl-F would report twice.
     //
     // These two run against the BODY, not the page: every page inlines the whole CSS/JS
     // payload, so a `.footnotes` or `.tali-fn-back` rule left behind in `base.css` is
@@ -4122,65 +3997,6 @@ fn xref_links_carry_a_non_colour_affordance() {
     );
 }
 
-/// The search hit is the page's own ink at a low alpha, spelled twice per palette: the
-/// `::highlight` flash every Custom-Highlight engine paints, and the `<mark>` fallback.
-/// Composite each over its palette's ground and score the body text on the result: the
-/// yellow it replaced once composited to #887219 on the dark page, leaving body text at 3.77:1.
-#[test]
-fn the_search_mark_keeps_body_text_readable_in_both_palettes() {
-    let rgba_after = |needle: &str| -> [f64; 4] {
-        let i = BASE_CSS
-            .find(needle)
-            .unwrap_or_else(|| panic!("no `{needle}` in base.css"));
-        let inner = BASE_CSS[i + needle.len()..]
-            .strip_prefix("rgba(")
-            .expect("the search mark's surface is an rgba()");
-        let inner = &inner[..inner.find(')').expect("a closed rgba()")];
-        let v: Vec<f64> = inner
-            .split(',')
-            .map(|x| x.trim().parse().expect("a number"))
-            .collect();
-        [v[0], v[1], v[2], v[3]]
-    };
-    let rgb = |hex: &str| -> [f64; 3] {
-        let h = hex.trim_start_matches('#');
-        [0, 2, 4].map(|i| u8::from_str_radix(&h[i..i + 2], 16).expect("hex") as f64)
-    };
-    for (theme, tokens, needle) in [
-        (
-            "light",
-            TOKENS_CSS,
-            "mark.tali-search-mark { color: inherit; border-radius: var(--tali-radius); \
-             background-color: ",
-        ),
-        (
-            "dark",
-            TOKENS_DARK_CSS,
-            "html[data-theme=\"dark\"] mark.tali-search-mark { background-color: ",
-        ),
-        (
-            "light ::highlight",
-            TOKENS_CSS,
-            "@keyframes tali-search-flash {\n    0%, 45% { --tali-search-flash: ",
-        ),
-        (
-            "dark ::highlight",
-            TOKENS_DARK_CSS,
-            "@keyframes tali-search-flash-dark {\n    0%, 45% { --tali-search-flash: ",
-        ),
-    ] {
-        let [r, g, b, a] = rgba_after(needle);
-        let ground = rgb(color_after(tokens, "--tali-bg:"));
-        let mix = |c: f64, k: usize| (a * c + (1.0 - a) * ground[k]).round() as u8;
-        let over = format!("#{:02x}{:02x}{:02x}", mix(r, 0), mix(g, 1), mix(b, 2));
-        let c = wcag_contrast(color_after(tokens, "--tali-fg:"), &over);
-        assert!(
-            c >= 4.5,
-            "{theme}: the search mark composites to {over}, body text at {c:.2}:1"
-        );
-    }
-}
-
 /// A theme that does not override `--tali-flash` inherits the `:root` value, which is how the
 /// live-edit pulse once painted an indigo wash onto a warm page. Pin that every theme that is
 /// not the root defines its own.
@@ -4274,7 +4090,6 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
         "crates/core/assets/css/site.css",
         "crates/server/src/serve/mod.rs",
         "web-client/client.js",
-        "web-client/search.js",
         "web-client/favicon.svg",
         "editor/vscode/icons/tmd.svg",
         "crates/core/assets/js/mermaid.js",
@@ -4291,7 +4106,7 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 11, "a file dropped out of the vendor-colour sweep");
+    assert_eq!(checked, 10, "a file dropped out of the vendor-colour sweep");
 
     // …and the authored documents, which spec §12.1 named in the widened scope ("`serve/mod.rs`,
     // `client.js`, both favicons, the VS Code icon, **and the demo `.tmd` sources**") and the
@@ -4790,15 +4605,7 @@ fn the_two_sticky_bars_are_one_rule_and_the_bar_is_opaque() {
 #[test]
 fn the_dev_ui_carries_no_generated_design_tells_either() {
     let root = repo_root();
-    // `search.js` joined this list on 2026-08-15. It draws the Cmd-K palette — reader-facing
-    // chrome on every site and every book, not a preview-only surface — and it carried a
-    // `blur(2px)` backdrop, a 60px shadow and three radii the whole time, for the same reason
-    // the dev UI did: no gate scanned the file. Found by rendering, not by reading.
-    for rel in [
-        "crates/server/src/serve/mod.rs",
-        "web-client/client.js",
-        "web-client/search.js",
-    ] {
+    for rel in ["crates/server/src/serve/mod.rs", "web-client/client.js"] {
         let text = std::fs::read_to_string(root.join(rel))
             .unwrap_or_else(|e| panic!("{rel}: {e}"))
             .to_ascii_lowercase();
@@ -5435,10 +5242,10 @@ fn syntax_comment_token_meets_wcag_aa() {
 
 /// Two fades that mark a target, not motion: under reduced motion the global rule collapses
 /// every animation to .001ms, and a fade with fill-mode `forwards` then lands on its
-/// transparent end keyframe, so the target is never marked. The search-hit flash was
-/// exempted for this; the preview's click-to-source outline (`tali-hl-flash`) has the same
-/// shape and went invisible. And on paper, a post's "back to listing" link is chrome like the
-/// navbar beside it, a dead word, so it is hidden with it (audit 2026-09-24, WP6 leftovers).
+/// transparent end keyframe, so the target is never marked. The preview's click-to-source
+/// outline (`tali-hl-flash`) has that shape and went invisible. And on paper, a post's "back
+/// to listing" link is chrome like the navbar beside it, a dead word, so it is hidden with it
+/// (audit 2026-09-24, WP6 leftovers).
 #[test]
 fn reduced_motion_keeps_the_target_fades_and_print_drops_the_back_link() {
     let block = |open: &str| -> &str {
@@ -5461,106 +5268,6 @@ fn reduced_motion_keeps_the_target_fades_and_print_drops_the_back_link() {
         hide.contains(".tali-listing-backnav") && hide.contains(".tali-site-nav"),
         "the back link is hidden on paper with the navbar: {hide}"
     );
-}
-
-/// The palette is a modal: the shared focus trap marks the overlay `aria-modal`, which is
-/// meaningful only on a dialog, and a screen reader announces a dialog by its name. The
-/// overlay had neither, so it read as an unnamed generic container (audit 2026-09-24, search
-/// #9d); the book drawer, the other modal, has been a named dialog since 2369d80.
-#[test]
-fn the_cmd_k_overlay_is_a_named_dialog() {
-    assert!(
-        SEARCH_JS.contains("overlay.setAttribute(\"role\", \"dialog\");")
-            && SEARCH_JS.contains("overlay.setAttribute(\"aria-label\", \"Search\");"),
-        "the overlay the focus trap marks aria-modal must be a named role=dialog"
-    );
-    assert!(
-        SEARCH_JS.contains("window.taliFocusTrap(overlay, input)"),
-        "the dialog is the node the trap marks aria-modal"
-    );
-}
-
-#[test]
-fn cmd_k_palette_uses_aa_accent_tokens_not_raw_accent() {
-    // Batch 3a: the selected row + match marks used raw `--tali-accent`, failing AA
-    // in every theme. They must use the AA-tuned fill/on-accent (filled row) and
-    // link (marks) tokens instead.
-    assert!(
-        SEARCH_JS.contains(".tali-s-item[aria-selected=true]{background:var(--tali-accent-fill")
-            && SEARCH_JS.contains("color:var(--tali-on-accent"),
-        "selected row must use accent-fill bg + on-accent text"
-    );
-    assert!(
-        SEARCH_JS.contains(".tali-s-snip mark{background:transparent;color:var(--tali-link")
-            && SEARCH_JS
-                .contains(".tali-s-title mark{background:transparent;color:var(--tali-link"),
-        "match marks must use the AA-tuned --tali-link, not raw --tali-accent"
-    );
-    // The combobox role moved onto the input; the listbox is named (Batch 3h).
-    assert!(
-        SEARCH_JS.contains("role=\"combobox\" aria-expanded=\"true\"")
-            && SEARCH_JS.contains("role=\"listbox\" aria-label=\"Search results\""),
-        "combobox role on the input + a named listbox"
-    );
-
-    // R1 made `--tali-accent-fill` the INK rather than a mid-blue, so in dark mode the
-    // selected row's ground is #EAE7E0 — near-white. Five declarations still painted white
-    // text on it (#ffffff on #EAE7E0 is 1.23:1, measured in the browser on the built guide),
-    // so the breadcrumb, the snippet, both sets of match marks and the missing-term hint went
-    // invisible on the one row the reader is looking at. The token assertions above pass
-    // straight through that: they only check that the tokens are referenced SOMEWHERE.
-    //
-    // So score the rules, not the sheet. Nothing inside an `[aria-selected=true]` rule may
-    // name a literal white in any spelling — the row's ground is a token whose value moves
-    // with the palette, and a literal cannot follow it.
-    let css = search_overlay_css();
-    let mut selected_rules = 0usize;
-    for rule in css.split('}') {
-        if !rule.contains("[aria-selected=true]") {
-            continue;
-        }
-        selected_rules += 1;
-        let l = rule.to_ascii_lowercase();
-        for lit in ["#fff", "rgba(255,255,255", "rgb(255,255,255", ":white"] {
-            assert!(
-                !l.contains(lit),
-                "a selected row is painted with --tali-accent-fill, which is the INK: `{lit}` \
-                 on it is 1.23:1 in the dark palette. Route it through --tali-on-accent. \
-                 Offending rule: {rule}}}"
-            );
-        }
-    }
-    assert!(
-        selected_rules >= 5,
-        "only {selected_rules} `[aria-selected=true]` rules found — the selected-row scan \
-         broke, and an empty gate passes forever"
-    );
-}
-
-/// The overlay stylesheet `search.js` injects, reassembled from its `var CSS = "…" + "…"`
-/// concatenation (the string literals only, so the `//` comments interleaved between them
-/// are dropped). Reassembling is what lets a gate reason about a whole RULE instead of
-/// grepping the file for a token name.
-#[cfg(test)]
-fn search_overlay_css() -> String {
-    let start = SEARCH_JS
-        .find("var CSS =")
-        .expect("search.js declares its overlay CSS");
-    let region = &SEARCH_JS[start..];
-    let end = region
-        .find("function injectCss")
-        .expect("…and injects it right after");
-    let mut css = String::new();
-    for (i, part) in region[..end].split('"').enumerate() {
-        if i % 2 == 1 {
-            css.push_str(part);
-        }
-    }
-    assert!(
-        css.contains("#tali-search{position:fixed"),
-        "the CSS reassembly missed the sheet — a `\"` must have entered a literal or a comment"
-    );
-    css
 }
 
 /// PA-F3: keyboard focus on a listing card missed the pointer-hover lift/border/title-tint,
@@ -5803,68 +5510,6 @@ fn the_scrollspy_derives_its_line_from_scroll_margin_not_the_website_navbar() {
     assert!(
         TOC_SPY_JS.contains("scrollMarginTop"),
         "the spy must derive its activation line from scroll-margin-top"
-    );
-}
-
-#[test]
-fn the_palettes_empty_state_is_the_whole_book_outline_not_a_chapter_list() {
-    // SKIM-2 Ship A: with no query a book used to show only its level-0 page entries — the
-    // same flat chapter list the drawer already shows — leaving every section record in the
-    // index reachable only by typing a query that happened to match it.
-    // Match the CODE, not the word: the explanatory comment names the old filter.
-    assert!(
-        !SEARCH_JS.contains("it.level === 0"),
-        "the empty state must not filter the index down to page entries"
-    );
-    // The outline is only readable if a section indents under its chapter, and the indent
-    // must be relative to the PAGE's own shallowest heading: whether a chapter's sections
-    // land on h2, h3 or h4 depends on whether it emits a title block and where it roots.
-    assert!(
-        SEARCH_JS.contains("shallowest[it.url"),
-        "outline depth must be measured against the page's own shallowest heading"
-    );
-}
-
-/// PA-B14: the palette is the longest list in the app and had no jump-to-the-ends, which the
-/// cite tabs and the deck menu both have. Gated on an EMPTY input on purpose: focus never
-/// leaves the input (aria-activedescendant), so with a query typed Home/End are the caret's
-/// keys — the binding may only add where it takes nothing away, which is also exactly where
-/// the list is longest (the empty state is the whole book's outline).
-#[test]
-fn the_palette_jumps_to_the_list_ends_only_when_the_caret_has_no_work() {
-    assert!(
-        SEARCH_JS.contains("e.key === \"Home\"") && SEARCH_JS.contains("e.key === \"End\""),
-        "the palette must bind Home/End to the ends of its list"
-    );
-    assert!(
-        SEARCH_JS.contains("!input.value"),
-        "Home/End must yield to caret motion whenever a query is typed"
-    );
-}
-
-#[test]
-fn the_palette_relaxes_and_for_content_but_never_for_actions() {
-    // One mistyped word used to annihilate the result set (`else return 0`). Content now
-    // keeps >=1-term matches and says what it missed; actions must NOT, because they are
-    // scored by the same function and pinned above content, so a relaxed action would put
-    // "Toggle light / dark theme" above the prose the reader asked for.
-    assert!(
-        SEARCH_JS.contains("score(a, terms, true)"),
-        "command-palette actions must be scored with hard AND"
-    );
-    assert!(
-        SEARCH_JS.contains("missing.push(term)"),
-        "content must record the terms it could not match instead of rejecting"
-    );
-}
-
-#[test]
-fn the_palettes_fuzzy_tier_forgives_a_transposition() {
-    // Plain Levenshtein charges an adjacent swap ("teh" for "the") two edits, so the single
-    // most common typo class was the one the `within1` tier could never forgive.
-    assert!(
-        SEARCH_JS.contains("charCodeAt(j + 1)") && SEARCH_JS.contains("charCodeAt(i + 1)"),
-        "within1 must compare the swapped pair, not just substitute/insert/delete"
     );
 }
 
@@ -6183,9 +5828,9 @@ fn every_katex_face_swaps_in_rather_than_hiding_the_math() {
 // Marker literals below are each confirmed present via grep before use (see the Task 1
 // report): base.css -> ".tali-title-block", dark.css -> the dark-theme syntax comment
 // selector, site.css -> ".tali-book-topbar" (site-only chrome), the code-enhance bundle
-// -> "function taliCopyText" (defined in 01-registry.js), search.js -> "function
-// buildIndex", mermaid.min.js -> the esbuild wrapper var, d3.min.js -> its source-map
-// comment header, plot.umd.min.js -> its own header comment.
+// -> "function taliCopyText" (defined in 01-registry.js), mermaid.min.js -> the esbuild
+// wrapper var, d3.min.js -> its source-map comment header, plot.umd.min.js -> its own header
+// comment.
 
 #[test]
 fn shared_site_css_bundles_the_framework_sheets() {
@@ -6200,9 +5845,8 @@ fn shared_site_css_bundles_the_framework_sheets() {
 
 #[test]
 fn core_enhance_js_has_our_scripts_not_the_big_libs() {
-    let js = core_enhance_js(true);
+    let js = core_enhance_js();
     assert!(js.contains("function taliCopyText"), "code-enhance missing");
-    assert!(js.contains("function buildIndex"), "search.js missing");
     // The big vendored libs must NOT be in the always-on core bundle.
     assert!(
         !js.contains("__esbuild_esm_mermaid"),
@@ -6444,19 +6088,6 @@ fn media_block_slices_a_balanced_block_and_reports_a_missing_query() {
     );
 }
 
-#[test]
-fn search_kbd_badge_is_hidden_on_touch_at_any_width() {
-    // MOB-3: `.tali-search-kbd` was hidden only under `max-width: 40rem`, and the rule's own
-    // comment states the intent as CAPABILITY ("meaningless on a touch phone"). 40rem misses
-    // every phone in landscape and every tablet, which then render a literal "Ctrl K".
-    let block = media_block(SITE_CSS, "(hover: none) and (pointer: coarse)")
-        .expect("site.css has no input-capability query");
-    assert!(
-        block.contains(".tali-search-kbd"),
-        "the Cmd-K badge is still gated on width alone:\n{block}"
-    );
-}
-
 /// Regression pin for a Task 3 fix-round bug (visual minimalism pass, 2026-08-04): deleting
 /// the mobile pull-up TOC sheet fixed the single-document layout (base.css's
 /// `body.has-toc > #TOC { order: -1; position: static; ... }`, in its own `has-toc`
@@ -6523,26 +6154,6 @@ fn the_burger_and_the_on_page_toc_collapse_at_one_breakpoint() {
              60rem one on every phone:\n{narrow}"
         );
     }
-}
-
-/// The `.tali-search-kbd` rule shares the block the burger rules used to live in, and it is
-/// there for an unrelated reason (MOB-3: a cramped row, whose capability twin is the
-/// `hover: none` query). Widening the burger's gate must not drag it along — at 60rem the
-/// badge would vanish from narrow *desktop* windows that do have a Cmd key.
-#[test]
-fn widening_the_burger_gate_leaves_the_cmd_k_badge_on_its_own_width() {
-    let narrow = media_block(SITE_CSS, "(max-width: 40rem)")
-        .expect("site.css lost its 40rem block entirely, taking the Cmd-K width gate");
-    assert!(
-        narrow.contains(".tali-search-kbd"),
-        "the badge's own width gate moved with the burger rules:\n{narrow}"
-    );
-    let wide = media_block(SITE_CSS, "(max-width: 60rem)").expect("no 60rem block");
-    assert!(
-        !wide.contains(".tali-search-kbd"),
-        "the badge is now hidden on every narrow desktop window too, which is a different \
-         claim than the one MOB-3 made:\n{wide}"
-    );
 }
 
 /// `#TOC` carries rail styling from base.css — `position: sticky`, `max-height: 92vh`, a
@@ -7269,13 +6880,6 @@ fn no_reader_facing_sheet_uppercases_or_tracks_a_label() {
             );
         }
     }
-    let search = std::fs::read_to_string(repo_root().join("web-client/search.js"))
-        .expect("search.js")
-        .to_ascii_lowercase();
-    assert!(
-        !search.contains("text-transform:uppercase"),
-        "search.js is reader-facing chrome on every site; its labels are not uppercased"
-    );
 }
 
 /// Every chrome label on a built page is ONE small size of the reading face. `.85rem` matches the

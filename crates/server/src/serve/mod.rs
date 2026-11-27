@@ -1050,18 +1050,13 @@ mod protocol_contract {
     }
 
     #[test]
-    fn client_js_ships_the_preview_command_palette_hooks() {
-        // DX8: the Cmd-K palette's preview-only actions (restart kernel, open source in the
-        // editor) call these globals, which live in the PREVIEW client (client.js) — so they
-        // exist only in a live preview, never a static build. JS is include_str!'d; this is
-        // the drift guard that the hooks still ship.
-        assert!(
-            CLIENT_JS.contains("window.taliRestartKernel"),
-            "client.js must expose window.taliRestartKernel for the command palette"
-        );
+    fn client_js_ships_the_open_page_source_hook() {
+        // A `{js}` cell's error box (tali-js.js) shows the full stack only where this global
+        // exists, which is the PREVIEW client (client.js), never a static build. JS is
+        // include_str!'d; this is the drift guard that the hook still ships.
         assert!(
             CLIENT_JS.contains("window.taliOpenPageSource"),
-            "client.js must expose window.taliOpenPageSource for the command palette"
+            "client.js must expose window.taliOpenPageSource for the {{js}} error box"
         );
     }
 
