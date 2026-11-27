@@ -196,16 +196,14 @@ pub fn validate_js_reactive_graph(blocks: &[Block]) -> Vec<Warning> {
                 if defined.contains(inp) {
                     continue;
                 }
-                let suggestion = closest_owned(inp, &candidates);
-                let msg = match suggestion {
-                    Some(s) => format!(
-                        "unknown reactive input `{inp}`: no `{{js}}` cell, `{{{{< input >}}}}` or Python `define(...)` defines it (did you mean `{s}`?)"
-                    ),
-                    None => format!(
-                        "unknown reactive input `{inp}`: no `{{js}}` cell, `{{{{< input >}}}}` or Python `define(...)` defines it"
-                    ),
-                };
-                let w = Warning::new(msg).severity(Severity::Error);
+                // `closest_of` breaks ties on spelling: `candidates` comes out of a `HashSet`,
+                // and an order-dependent pick made the suggestion differ between runs.
+                let near = crate::closest_of(inp, candidates.iter().map(String::as_str));
+                let w = Warning::new(format!(
+                    "unknown reactive input `{inp}`: no `{{js}}` cell, `{{{{< input >}}}}` or Python `define(...)` defines it"
+                ))
+                .did_you_mean(near)
+                .severity(Severity::Error);
                 out.push(match n.line {
                     Some(l) => w.at(n.file.clone(), l),
                     None => w,
@@ -266,15 +264,6 @@ pub fn validate_js_reactive_graph(blocks: &[Block]) -> Vec<Warning> {
     }
 
     out
-}
-
-/// `frontmatter::closest_of` over an owned candidate list (the reactive-graph define names
-/// are dynamic, so they can't be the `&'static` slice `closest` wants). Delegated rather
-/// than re-derived: this copy had drifted to a distance-only tie-break, and its candidates
-/// come out of a `HashSet` — randomly seeded per process — so two equally close names made
-/// the suggestion differ between runs of the same unchanged document.
-fn closest_owned(key: &str, candidates: &[String]) -> Option<String> {
-    crate::closest_of(key, candidates.iter().map(String::as_str)).map(str::to_string)
 }
 
 /// The names a kernel cell's `define(...)` calls publish, read off the calls themselves:

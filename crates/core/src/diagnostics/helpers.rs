@@ -31,19 +31,3 @@ pub fn is_local_ref(v: &str) -> bool {
 /// third copy that accepted `<h1abc` and `<h7`, and a heading test that disagrees with the
 /// renderer about what a heading is prices every outline diagnostic wrong.
 pub(crate) use crate::render::block_heading_level as heading_level;
-
-/// The replacement from an inline "did you mean `X`?" hint, e.g. `treme` -> `theme`,
-/// `@fig-reslts` -> `@fig-results`. `None` when the message carries no such hint.
-///
-/// A plain scan over the message, independent of which validator wrote it: every
-/// did-you-mean in this tree is spelled the same way on purpose, and this is what turns one
-/// into a structured `suggestion` an editor can apply as a quick fix — so a message that
-/// spells the phrase is promising a mechanical rename, and must not use it for anything
-/// else.
-pub fn extract_suggestion(message: &str) -> Option<String> {
-    let key = "did you mean `";
-    let at = message.find(key)? + key.len();
-    let rest = &message[at..];
-    let end = rest.find('`')?;
-    Some(rest[..end].to_string())
-}

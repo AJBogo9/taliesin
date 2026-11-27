@@ -773,7 +773,7 @@ fn unknown_flag_error(verb: &str, flag: &str, known: &[&'static str]) -> String 
     match taliesin_core::closest(flag, known)
         .or_else(|| extends_or_abbreviates(flag, known.iter().copied()))
     {
-        Some(s) => format!("unknown flag `{flag}` (did you mean `{s}`?)"),
+        Some(s) => format!("unknown flag `{flag}`{}", taliesin_core::suggest::hint(s)),
         None => format!("unknown flag `{flag}` (run `taliesin {verb} --help` for its flags)"),
     }
 }

@@ -35,6 +35,8 @@
 //! and no new top-level key. This is the project's own "perfect the default before adding
 //! a knob" rule applied to a shape that was already written down.
 
+use crate::render::Warning;
+
 /// The sub-keys a structured author entry may carry. A typo here is worth a warning
 /// rather than silence: the value is dropped, and the only symptom is an affiliation
 /// that never appears on the page.
@@ -81,7 +83,7 @@ impl From<&str> for Author {
 /// A mapping with no `name:` is skipped rather than emitted as an anonymous author: an
 /// empty byline entry would render as a stray separator, and the warning says which key
 /// was expected.
-pub(crate) fn parse(v: Option<&serde_yaml::Value>) -> (Vec<Author>, Vec<String>) {
+pub(crate) fn parse(v: Option<&serde_yaml::Value>) -> (Vec<Author>, Vec<Warning>) {
     let mut out = Vec::new();
     let mut warnings = Vec::new();
     match v {
@@ -96,7 +98,7 @@ pub(crate) fn parse(v: Option<&serde_yaml::Value>) -> (Vec<Author>, Vec<String>)
     (out, warnings)
 }
 
-fn push_one(v: &serde_yaml::Value, warnings: &mut Vec<String>, out: &mut Vec<Author>) {
+fn push_one(v: &serde_yaml::Value, warnings: &mut Vec<Warning>, out: &mut Vec<Author>) {
     match v {
         serde_yaml::Value::Mapping(map) => {
             let mut a = Author::default();
@@ -113,7 +115,7 @@ fn push_one(v: &serde_yaml::Value, warnings: &mut Vec<String>, out: &mut Vec<Aut
                     }
                     "affiliation" => a.affiliations = string_list(val),
                     "contribution" => a.contribution = scalar(val),
-                    other => warnings.push(crate::frontmatter::unknown_key_message(
+                    other => warnings.push(crate::suggest::unknown_key(
                         "author key",
                         other,
                         AUTHOR_KEYS,
@@ -121,11 +123,10 @@ fn push_one(v: &serde_yaml::Value, warnings: &mut Vec<String>, out: &mut Vec<Aut
                 }
             }
             if a.name.trim().is_empty() {
-                warnings.push(
+                warnings.push(Warning::new(
                     "an `author:` entry has no `name:`, so there is nothing to put in the \
-                     byline; the entry is ignored"
-                        .to_string(),
-                );
+                     byline; the entry is ignored",
+                ));
                 return;
             }
             out.push(a);
@@ -184,7 +185,7 @@ pub(crate) fn marks(author: &Author, index: &[String]) -> Vec<usize> {
 mod tests {
     use super::*;
 
-    fn parse_str(yaml: &str) -> (Vec<Author>, Vec<String>) {
+    fn parse_str(yaml: &str) -> (Vec<Author>, Vec<Warning>) {
         let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
         parse(v.get("author"))
     }
@@ -260,9 +261,9 @@ mod tests {
         assert_eq!(a, vec![Author::named("Ada")]);
         assert_eq!(w.len(), 1, "one warning: {w:?}");
         assert!(
-            w[0].contains("affiliaton") && w[0].contains("affiliation"),
+            w[0].message.contains("affiliaton") && w[0].message.contains("affiliation"),
             "the warning should name the typo AND the intended key: {}",
-            w[0]
+            w[0].message
         );
     }
 

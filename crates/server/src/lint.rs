@@ -59,7 +59,9 @@ pub(crate) struct Diagnostic {
     pub(crate) frame: Option<String>,
 }
 
-/// A structured, applicable fix lifted from an inline "did you mean `X`?" hint.
+/// A structured, applicable fix: the warning's own did-you-mean ([`Warning::suggestion`]).
+///
+/// [`Warning::suggestion`]: taliesin_core::render::Warning::suggestion
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Suggestion {
     replacement: String,
@@ -72,15 +74,12 @@ pub(crate) struct Suggestion {
 pub(crate) const LSP_SOURCE: &str = "taliesin";
 
 impl Diagnostic {
-    /// Build an **error** diagnostic, lifting any inline "did you mean" hint into a
-    /// structured `suggestion`. Every caller is a hard failure the tool discovered outside a
-    /// validator: an unreadable or unwritable path, malformed front-matter YAML, a cell that
-    /// raised, a kernel that would not start, a project with no publishable pages. A
-    /// diagnostic that came from a validator carries its own severity and goes through
-    /// [`diag_from`] instead.
+    /// Build an **error** diagnostic. Every caller is a hard failure the tool discovered
+    /// outside a validator: an unreadable or unwritable path, malformed front-matter YAML, a
+    /// cell that raised, a kernel that would not start, a project with no publishable pages.
+    /// A diagnostic that came from a validator carries its own severity and suggestion and
+    /// goes through [`diag_from`] instead.
     pub(crate) fn new(file: String, line: Option<u32>, message: String) -> Self {
-        let suggestion = taliesin_core::diagnostics::extract_suggestion(&message)
-            .map(|replacement| Suggestion { replacement });
         Diagnostic {
             severity: Severity::Error,
             file,
@@ -88,7 +87,7 @@ impl Diagnostic {
             col: None,
             end_col: None,
             message,
-            suggestion,
+            suggestion: None,
             frame: None,
         }
     }
@@ -190,6 +189,10 @@ pub(crate) fn diag_from(w: &taliesin_core::render::Warning, page: &str) -> Diagn
     d.severity = w.severity;
     d.col = w.col;
     d.end_col = w.end_col;
+    d.suggestion = w
+        .suggestion
+        .clone()
+        .map(|replacement| Suggestion { replacement });
     d
 }
 
@@ -665,7 +668,10 @@ pub(crate) fn cannot_read(path: &Path, e: &std::io::Error) -> String {
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     match taliesin_core::closest_of(name, names.iter().map(String::as_str)) {
-        Some(near) => format!("{base} (did you mean `{}`?)", dir.join(near).display()),
+        Some(near) => {
+            let near = dir.join(near).display().to_string();
+            format!("{base}{}", taliesin_core::suggest::hint(&near))
+        }
         None => base,
     }
 }

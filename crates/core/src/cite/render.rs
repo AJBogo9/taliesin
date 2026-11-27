@@ -158,10 +158,15 @@ pub fn process(
                     // A near-miss key is the commonest way an author breaks a citation:
                     // point at the entry they meant instead of only naming the one they
                     // typed. The bibliography is in scope here, so no plumbing is needed.
-                    let w = Warning::new(match super::nearest(key, bib.keys()) {
-                        Some(near) => format!("broken citation: @{key} (did you mean `@{near}`?)"),
-                        None => format!("broken citation: @{key} (not in the bibliography)"),
-                    });
+                    let near =
+                        crate::suggest::closest_of_min_len(key, bib.keys(), super::MIN_FUZZY_LEN);
+                    let w = match near {
+                        Some(near) => Warning::new(format!("broken citation: @{key}"))
+                            .did_you_mean(Some(&format!("@{near}"))),
+                        None => Warning::new(format!(
+                            "broken citation: @{key} (not in the bibliography)"
+                        )),
+                    };
                     // The exact `@key`, not the whole line (see `cite::token_span`). Only
                     // for the primary document: a block from an included file numbers its
                     // lines in a file `src` is not.
@@ -243,8 +248,9 @@ fn bare_key_warning(
     src: Option<&str>,
 ) -> Warning {
     let w = Warning::new(format!(
-        "`@{key}` is not a citation, so it renders as literal text (did you mean `[@{key}]`?)"
+        "`@{key}` is not a citation, so it renders as literal text"
     ))
+    .did_you_mean(Some(&format!("[@{key}]")))
     .severity(Severity::Error);
     match (line, file.is_none(), src) {
         (Some(l), true, Some(s)) => {

@@ -9,72 +9,115 @@
 //! for click-to-source); rendering is unaffected, an unknown key still renders.
 
 use crate::render::{Severity, Warning};
+use crate::suggest::unknown_key;
+use crate::vocab::{Named, ON_OFF, Term, Vocab};
 
 /// Top-level front-matter keys taliesin recognizes: the closed set of keys it
 /// actually implements, plus every key the corpus/docs use. Intentionally tight
 /// (the native flip), so a key taliesin doesn't implement, or a typo,
 /// now warns instead of being silently ignored. Top-level keys plus the immediate
-/// children of `execute:` / `listing:` / `hero:` are linted — and so are `format:`
-/// sub-keys, by [`validate_format_subkeys`]. They were once deliberately exempt
-/// "because an extension owns them", but no extension mechanism exists; see that
-/// function's docs for why the exemption was a lie rather than a design.
-pub(crate) const KNOWN_KEYS: &[&str] = &[
+/// children of `execute:` / `listing:` / `hero:` are linted; `format:` is not a key,
+/// so it draws the ordinary unknown-key warning. Each row also carries the description
+/// completion and hover show, and the closed values completion offers.
+pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
     // Identity / metadata
-    "title",
-    "subtitle",
-    "author",
-    "date",
-    "description",
-    "categories",
+    Term::new("title", "The document or page title."),
+    Term::new("subtitle", "A secondary title shown under the title."),
+    Term::new("author", "Author name(s)."),
+    Term::new("date", "Publication date."),
+    Term::new(
+        "description",
+        "Short summary used for listings and social cards.",
+    ),
+    Term::new(
+        "categories",
+        "Tags for the page; each becomes a `<category>` in the Atom feed.",
+    ),
     // Images / social
-    "image",
-    "image-alt",
+    Term::new("image", "Social-card and listing thumbnail image path."),
+    Term::new("image-alt", "Alt text for `image`."),
     // Drafts: `draft: true` holds a page (or book chapter) out of the published build
     // (output, nav, listings); the live preview still shows it, badged.
-    "draft",
+    Term::new(
+        "draft",
+        "`true` excludes the page from a site build, nav, and listings.",
+    )
+    .with_values(ON_OFF),
     // Title block: `title-block-style: none` is honored (suppresses the visible
-    // header); see `render::DocFront::title_block_hidden`.
-    "title-block-style",
+    // header); see `FrontMatter::title_block_hidden`.
+    Term::new(
+        "title-block-style",
+        "`none` suppresses the visible title header.",
+    )
+    .with_values(&[("none", "Hide the visible title header.")]),
     // Table of contents
-    "toc",
+    Term::new(
+        "toc",
+        "Force the table of contents on or off (otherwise it is automatic).",
+    )
+    .with_values(ON_OFF),
     // Citations
-    "bibliography",
+    Term::new("bibliography", "Path(s) to `.bib` file(s) for citations."),
     // Execution
-    "execute",
+    Term::new("execute", "Document-level code-cell execution defaults."),
     // Listings / project pages
-    "listing",
-    "hero",
-];
+    Term::new("listing", "Auto-generated listing of child pages."),
+    Term::new("hero", "Landing-page hero block configuration."),
+]);
 
 /// `execute:` sub-keys taliesin honors (document-level cell defaults; see
-/// `render::DocFront::exec_cache`).
+/// [`FrontMatter::exec_cache`]).
 ///
 /// One key, and that is the whole set on purpose: `echo`/`include` were document-wide
 /// defaults for something every real document says per cell (`#| echo:`), so they were
 /// retired on 2026-08-02 rather than kept as a second way to say it.
-pub(crate) const EXECUTE_KEYS: &[&str] = &["cache"];
+pub(crate) const EXECUTE_KEYS: Vocab =
+    Vocab(&[Term::new("cache", "Persist the cell's output in `_freeze/`.").with_values(ON_OFF)]);
 
 /// `listing:` sub-keys taliesin honors (see `site::frontmatter::parse_listing_spec`).
 ///
 /// No `sort:`. A listing is newest-first, which is what all four real listings wrote out
 /// longhand, and `parse_listing_spec` does not read the key
 /// (`a_retired_listing_sort_cannot_reverse_the_cards_or_the_feed` pins that).
-pub(crate) const LISTING_KEYS: &[&str] = &["contents", "id", "type", "max-items"];
+pub(crate) const LISTING_KEYS: Vocab = Vocab(&[
+    Term::new("contents", "Glob(s) of pages to include."),
+    Term::new("id", "Listing element id."),
+    Term::new(
+        "type",
+        "Listing layout (`default` text rows, `list` rows with thumbnails).",
+    )
+    .with_values(LISTING_TYPES),
+    Term::new("max-items", "Maximum entries shown."),
+]);
 
-/// The `listing: type:` values `site::frontmatter::parse_listing_spec` reads. Any other
-/// value renders the default text list, so it is reported rather than accepted in silence.
-pub(crate) const LISTING_TYPES: &[&str] = &["list"];
+/// The `listing: type:` values `site::frontmatter::parse_listing_spec` reads, offered by the
+/// `type` row above. Any other value renders the default text list, so it is reported
+/// rather than accepted in silence.
+const LISTING_TYPES: &[Named] = &[("list", "Rows with thumbnails.")];
 
 /// `hero:` sub-keys taliesin honors (see `site::frontmatter::parse_hero`).
 ///
 /// Text and links only: the banner is type, not a figure. `image`/`image-alt` were retired
 /// on 2026-08-02 unused.
-pub(crate) const HERO_KEYS: &[&str] = &["eyebrow", "headline", "lead", "actions"];
+pub(crate) const HERO_KEYS: Vocab = Vocab(&[
+    Term::new("eyebrow", "Small label above the headline."),
+    Term::new("headline", "Hero headline."),
+    Term::new("lead", "Hero lead paragraph."),
+    Term::new("actions", "Call-to-action buttons."),
+]);
 
 /// The keys of one `hero.actions:` entry (`{ text, href, primary }`). A typo here used to
 /// be silent — the item parses, the button renders with no label or no link — which is the
 /// same failure shape the `chapters:` validator exists to prevent, so it warns.
-pub(crate) const HERO_ACTION_KEYS: &[&str] = &["text", "href", "primary"];
+pub(crate) const HERO_ACTION_KEYS: Vocab = Vocab(&[
+    Term::new("text", "The button's visible label."),
+    Term::new("href", "Where the button links."),
+    Term::new(
+        "primary",
+        "`true` styles this as the filled, primary button.",
+    )
+    .with_values(ON_OFF),
+]);
 
 /// Validate a document's front matter against taliesin's vocabulary: every unknown
 /// top-level key, plus every unknown immediate child of the nested `execute:`,
@@ -99,7 +142,7 @@ pub(crate) fn validate_parsed(fm: &FrontMatter) -> Vec<Warning> {
     for key in map.keys().filter_map(|k| k.as_str()) {
         if !KNOWN_KEYS.contains(&key) {
             out.push(located_span(
-                unknown_key_message("front-matter key", key, KNOWN_KEYS),
+                unknown_key("front-matter key", key, &KNOWN_KEYS.names()),
                 block_key_span(block, key),
             ));
         }
@@ -292,10 +335,11 @@ fn located(message: String, line: Option<u32>) -> Warning {
 
 /// A `Warning` located at a `[col, end_col)` span, from a `(line, col, end_col)` locator.
 /// Used for key-typo diagnostics, whose flagged token IS the front-matter key.
-fn located_span(message: String, span: Option<(u32, u32, u32)>) -> Warning {
+fn located_span(w: impl Into<Warning>, span: Option<(u32, u32, u32)>) -> Warning {
+    let w = w.into();
     match span {
-        Some((l, c, e)) => Warning::new(message).at(None, l).span(c, e),
-        None => Warning::new(message),
+        Some((l, c, e)) => w.at(None, l).span(c, e),
+        None => w,
     }
 }
 
@@ -304,7 +348,7 @@ fn validate_nested(
     map: &serde_yaml::Mapping,
     parent: &str,
     what: &str,
-    allowed: &[&'static str],
+    allowed: Vocab,
     block: &str,
     out: &mut Vec<Warning>,
 ) {
@@ -317,14 +361,14 @@ fn validate_child_keys(
     m: &serde_yaml::Mapping,
     parent: &str,
     what: &str,
-    allowed: &[&'static str],
+    allowed: Vocab,
     block: &str,
     out: &mut Vec<Warning>,
 ) {
     for key in m.keys().filter_map(|k| k.as_str()) {
         if !allowed.contains(&key) {
             out.push(located_span(
-                unknown_key_message(what, key, allowed),
+                unknown_key(what, key, &allowed.names()),
                 nested_key_span(block, parent, key),
             ));
         }
@@ -355,16 +399,17 @@ fn validate_bool_value(
     ));
 }
 
-/// A `listing:` value its parser cannot use: a `type:` outside [`LISTING_TYPES`], which
+/// A `listing:` value its parser cannot use: a `type:` outside `LISTING_TYPES`, which
 /// renders the default text list, and a `max-items:` that is not a whole number (`"2"`,
 /// `2.0`, `-1`), which leaves the listing uncapped and so also makes it the posts' owning
 /// listing. Both used to be dropped in silence.
 fn validate_listing_values(m: &serde_yaml::Mapping, block: &str, out: &mut Vec<Warning>) {
+    let types: Vec<&str> = LISTING_TYPES.iter().map(|(v, _)| *v).collect();
     if let Some(ty) = scalar(m.get("type"))
-        && !LISTING_TYPES.contains(&ty.as_str())
+        && !types.contains(&ty.as_str())
     {
         out.push(located_span(
-            unknown_key_message("listing type", &ty, LISTING_TYPES),
+            unknown_key("listing type", &ty, &types),
             nested_key_span(block, "listing", "type"),
         ));
     }
@@ -408,7 +453,7 @@ fn validate_hero_actions(map: &serde_yaml::Mapping, block: &str, out: &mut Vec<W
         for key in m.keys().filter_map(|k| k.as_str()) {
             if !HERO_ACTION_KEYS.contains(&key) {
                 out.push(located_span(
-                    unknown_key_message("hero action key", key, HERO_ACTION_KEYS),
+                    unknown_key("hero action key", key, &HERO_ACTION_KEYS.names()),
                     nested_key_span(block, "hero", key).or_else(|| block_key_span(block, "hero")),
                 ));
             }
@@ -793,61 +838,6 @@ fn misplaced_front_matter(src: &str) -> Option<Warning> {
     )
 }
 
-/// The candidate within edit distance 2 of `key` (a "did you mean"), or `None`.
-/// Shared by the front-matter linter, the project-config validator, and the CLI's
-/// unknown-command suggestion (re-exported as `crate::closest`).
-pub fn closest(key: &str, candidates: &[&'static str]) -> Option<&'static str> {
-    closest_of(key, candidates.iter().copied())
-}
-
-/// [`closest`] over borrowed candidates whose lifetime is not `'static` — a directory
-/// listing, say, where the names are owned `String`s read at runtime. Same distance rule,
-/// deliberately: a "did you mean" that is stricter in one place than another teaches the
-/// reader a threshold that is not real. `closest` is the `&'static` convenience over this.
-/// Ties break on the candidate's own spelling, not on iteration order. `min_by_key` keeps
-/// the FIRST minimum, so ordering the key by distance alone let whichever candidate the
-/// iterator happened to yield first win — and two of the three callers feed it a set: a
-/// `HashSet` of reactive define names (randomly seeded per process) and a `read_dir`
-/// listing (filesystem order). Measured across 20 identical runs of one document, the same
-/// typo suggested `ax` 13 times and `bx` 7, and `--format json`'s machine-readable
-/// `suggestion.replacement` flipped with it — so an editor's quick fix rewrote the author's
-/// buffer to a different name depending on the run.
-pub fn closest_of<'a>(key: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    candidates
-        .into_iter()
-        .map(|k| (levenshtein(key, k), k))
-        .filter(|&(d, _)| d > 0 && d <= 2)
-        .min_by_key(|&(d, k)| (d, k))
-        .map(|(_, k)| k)
-}
-
-/// Build an "unknown <what> `<key>`" message, appending "(did you mean `X`?)" when a
-/// known candidate is within edit distance 2. The single message format shared by the
-/// front-matter, cell-option, callout, and nested-config validators.
-pub(crate) fn unknown_key_message(what: &str, key: &str, candidates: &[&'static str]) -> String {
-    match closest(key, candidates) {
-        Some(s) => format!("unknown {what} `{key}` (did you mean `{s}`?)"),
-        None => format!("unknown {what} `{key}`"),
-    }
-}
-
-/// Plain Levenshtein edit distance (two-row DP).
-pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    let mut cur = vec![0usize; b.len() + 1];
-    for (i, &ca) in a.iter().enumerate() {
-        cur[0] = i + 1;
-        for (j, &cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    prev[b.len()]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1009,28 +999,6 @@ mod tests {
             "---\ntitle: X\ntoc: true\nexecute:\n  cache: true\nlisting:\n  contents: posts\n  type: list\n---\n\nx\n",
         );
         assert!(w.is_empty(), "got: {w:?}");
-    }
-
-    #[test]
-    fn deck_format_value_is_not_flagged() {
-        assert!(
-            !msgs("---\nformat: deck\n---\n")
-                .iter()
-                .any(|w| w.contains("unknown format")),
-            "`format: deck` is the accepted spelling"
-        );
-        // Neither is a normal HTML page or a block-form html deck.
-        assert!(
-            !msgs("---\nformat: html\n---\n")
-                .iter()
-                .any(|w| w.contains("unknown format"))
-        );
-        assert!(
-            !msgs("---\nformat:\n  deck:\n    incremental: true\n---\n")
-                .iter()
-                .any(|w| w.contains("unknown format")),
-            "block-form deck is accepted"
-        );
     }
 
     /// The parser-side pin for the 2026-08-20 `page-layout: full` cut.

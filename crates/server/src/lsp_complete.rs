@@ -155,46 +155,6 @@ const PATH_KEYS: &[(&str, PathKind)] = &[
     ("image-alt", PathKind::Image), // alt text, but authors reach for the file name first
 ];
 
-/// The shortcodes offered by name, as `(name, description)`. Mirrors
-/// `render::extension::SHORTCODE_NAMES`, the closed vocabulary itself.
-const SHORTCODE_NAMES: &[(&str, &str)] = &[
-    ("include", "Splice another .tmd file in at this point."),
-    ("input", "A reader-facing control that {js} cells can read."),
-];
-
-/// Cell options whose value has a closed set, as `(key, [(value, description)])`.
-const CELL_OPTION_VALUES: &[(&str, &[(&str, &str)])] = &[
-    (
-        "echo",
-        &[
-            ("true", "Show the cell's source."),
-            ("false", "Hide the cell's source."),
-        ],
-    ),
-    (
-        "include",
-        &[
-            ("true", "Include the cell's output."),
-            ("false", "Run the cell but show nothing."),
-        ],
-    ),
-    (
-        "cache",
-        &[
-            ("true", "Persist the output in `_freeze/`."),
-            ("false", "Never persist this cell's output."),
-        ],
-    ),
-    (
-        "code-fold",
-        &[
-            ("true", "Start collapsed."),
-            ("false", "Never collapse."),
-            ("show", "Collapsible, but start expanded."),
-        ],
-    ),
-];
-
 /// What the cursor's line is, as the render reads it: the one question that decides which
 /// vocabularies can apply at all, asked of core's line classifier before anything else.
 enum Region {
@@ -358,7 +318,7 @@ fn cell_option_context(line_prefix: &str, lang: String, set: Vec<String>) -> Com
         if key == "label" {
             return CompletionContext::CellLabel { typed };
         }
-        if CELL_OPTION_VALUES.iter().any(|(k, _)| *k == key)
+        if !taliesin_core::vocab::cell_option_values(&key).is_empty()
             && taliesin_core::render::option_acts_on_language(&key, &lang)
         {
             return CompletionContext::CellOptionValue { key, typed };
@@ -570,20 +530,6 @@ fn div_classes_typed(before: &str) -> Vec<String> {
             None => (!tok.starts_with('#') && !tok.contains('=')).then_some(tok),
         })
         .collect()
-}
-
-/// The shortcodes offered by name, with their one-line descriptions.
-pub(crate) fn shortcode_names() -> &'static [(&'static str, &'static str)] {
-    SHORTCODE_NAMES
-}
-
-/// The closed value set for a cell option, or `&[]` when it has none.
-pub(crate) fn cell_option_values(key: &str) -> &'static [(&'static str, &'static str)] {
-    CELL_OPTION_VALUES
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| *v)
-        .unwrap_or(&[])
 }
 
 /// A shortcode name still being typed: the last `{{<` with only word characters after it.
@@ -1301,33 +1247,6 @@ mod tests {
             .map(|c| c.value)
             .collect();
         assert_eq!(any, vec!["bib/", "notes.tmd", "refs.bib"]);
-    }
-
-    #[test]
-    fn shortcode_names_and_cell_option_values_are_non_empty_closed_sets() {
-        assert!(shortcode_names().iter().any(|(n, _)| *n == "include"));
-        assert!(shortcode_names().iter().any(|(n, _)| *n == "input"));
-
-        // This list is a SECOND copy of a set core already owns, and until now nothing
-        // tied the two together: a new built-in would have shipped uncompletable, and a
-        // withdrawn one would have stayed on offer, both silently. Diff it against
-        // `render::extension::SHORTCODE_NAMES` — the dispatch itself — rather than against
-        // a report derived from it (the feature catalogue was the indirection until Wave 2
-        // cut `taliesin features`).
-        let core: std::collections::BTreeSet<String> = taliesin_core::SHORTCODE_NAMES
-            .iter()
-            .map(|n| (*n).to_owned())
-            .collect();
-        let offered: std::collections::BTreeSet<String> = shortcode_names()
-            .iter()
-            .map(|(n, _)| (*n).to_owned())
-            .collect();
-        assert_eq!(
-            offered, core,
-            "the completion list and the shortcodes taliesin dispatches on have drifted"
-        );
-        assert!(cell_option_values("echo").iter().any(|(v, _)| *v == "true"));
-        assert!(cell_option_values("label").is_empty());
     }
 
     #[test]

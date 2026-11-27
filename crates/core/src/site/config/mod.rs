@@ -24,6 +24,7 @@
 //! unknown config key.
 
 use super::*;
+use crate::suggest::{closest, hint};
 
 /// The resolved project config — the single internal model every downstream
 /// consumer reads.
@@ -142,8 +143,12 @@ const SITE_YML: &str = "_site.yml";
 /// a `_site.yml:7:` baked into the text was a location no reader could click, and every
 /// verb then attributed the whole string to `_site.yml` with no line (audit 2026-09-24
 /// NEW-A).
-pub(super) fn config_warning(line: Option<usize>, severity: Severity, message: String) -> Warning {
-    let mut w = Warning::new(message).severity(severity);
+pub(super) fn config_warning(
+    line: Option<usize>,
+    severity: Severity,
+    message: impl Into<Warning>,
+) -> Warning {
+    let mut w = message.into().severity(severity);
     w.file = Some(SITE_YML.to_string());
     w.line = line.map(|l| l as u32);
     w
@@ -314,15 +319,19 @@ fn validate_chapters(
             };
             for k in map.keys().filter_map(|k| k.as_str()) {
                 if !CHAPTER_ITEM_KEYS.contains(&k) {
-                    warnings.push(dropped(
+                    // The hint sits mid-sentence here, so the suggestion is set by hand.
+                    let near = closest(k, CHAPTER_ITEM_KEYS);
+                    let mut w = dropped(
                         src.at(k),
                         format!(
                             "unknown chapter key `{k}`{} — an entry taliesin cannot read as \
                              a chapter (`file:`) or a part (`part:`) is DROPPED from the book \
                              silently, so this is a missing chapter, not a cosmetic warning",
-                            did_you_mean(k, CHAPTER_ITEM_KEYS)
+                            near.map(hint).unwrap_or_default()
                         ),
-                    ));
+                    );
+                    w.suggestion = near.map(str::to_string);
+                    warnings.push(w);
                 }
             }
             // A mapping that names neither a file nor a part is the silent-drop case even
@@ -439,13 +448,6 @@ fn parse_native(
     }
 }
 
-/// A ` (did you mean `x`?)` suffix for a near-miss key, else empty.
-fn did_you_mean(key: &str, candidates: &[&'static str]) -> String {
-    crate::frontmatter::closest(key, candidates)
-        .map(|s| format!(" (did you mean `{s}`?)"))
-        .unwrap_or_default()
-}
-
 /// Where the config's own diagnostics point. `serde_yaml`'s `Value` has dropped all
 /// spans by the time the schema is validated, so the line is recovered from the raw
 /// text by finding where the offending key is written.
@@ -511,13 +513,13 @@ fn validate_keys(value: &serde_yaml::Value, warnings: &mut Vec<Warning>, src: Co
         return;
     };
     let warn = |warnings: &mut Vec<Warning>, what: &str, key: &str, allowed: &[&'static str]| {
-        // Through `unknown_key_message` so the config speaks the same sentence the
+        // Through `unknown_key` so the config speaks the same sentence the
         // front-matter validator does, `what` and all: one wording for one kind of
         // mistake, in whichever vocabulary the author was writing.
         warnings.push(config_warning(
             src.at(key),
             Severity::Warning,
-            crate::frontmatter::unknown_key_message(what, key, allowed),
+            crate::suggest::unknown_key(what, key, allowed),
         ));
     };
     for (k, v) in map {
@@ -554,10 +556,8 @@ fn validate_nav_like(
                     warnings.push(config_warning(
                         src.at(key),
                         Severity::Warning,
-                        format!(
-                            "unknown {ctx} section `{key}`{}",
-                            did_you_mean(key, section_keys)
-                        ),
+                        Warning::new(format!("unknown {ctx} section `{key}`"))
+                            .did_you_mean(closest(key, section_keys)),
                     ));
                 }
             }
@@ -589,10 +589,8 @@ fn validate_items(
                         warnings.push(config_warning(
                             src.at(k),
                             Severity::Warning,
-                            format!(
-                                "unknown {ctx} item key `{k}`{}",
-                                did_you_mean(k, NAV_ITEM_KEYS)
-                            ),
+                            Warning::new(format!("unknown {ctx} item key `{k}`"))
+                                .did_you_mean(closest(k, NAV_ITEM_KEYS)),
                         ));
                     }
                 }

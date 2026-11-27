@@ -23,9 +23,8 @@ use std::process::ExitCode;
 /// copy of the bundled schema that `init` wrote into a `.taliesin/` dot-directory. Both are
 /// gone, and stay gone: a project acquiring an unexplained dot-directory and a modeline for
 /// the one config file `taliesin lsp` does not serve was the wrong trade, and it buys
-/// nothing without a YAML language server installed to read either. An author who wants that
-/// completion copies the schema out of the repository and writes the modeline themselves
-/// (`docs/guide/reference/frontmatter.tmd`). The tool's own `_site.yml` files carry none.
+/// nothing without a YAML language server installed to read either. The schema itself was
+/// deleted on 2026-11-27, unread by anything.
 ///
 /// `url:` is commented rather than absent because the scaffolded `index.tmd` carries a
 /// `listing:` of dated posts — explicitly a blog, the one shape that wants a feed. Atom

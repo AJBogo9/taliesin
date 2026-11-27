@@ -1,20 +1,22 @@
 //! The language server's static vocabulary: every closed-set construct taliesin recognizes,
 //! with the human description its tooltip shows.
 //!
-//! Front-matter keys (top-level + nested) and their closed values, cell options, callout
-//! kinds, structural div classes and attributes, input types, cross-reference prefixes, math
-//! commands, cell languages. The lists are sourced from the SAME consts the validator uses,
-//! so a completion can never drift from what the validator enforces. Human descriptions are
-//! additive doc text authored here (the consts carry none), which `descriptions_present`
-//! requires for every name.
+//! Each closed vocabulary is ONE table of [`Term`] rows (name, description, closed values),
+//! owned by the module whose validator reads it: the front-matter keys in `frontmatter.rs`,
+//! cell options and callout kinds in `render/validate.rs`, shortcodes in `render/extension`.
+//! The validator reads the names, completion and hover read the descriptions and values, so
+//! a name cannot be accepted without a description or offered without being accepted. Div
+//! classes and attributes, cell languages, cross-reference prefixes and math commands keep
+//! their own shapes below.
 //!
 //! `lsp.rs` reads these typed tables in-process (`resolve_completion`, `xref_label`,
 //! `frontmatter_key_doc`). They were one `serde_json::Value` until 2026-09-24, the dump
 //! format of a `taliesin vocab` verb Wave 2 cut, and a string-keyed read of a key that had
 //! left it answered `Null` in silence twice (`theoremKinds`, `frontmatterValues`).
 //!
-//! **This is the OFFERED subset, not the implemented set** — see `render::DIV_FEATURE_CLASSES`
-//! and the validator consts for what the tool actually supports.
+//! The offer is the accepted set except where a vocabulary is open or narrowed on purpose:
+//! div classes (an open vocabulary), div attributes (`width` is not offered), cell languages
+//! and math commands.
 
 use crate::frontmatter::{EXECUTE_KEYS, HERO_ACTION_KEYS, HERO_KEYS, KNOWN_KEYS, LISTING_KEYS};
 
@@ -23,138 +25,72 @@ pub use crate::math_vocab::MathCommand;
 /// One offered name and the description its tooltip shows.
 pub type Named = (&'static str, &'static str);
 
-/// `(name, description)` for each key in `names`, looking each description up in `desc`
-/// (missing -> empty string, which the `descriptions_present` test forbids).
-fn named(names: &[&'static str], desc: &[Named]) -> Vec<Named> {
-    names
-        .iter()
-        .map(|n| {
-            (
-                *n,
-                desc.iter().find(|(k, _)| k == n).map_or("", |(_, d)| *d),
-            )
-        })
-        .collect()
+/// One name in a closed vocabulary: what its validator accepts, the description completion
+/// and hover show, and the closed value set completion offers after `name:`.
+#[derive(Clone, Copy)]
+pub(crate) struct Term {
+    pub(crate) name: &'static str,
+    pub(crate) desc: &'static str,
+    /// Empty when the value is free.
+    pub(crate) values: &'static [Named],
 }
 
-fn frontmatter_key_descriptions() -> &'static [(&'static str, &'static str)] {
-    &[
-        ("title", "The document or page title."),
-        ("subtitle", "A secondary title shown under the title."),
-        ("author", "Author name(s)."),
-        ("date", "Publication date."),
-        (
-            "description",
-            "Short summary used for listings and social cards.",
-        ),
-        (
-            "categories",
-            "Tags for the page; each becomes a `<category>` in the Atom feed.",
-        ),
-        ("image", "Social-card and listing thumbnail image path."),
-        ("image-alt", "Alt text for `image`."),
-        (
-            "draft",
-            "`true` excludes the page from a site build, nav, and listings.",
-        ),
-        (
-            "title-block-style",
-            "`none` suppresses the visible title header.",
-        ),
-        (
-            "toc",
-            "Force the table of contents on or off (otherwise it is automatic).",
-        ),
-        ("bibliography", "Path(s) to `.bib` file(s) for citations."),
-        ("execute", "Document-level code-cell execution defaults."),
-        ("listing", "Auto-generated listing of child pages."),
-        ("hero", "Landing-page hero block configuration."),
-    ]
+impl Term {
+    pub(crate) const fn new(name: &'static str, desc: &'static str) -> Self {
+        Term {
+            name,
+            desc,
+            values: &[],
+        }
+    }
+
+    /// This term with a closed value set.
+    pub(crate) const fn with_values(self, values: &'static [Named]) -> Self {
+        Term { values, ..self }
+    }
 }
 
-fn nested_key_descriptions() -> &'static [(&'static str, &'static str)] {
-    &[
-        // execute:
-        ("cache", "Persist the cell's output in `_freeze/`."),
-        // listing:
-        ("contents", "Glob(s) of pages to include."),
-        ("id", "Listing element id."),
-        (
-            "type",
-            "Listing layout (`default` text rows, `list` rows with thumbnails).",
-        ),
-        ("max-items", "Maximum entries shown."),
-        // hero:
-        ("eyebrow", "Small label above the headline."),
-        ("headline", "Hero headline."),
-        ("lead", "Hero lead paragraph."),
-        ("actions", "Call-to-action buttons."),
-        // hero.actions[]:
-        ("href", "Where the button links."),
-        (
-            "primary",
-            "`true` styles this as the filled, primary button.",
-        ),
-        // theorems:
-        // shared across blocks (hero.actions/listing reuse these):
-        ("text", "The button's visible label."),
-        ("title", "A human-readable name for this entry."),
-        ("description", "A one-line description of this entry."),
-    ]
-}
+/// A closed vocabulary, one [`Term`] per name, in the order completion offers them.
+#[derive(Clone, Copy)]
+pub(crate) struct Vocab(pub(crate) &'static [Term]);
 
-fn cell_option_descriptions() -> &'static [(&'static str, &'static str)] {
-    &[
-        (
-            "echo",
-            "Show the cell's source code (no effect on a `{js}` cell).",
-        ),
-        ("include", "Include the cell's output."),
-        (
-            "cache",
-            "Persist the cell's output in `_freeze/` (no effect on a `{js}` cell).",
-        ),
-        ("label", "Cross-reference id (for example `fig-scree`)."),
-        ("fig-cap", "Figure caption."),
-        ("lst-cap", "Listing (code) caption."),
-        ("tbl-cap", "Table caption."),
-        ("code-fold", "Collapse the code block (`true` or `show`)."),
-        ("code-summary", "Summary label for a folded code block."),
-        (
-            "name",
-            "Reactive `{js}` cell name that other cells can depend on.",
-        ),
-        ("viewof", "Bind a `{js}` input control to this name."),
-        ("input", "Reactive `{js}` inputs this cell depends on."),
-    ]
-}
+impl Vocab {
+    /// Takes `&name` like `slice::contains`, so a call site reads as it did on `&[&str]`.
+    pub(crate) fn contains<S: AsRef<str> + ?Sized>(self, name: &S) -> bool {
+        let name = name.as_ref();
+        self.0.iter().any(|t| t.name == name)
+    }
 
-fn callout_descriptions() -> &'static [(&'static str, &'static str)] {
-    &[
-        ("note", "Informational callout."),
-        ("tip", "Helpful tip callout."),
-        ("warning", "Warning callout."),
-    ]
+    /// The names, in table order: the did-you-mean candidates.
+    pub(crate) fn names(self) -> Vec<&'static str> {
+        self.0.iter().map(|t| t.name).collect()
+    }
+
+    pub(crate) fn get(self, name: &str) -> Option<&'static Term> {
+        self.0.iter().find(|t| t.name == name)
+    }
+
+    /// `(name, description)` per row, in table order.
+    fn named(self) -> Vec<Named> {
+        self.0.iter().map(|t| (t.name, t.desc)).collect()
+    }
 }
 
 /// Structural fenced-div classes offered to the editor. These are a subset of
 /// `render::DIV_FEATURE_CLASSES` (the near-miss anchor for the div-class did-you-mean); the
 /// `div_classes_are_a_subset_of_the_validator_vocab` test pins that so the two can't drift.
 /// Keep in sync with the `.class` dispatch in `render/divs.rs`.
-const DIV_CLASS_NAMES: &[&str] = &["column-margin", "column-page"];
+const DIV_CLASS_NAMES: Vocab = Vocab(&[
+    Term::new("column-margin", "Place content in the margin."),
+    Term::new(
+        "column-page",
+        "Widen content past the text column, up to the page width.",
+    ),
+]);
 
 /// The structural div classes offered, with their descriptions.
 pub fn div_classes() -> Vec<Named> {
-    named(
-        DIV_CLASS_NAMES,
-        &[
-            ("column-margin", "Place content in the margin."),
-            (
-                "column-page",
-                "Widen content past the text column, up to the page width.",
-            ),
-        ],
-    )
+    DIV_CLASS_NAMES.named()
 }
 
 /// Which classes read a given fenced-div attribute.
@@ -236,7 +172,8 @@ impl DivAttribute {
                 DivScope::Generic => {}
                 DivScope::Callouts => out.extend(
                     crate::render::CALLOUT_KINDS
-                        .iter()
+                        .names()
+                        .into_iter()
                         .map(|k| format!("callout-{k}")),
                 ),
             }
@@ -291,7 +228,7 @@ pub fn xref_prefixes() -> &'static [Named] {
 /// The nested front-matter blocks whose children have their own vocabulary, as `(path,
 /// keys)`. `hero.actions` is a path into `hero:` (one entry of its `actions:` list), not a
 /// parent word.
-const NESTED: &[(&str, &[&str])] = &[
+const NESTED: &[(&str, Vocab)] = &[
     ("execute", EXECUTE_KEYS),
     ("listing", LISTING_KEYS),
     ("hero", HERO_KEYS),
@@ -307,11 +244,11 @@ const NESTED: &[(&str, &[&str])] = &[
 /// offer are the same thing again.
 pub fn frontmatter_keys(parent: Option<&str>) -> Option<Vec<Named>> {
     match parent {
-        None => Some(named(KNOWN_KEYS, frontmatter_key_descriptions())),
+        None => Some(KNOWN_KEYS.named()),
         Some(p) => NESTED
             .iter()
             .find(|(k, _)| *k == p)
-            .map(|(_, keys)| named(keys, nested_key_descriptions())),
+            .map(|(_, keys)| keys.named()),
     }
 }
 
@@ -321,40 +258,40 @@ pub fn nested_parents() -> impl Iterator<Item = &'static str> {
     NESTED.iter().map(|(k, _)| *k).filter(|k| !k.contains('.'))
 }
 
-const ON_OFF: &[Named] = &[("true", "Turn it on."), ("false", "Turn it off.")];
+/// The value set of a boolean key.
+pub(crate) const ON_OFF: &[Named] = &[("true", "Turn it on."), ("false", "Turn it off.")];
 
-/// The front-matter keys whose value is a closed set, as `(key, values)`. A key is matched
-/// by name at any depth, which is sound because each name here occurs once in the
-/// vocabulary: `cache` only under `execute:`, `type` only under `listing:`, `primary` only in
-/// a `hero.actions` entry.
-const FRONTMATTER_VALUES: &[(&str, &[Named])] = &[
-    ("toc", ON_OFF),
-    ("draft", ON_OFF),
-    ("cache", ON_OFF),
-    ("primary", ON_OFF),
-    (
-        "title-block-style",
-        &[("none", "Hide the visible title header.")],
-    ),
-    ("type", &[("list", "Rows with thumbnails.")]),
-];
-
-/// The closed value set of front-matter key `key`, or `&[]` when its value is free.
+/// The closed value set of front-matter key `key`, or `&[]` when its value is free. A key is
+/// matched by name at any depth, which is sound because each name occurs once across the
+/// front-matter tables: `cache` only under `execute:`, `type` only under `listing:`,
+/// `primary` only in a `hero.actions` entry.
 pub fn frontmatter_values(key: &str) -> &'static [Named] {
-    FRONTMATTER_VALUES
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map_or(&[], |(_, v)| *v)
+    std::iter::once(KNOWN_KEYS)
+        .chain(NESTED.iter().map(|(_, keys)| *keys))
+        .find_map(|keys| keys.get(key))
+        .map_or(&[], |t| t.values)
 }
 
 /// The `#|` cell options offered, with their descriptions.
 pub fn cell_options() -> Vec<Named> {
-    named(crate::render::CELL_OPTION_KEYS, cell_option_descriptions())
+    crate::render::CELL_OPTION_KEYS.named()
+}
+
+/// The closed value set of cell option `key`, or `&[]` when it has none.
+pub fn cell_option_values(key: &str) -> &'static [Named] {
+    crate::render::CELL_OPTION_KEYS
+        .get(key)
+        .map_or(&[], |t| t.values)
 }
 
 /// The callout kinds offered (`note`, not `callout-note`), with their descriptions.
 pub fn callout_kinds() -> Vec<Named> {
-    named(crate::render::CALLOUT_KINDS, callout_descriptions())
+    crate::render::CALLOUT_KINDS.named()
+}
+
+/// The shortcodes offered by name, with their descriptions.
+pub fn shortcodes() -> Vec<Named> {
+    crate::render::extension::SHORTCODE_NAMES.named()
 }
 
 /// The `{{< input type= >}}` control kinds.
@@ -380,61 +317,11 @@ mod tests {
     /// Pins `DIV_CLASS_NAMES ⊆ render::DIV_FEATURE_CLASSES` — add a new class to both or neither.
     #[test]
     fn div_classes_are_a_subset_of_the_validator_vocab() {
-        for name in DIV_CLASS_NAMES {
+        for name in DIV_CLASS_NAMES.names() {
             assert!(
-                crate::render::DIV_FEATURE_CLASSES.contains(name),
+                crate::render::DIV_FEATURE_CLASSES.contains(&name),
                 "`{name}` is offered by vocab::div_classes() but missing from \
                  render::DIV_FEATURE_CLASSES (typos of it won't get a did-you-mean)"
-            );
-        }
-    }
-
-    /// Every name carries a non-empty description, so a new validator const forces the
-    /// author to add doc text here instead of silently shipping a blank tooltip.
-    #[test]
-    fn descriptions_present() {
-        let mut lists: Vec<(String, Vec<Named>)> = vec![
-            ("frontmatter".into(), frontmatter_keys(None).unwrap()),
-            ("cellOptions".into(), cell_options()),
-            ("calloutKinds".into(), callout_kinds()),
-            ("divClasses".into(), div_classes()),
-            (
-                "divAttributes".into(),
-                div_attributes()
-                    .iter()
-                    .map(|a| (a.name, a.description))
-                    .collect(),
-            ),
-        ];
-        for (parent, _) in NESTED {
-            lists.push((parent.to_string(), frontmatter_keys(Some(parent)).unwrap()));
-        }
-        for (key, values) in FRONTMATTER_VALUES {
-            lists.push((format!("{key}: values"), values.to_vec()));
-        }
-        for (where_, list) in lists {
-            assert!(!list.is_empty(), "{where_} offers nothing");
-            for (name, desc) in list {
-                assert!(
-                    !desc.is_empty(),
-                    "empty description for `{name}` in {where_}"
-                );
-            }
-        }
-    }
-
-    /// The reverse of `descriptions_present`: every entry in `frontmatter_key_descriptions`
-    /// must map to a real `KNOWN_KEY`. The vocab keys are `KNOWN_KEYS` looked up in that
-    /// table, so a description for a key NOT in `KNOWN_KEYS` (a retired/renamed key) is dead:
-    /// never emitted, never seen by `descriptions_present`, and so accumulates silently.
-    #[test]
-    fn every_frontmatter_description_maps_to_a_known_key() {
-        use crate::frontmatter::KNOWN_KEYS;
-        for (key, _) in frontmatter_key_descriptions() {
-            assert!(
-                KNOWN_KEYS.contains(key),
-                "`frontmatter_key_descriptions` carries `{key}`, which is not a KNOWN_KEY: \
-                 a retired key leaves dead, never-emitted doc text here"
             );
         }
     }
@@ -471,33 +358,23 @@ mod tests {
         }
     }
 
-    /// Every closed front-matter value set belongs to a live key and holds only values that
-    /// key's reader accepts, so completion cannot offer a value the page then ignores.
+    /// Every closed front-matter value set holds only values that key's reader accepts, so
+    /// completion cannot offer a value the page then ignores.
     #[test]
     fn every_offered_front_matter_value_is_read() {
-        let live =
-            |k: &str| KNOWN_KEYS.contains(&k) || NESTED.iter().any(|(_, ks)| ks.contains(&k));
-        for (key, values) in FRONTMATTER_VALUES {
-            assert!(
-                live(key),
-                "`{key}:` offers values but is not a front-matter key"
-            );
-            if *values == ON_OFF {
-                for (v, _) in *values {
-                    let yaml = serde_yaml::Value::String(v.to_string());
-                    assert!(
-                        crate::frontmatter::value_bool(&yaml).is_some(),
-                        "`{key}: {v}` does not read as a boolean"
-                    );
-                }
+        let terms = std::iter::once(KNOWN_KEYS)
+            .chain(NESTED.iter().map(|(_, keys)| *keys))
+            .flat_map(|keys| keys.0);
+        for t in terms.filter(|t| t.values == ON_OFF) {
+            for (v, _) in t.values {
+                let yaml = serde_yaml::Value::String(v.to_string());
+                assert!(
+                    crate::frontmatter::value_bool(&yaml).is_some(),
+                    "`{}: {v}` does not read as a boolean",
+                    t.name
+                );
             }
         }
-        let types: Vec<&str> = frontmatter_values("type").iter().map(|(v, _)| *v).collect();
-        assert_eq!(
-            types,
-            crate::frontmatter::LISTING_TYPES,
-            "`listing: type:` offers exactly what it reads"
-        );
         // `title-block-style: none` is the value that hides the title header.
         let emits = |fm: &str| {
             crate::frontmatter::FrontMatter::of(&format!("---\ntitle: T\n{fm}---\n"))
@@ -609,6 +486,7 @@ mod tests {
             for class in a.classes() {
                 let known = DIV_FEATURE_CLASSES.contains(&class.as_str())
                     || CALLOUT_KINDS
+                        .names()
                         .iter()
                         .any(|k| class == format!("callout-{k}"));
                 assert!(

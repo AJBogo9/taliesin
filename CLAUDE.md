@@ -284,14 +284,19 @@ bypassed by `--no-verify`.
   `@ref` still resolves; the duplicate draws an error-severity located diagnostic.
   Refusing would invent a hard-fail path no other error has, while the preview rendered
   the page anyway.
-- **`vocab.rs` is the OFFERED-completions subset, not the implemented set**: answer "what
-  does the tool support" from the validator consts, never from `vocab`. It agrees with
-  the validators for div classes (`DIV_CLASS_NAMES` and `render::DIV_FEATURE_CLASSES` are
-  the same **2** width escapes; a test pins the subset) and for cross-references
-  (`vocab::xref_prefixes()` is all **5** `XREF_LABELS`). **An unknown xref prefix is
-  silent, always, and deliberately**: `parse_xref` cannot tell `@rust-lang` in prose from
-  a misspelled reference, so a diagnostic would false-fire on writing (and did-you-mean
-  misfires: `thm` is edit distance 2 from `tbl`).
+- **One table per closed vocabulary**: each `vocab::Term` row holds the name the validator
+  accepts, the description completion and hover show, and the closed values completion
+  offers, in the module whose validator reads it (`frontmatter::KNOWN_KEYS` and its nested
+  tables, `render::CELL_OPTION_KEYS`, `render::CALLOUT_KINDS`, the shortcodes in
+  `render/extension`). For those, offered and accepted are one set. The offer is a subset
+  only where the vocabulary is open or narrowed on purpose: div classes
+  (`vocab::DIV_CLASS_NAMES` and `render::DIV_FEATURE_CLASSES` are the same **2** width
+  escapes; a test pins the subset), div attributes (`width` is not offered), cell languages
+  and math commands. Cross-references: `vocab::xref_prefixes()` is all **5**
+  `XREF_LABELS`. **An unknown xref prefix is silent, always, and deliberately**:
+  `parse_xref` cannot tell `@rust-lang` in prose from a misspelled reference, so a
+  diagnostic would false-fire on writing (and did-you-mean misfires: `thm` is edit
+  distance 2 from `tbl`).
 - **Taliesin answers for its own vocabulary and nothing else.** An unknown key, cell
   option, callout kind, shortcode, div class, flag or verb gets a did-you-mean inside edit
   distance 2, a bare "unknown", or (for div classes, an open vocabulary) silence and the
@@ -300,12 +305,9 @@ bypassed by `--no-verify`.
   *read* as well as the vocabulary entry: a key dropped from `KNOWN_KEYS`/`HERO_KEYS`/… is
   only *diagnosed*, and one the parser still honours goes on working. A parser-side pin is
   the only thing that says the read is gone.
-- **A new front-matter key trips TWO drift gates**, both inside `taliesin-core`:
-  `KNOWN_KEYS`, and `vocab.rs` + its `descriptions_present`.
-  A `_site.yml` key also reaches `crates/core/assets/schema/tali-site.schema.json`, which
-  is GENERATED from `site::NATIVE_KEYS` by the bless path in `schema.rs`
-  (`TALIESIN_BLESS=1 cargo test -p taliesin-core --lib schema`) and golden-locked by
-  `site_schema_matches_committed`.
+- **A new front-matter key is one `Term` row** in `frontmatter::KNOWN_KEYS` (or a nested
+  table such as `HERO_KEYS`), description and values included: the validator, completion
+  and hover all read that row.
 - **A new subcommand is ONE row in `main.rs`'s `COMMANDS` table** (dispatch, the
   did-you-mean and both help surfaces derive from it). Every prose claim here is ungated:
   grep, do not trust.
