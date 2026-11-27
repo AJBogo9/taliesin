@@ -1663,7 +1663,7 @@ fn file_of(root_rel: &str) -> &str {
     root_rel.rsplit('/').next().unwrap_or(root_rel)
 }
 
-/// Which of the three conditional blobs a built page or deck actually links.
+/// Which of the three conditional blobs a built page actually links.
 ///
 /// Item 137: `katex.css`, `mermaid.js` and `jslibs.js` are ~85-92% of a site build's
 /// `_assets/` bytes, and on a prose-only project **no page references any of them**. They
@@ -2212,8 +2212,8 @@ async fn build_site_async(
         }
     }
 
-    // Every HTML surface that could link a conditional blob has now been emitted (pages,
-    // decks, the generated 404), so write the ones something actually did — item 137. On a
+    // Every HTML surface that could link a conditional blob has now been emitted (the pages
+    // and the generated 404), so write the ones something actually did (item 137). On a
     // prose-only project that is none of them, which is 85-92% of what `_assets/` used to
     // weigh. Deliberately placed *after* the 404: a vote that arrives after the flush is a
     // published page pointing at a file that was never written.
@@ -2564,7 +2564,7 @@ fn claim_output(out: &Path) {
 
 /// Delete files under `out` that this build did not produce, so a page or asset removed
 /// or renamed in the source doesn't linger in the deploy across rebuilds. `keep` holds
-/// every out-relative path the build wrote (pages, decks, mirrored assets, the index /
+/// every out-relative path the build wrote (pages, mirrored assets, the index /
 /// 404 files). Dot- and underscore-prefixed entries are never descended into or deleted:
 /// the build never emits them, so anything there (`.git`, `.nojekyll`, `_headers`,
 /// `_redirects`) is deploy metadata the author placed deliberately, mirroring the same
