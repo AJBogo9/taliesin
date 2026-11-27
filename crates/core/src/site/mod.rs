@@ -185,10 +185,7 @@ mod search;
 mod seo;
 mod xref;
 use xref::scan_xref_targets;
-pub use xref::{
-    ScannedAnchor, XrefTarget, anchors_defined_elsewhere_in_project, scan_page_anchors,
-    xref_anchors_in,
-};
+pub use xref::{ScannedAnchor, XrefTarget, scan_page_anchors, xref_anchors_in};
 mod config;
 mod frontmatter;
 pub use config::*;
@@ -255,14 +252,12 @@ pub fn enclosing_site_root(start: &Path) -> Option<PathBuf> {
 /// bodies are now one function and the difference is this parameter, so it is a choice a
 /// reader can see rather than a divergence nobody knew about.
 ///
-/// The unbounded form is what [`xref::anchors_defined_elsewhere_in_project`] wants: it runs on
-/// the editor's every-keystroke diagnostic path, where wrongly deciding a page has no project
-/// turns every legitimate cross-page reference into a broken-reference squiggle, which is the
-/// exact harm that function was written to stop.
+/// The unbounded form is what the editor wants: its diagnostics run on every keystroke, where
+/// wrongly deciding a page has no project turns every legitimate cross-page reference into a
+/// broken-reference squiggle.
 ///
-/// Public for the same reason: the editor's project walk (`lsp_project`) has to answer "what
-/// project is this page in" the *same* way the diagnostics do. Two answers inside one editor
-/// session means a reference that resolves in the squiggle and not under F12.
+/// Public because the editor's stat-validated memo (`lsp_project`) keys on it, and both its
+/// diagnostics and go-to-definition find a page's project through that one memo.
 pub fn enclosing_site_root_across_git(start: &Path) -> Option<PathBuf> {
     walk_up_for_site_yml(start, false)
 }

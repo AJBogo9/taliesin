@@ -10,11 +10,10 @@
 //! is orders of magnitude cheaper than the read-plus-parse it guards, and the failure mode is
 //! "re-walked when it need not have", never "served stale data".
 //!
-//! The per-keystroke diagnostic path does NOT use [`ProjectCache`]. It keeps calling
-//! `site::anchors_defined_elsewhere_in_project` behind the existing coalescing window.
-//! It does use [`SiteCache`] below, which is the same stat-validated shape holding a
-//! different thing (the page registry) for a caller with the opposite cost profile — see
-//! the note there for what it holds and why.
+//! The per-keystroke diagnostic path does NOT use [`ProjectCache`]. It uses [`SiteCache`]
+//! below, which is the same stat-validated shape holding a different thing (the page
+//! registry) for a caller with the opposite cost profile; see the note there for what it
+//! holds and why.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -71,9 +70,9 @@ impl<T> StatMemo<T> {
 
     /// The value for `page`'s enclosing project, or `None` when no `_site.yml` sits above it.
     ///
-    /// Uses the `.git`-crossing walk, matching `anchors_defined_elsewhere_in_project`: these
-    /// answer the same question for the same editor, and a page whose project one of them
-    /// finds and the other does not would resolve a reference in the squiggle and not in F12.
+    /// Uses the `.git`-crossing walk. The squiggles ([`SiteCache`]) and F12 ([`ProjectCache`])
+    /// both find a page's project here, so neither can resolve a reference the other cannot
+    /// for want of a project.
     pub(crate) fn get(&mut self, page: &Path) -> Option<&T> {
         let root = taliesin_core::site::enclosing_site_root_across_git(page.parent()?)?;
         let stamps = stamps_for(&root);
@@ -176,9 +175,9 @@ fn stamps_for(root: &Path) -> Vec<Stamp> {
 
 /// Read every page once and collect the project's cross-reference anchors. Includes are
 /// resolved first, so an anchor authored in an `_includes/` partial is found through whichever
-/// page includes it, exactly as the render pipeline and `anchors_defined_elsewhere_in_project`
-/// do — and is then located back to the partial itself by [`origin_of`], because that is where
-/// the author has to go to change it.
+/// page includes it, exactly as the render pipeline and the registry's target scan do, and
+/// is then located back to the partial itself by [`origin_of`], because that is where the
+/// author has to go to change it.
 fn walk(root: &Path) -> ProjectScan {
     let mut inputs = Vec::new();
     taliesin_core::site::collect_pages(root, &mut inputs);
@@ -292,11 +291,11 @@ mod tests {
 
     #[test]
     fn the_walk_finds_the_same_project_the_diagnostics_do() {
-        // Both this walk and `anchors_defined_elsewhere_in_project` answer "what project is
-        // this page in", for the same editor, and they must answer it identically: a page
-        // whose project one finds and the other does not resolves a cross-page reference in
-        // the squiggle but not under F12. The difference that made this possible is a `.git`
-        // between the page and its `_site.yml`, so that is the fixture.
+        // The diagnostics' registry (`SiteCache`) and F12's scan (`ProjectCache`) answer
+        // "what project is this page in" for the same editor, and they must answer it
+        // identically: a page whose project one finds and the other does not resolves a
+        // cross-page reference in the squiggle but not under F12. A `.git` between the page
+        // and its `_site.yml` is where the walks can differ, so that is the fixture.
         let base = scratch("gitboundary");
         let inner = base.join("repo");
         std::fs::create_dir_all(inner.join(".git")).unwrap();
@@ -305,11 +304,11 @@ mod tests {
         let page = inner.join("page.tmd");
         std::fs::write(&page, "See @sec-other.\n").unwrap();
 
-        let by_diagnostics = taliesin_core::site::anchors_defined_elsewhere_in_project(&page);
-        assert!(
-            by_diagnostics.contains("sec-other"),
-            "precondition: the diagnostic path sees across the `.git` boundary"
-        );
+        let mut sites = SiteCache::new();
+        let site = sites
+            .get(&page)
+            .expect("precondition: the diagnostic path sees across the `.git` boundary");
+        assert!(site.xref_targets.contains_key("sec-other"));
 
         let mut cache = ProjectCache::new();
         let scan = cache
