@@ -46,10 +46,10 @@ pub mod prose;
 pub mod reads;
 pub mod render;
 pub mod site;
+pub mod suggest;
 pub mod vocab;
 
 pub use diff::{BlockOp, diff_blocks, needs_remount};
-pub use frontmatter::{closest, closest_of};
 pub use includes::single_doc_root;
 pub use minify::minify_css;
 pub use render::Severity;
@@ -62,6 +62,7 @@ pub use render::{
     shared_site_css_linked_fonts, title_with_site_suffix,
 };
 pub use site::{DraftMode, Page, Site};
+pub use suggest::{closest, closest_of};
 
 /// Crate version, surfaced so the server/CLI can report a single source of truth.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

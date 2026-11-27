@@ -310,7 +310,10 @@ fn unknown_command_message(other: &str) -> String {
     match taliesin_core::closest_of(other, COMMANDS.iter().map(|c| c.name))
         .or_else(|| extended_command(other))
     {
-        Some(c) => format!("unknown command: `{other}` (did you mean `{c}`?)"),
+        Some(c) => format!(
+            "unknown command: `{other}`{}",
+            taliesin_core::suggest::hint(c)
+        ),
         None => format!("unknown command: `{other}`"),
     }
 }

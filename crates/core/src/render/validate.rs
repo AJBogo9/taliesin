@@ -10,7 +10,7 @@
 //! is deliberate: taliesin is its own tool, not a compatibility shim.
 
 use super::{CellRole, Warning};
-use crate::frontmatter::{closest, unknown_key_message};
+use crate::suggest::{closest, unknown_key};
 use crate::vocab::{Term, Vocab};
 use std::collections::HashMap;
 
@@ -166,21 +166,23 @@ pub(crate) fn validate_cell_options(
         .into_iter()
         .filter_map(|(k, value, offset)| {
             let line = (fence_line + 1 + offset) as u32;
-            let message = if !CELL_OPTION_KEYS.contains(&k.as_str()) {
+            let warning = if !CELL_OPTION_KEYS.contains(&k.as_str()) {
                 // A suggestion the author accepts must not draw the inert warning next.
                 let acting: Vec<&str> = CELL_OPTION_KEYS
                     .names()
                     .into_iter()
                     .filter(|key| option_acts_on_language(key, lang))
                     .collect();
-                unknown_key_message("cell option", &k, &acting)
+                unknown_key("cell option", &k, &acting)
             } else if let Some(first) = read_at.get(&k) {
-                format!("repeated `{k}:`: only the first, on line {first}, is read")
+                Warning::new(format!(
+                    "repeated `{k}:`: only the first, on line {first}, is read"
+                ))
             } else {
                 read_at.insert(k.clone(), line);
-                inert_option_message(&k, value, lang, role)?
+                Warning::new(inert_option_message(&k, value, lang, role)?)
             };
-            Some(Warning::new(message).at(file.clone(), line))
+            Some(warning.at(file.clone(), line))
         })
         .collect()
 }
@@ -244,14 +246,8 @@ pub(crate) fn validate_callout_kind(
     line: usize,
     file: Option<String>,
 ) -> Option<Warning> {
-    (!CALLOUT_KINDS.contains(&kind)).then(|| {
-        Warning::new(unknown_key_message(
-            "callout kind",
-            kind,
-            &CALLOUT_KINDS.names(),
-        ))
-        .at(file, line as u32)
-    })
+    (!CALLOUT_KINDS.contains(&kind))
+        .then(|| unknown_key("callout kind", kind, &CALLOUT_KINDS.names()).at(file, line as u32))
 }
 
 /// A misspelled feature `:::` class → a located "did you mean". Fired from the generic-div
@@ -272,7 +268,8 @@ pub(crate) fn validate_div_class(
             return None;
         }
         closest(c, known).map(|s| {
-            Warning::new(format!("unknown div class `{c}` (did you mean `{s}`?)"))
+            Warning::new(format!("unknown div class `{c}`"))
+                .did_you_mean(Some(s))
                 .at(file.clone(), line as u32)
         })
     })
@@ -329,10 +326,7 @@ pub(crate) fn validate_input(
     if let Some(t) = kind
         && !INPUT_TYPES.contains(&t)
     {
-        out.push(
-            Warning::new(unknown_key_message("input type", t, INPUT_TYPES))
-                .at(file.clone(), line as u32),
-        );
+        out.push(unknown_key("input type", t, INPUT_TYPES).at(file.clone(), line as u32));
     }
     if kind == Some("select") && options.unwrap_or("").trim().is_empty() {
         out.push(

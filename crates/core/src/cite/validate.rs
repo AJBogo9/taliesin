@@ -55,10 +55,13 @@ pub fn validate_xrefs_known_elsewhere(
     }
     seen.into_iter()
         .map(|(a, (file, line, end))| {
-            let w = Warning::new(match suggest(&a, &anchors) {
-                Some(near) => format!("broken cross-reference: @{a} (did you mean `@{near}`?)"),
-                None => format!("broken cross-reference: @{a} (no such figure/section/\u{2026})"),
-            })
+            let w = match suggest(&a, &anchors) {
+                Some(near) => Warning::new(format!("broken cross-reference: @{a}"))
+                    .did_you_mean(Some(&format!("@{near}"))),
+                None => Warning::new(format!(
+                    "broken cross-reference: @{a} (no such figure/section/\u{2026})"
+                )),
+            }
             .severity(Severity::Error);
             let Some(l) = line else { return w };
             // The exact `@anchor`, not the whole line. Only for the primary document: a
@@ -108,5 +111,6 @@ fn suggest(broken: &str, anchors: &BTreeSet<String>) -> Option<String> {
         .filter_map(|a| a.split_once('-'))
         .filter(|(k, _)| *k == kind)
         .map(|(_, s)| s);
-    super::nearest(stem, siblings).map(|near| format!("{kind}-{near}"))
+    crate::suggest::closest_of_min_len(stem, siblings, super::MIN_FUZZY_LEN)
+        .map(|near| format!("{kind}-{near}"))
 }

@@ -9,6 +9,7 @@
 //! for click-to-source); rendering is unaffected, an unknown key still renders.
 
 use crate::render::{Severity, Warning};
+use crate::suggest::unknown_key;
 use crate::vocab::{Named, ON_OFF, Term, Vocab};
 
 /// Top-level front-matter keys taliesin recognizes: the closed set of keys it
@@ -141,7 +142,7 @@ pub(crate) fn validate_parsed(fm: &FrontMatter) -> Vec<Warning> {
     for key in map.keys().filter_map(|k| k.as_str()) {
         if !KNOWN_KEYS.contains(&key) {
             out.push(located_span(
-                unknown_key_message("front-matter key", key, &KNOWN_KEYS.names()),
+                unknown_key("front-matter key", key, &KNOWN_KEYS.names()),
                 block_key_span(block, key),
             ));
         }
@@ -334,10 +335,11 @@ fn located(message: String, line: Option<u32>) -> Warning {
 
 /// A `Warning` located at a `[col, end_col)` span, from a `(line, col, end_col)` locator.
 /// Used for key-typo diagnostics, whose flagged token IS the front-matter key.
-fn located_span(message: String, span: Option<(u32, u32, u32)>) -> Warning {
+fn located_span(w: impl Into<Warning>, span: Option<(u32, u32, u32)>) -> Warning {
+    let w = w.into();
     match span {
-        Some((l, c, e)) => Warning::new(message).at(None, l).span(c, e),
-        None => Warning::new(message),
+        Some((l, c, e)) => w.at(None, l).span(c, e),
+        None => w,
     }
 }
 
@@ -366,7 +368,7 @@ fn validate_child_keys(
     for key in m.keys().filter_map(|k| k.as_str()) {
         if !allowed.contains(&key) {
             out.push(located_span(
-                unknown_key_message(what, key, &allowed.names()),
+                unknown_key(what, key, &allowed.names()),
                 nested_key_span(block, parent, key),
             ));
         }
@@ -407,7 +409,7 @@ fn validate_listing_values(m: &serde_yaml::Mapping, block: &str, out: &mut Vec<W
         && !types.contains(&ty.as_str())
     {
         out.push(located_span(
-            unknown_key_message("listing type", &ty, &types),
+            unknown_key("listing type", &ty, &types),
             nested_key_span(block, "listing", "type"),
         ));
     }
@@ -451,7 +453,7 @@ fn validate_hero_actions(map: &serde_yaml::Mapping, block: &str, out: &mut Vec<W
         for key in m.keys().filter_map(|k| k.as_str()) {
             if !HERO_ACTION_KEYS.contains(&key) {
                 out.push(located_span(
-                    unknown_key_message("hero action key", key, &HERO_ACTION_KEYS.names()),
+                    unknown_key("hero action key", key, &HERO_ACTION_KEYS.names()),
                     nested_key_span(block, "hero", key).or_else(|| block_key_span(block, "hero")),
                 ));
             }
@@ -834,61 +836,6 @@ fn misplaced_front_matter(src: &str) -> Option<Warning> {
             .at(None, line as u32)
             .severity(Severity::Error),
     )
-}
-
-/// The candidate within edit distance 2 of `key` (a "did you mean"), or `None`.
-/// Shared by the front-matter linter, the project-config validator, and the CLI's
-/// unknown-command suggestion (re-exported as `crate::closest`).
-pub fn closest(key: &str, candidates: &[&'static str]) -> Option<&'static str> {
-    closest_of(key, candidates.iter().copied())
-}
-
-/// [`closest`] over borrowed candidates whose lifetime is not `'static` — a directory
-/// listing, say, where the names are owned `String`s read at runtime. Same distance rule,
-/// deliberately: a "did you mean" that is stricter in one place than another teaches the
-/// reader a threshold that is not real. `closest` is the `&'static` convenience over this.
-/// Ties break on the candidate's own spelling, not on iteration order. `min_by_key` keeps
-/// the FIRST minimum, so ordering the key by distance alone let whichever candidate the
-/// iterator happened to yield first win — and two of the three callers feed it a set: a
-/// `HashSet` of reactive define names (randomly seeded per process) and a `read_dir`
-/// listing (filesystem order). Measured across 20 identical runs of one document, the same
-/// typo suggested `ax` 13 times and `bx` 7, and `--format json`'s machine-readable
-/// `suggestion.replacement` flipped with it — so an editor's quick fix rewrote the author's
-/// buffer to a different name depending on the run.
-pub fn closest_of<'a>(key: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    candidates
-        .into_iter()
-        .map(|k| (levenshtein(key, k), k))
-        .filter(|&(d, _)| d > 0 && d <= 2)
-        .min_by_key(|&(d, k)| (d, k))
-        .map(|(_, k)| k)
-}
-
-/// Build an "unknown <what> `<key>`" message, appending "(did you mean `X`?)" when a
-/// known candidate is within edit distance 2. The single message format shared by the
-/// front-matter, cell-option, callout, and nested-config validators.
-pub(crate) fn unknown_key_message(what: &str, key: &str, candidates: &[&'static str]) -> String {
-    match closest(key, candidates) {
-        Some(s) => format!("unknown {what} `{key}` (did you mean `{s}`?)"),
-        None => format!("unknown {what} `{key}`"),
-    }
-}
-
-/// Plain Levenshtein edit distance (two-row DP).
-pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    let mut cur = vec![0usize; b.len() + 1];
-    for (i, &ca) in a.iter().enumerate() {
-        cur[0] = i + 1;
-        for (j, &cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    prev[b.len()]
 }
 
 #[cfg(test)]

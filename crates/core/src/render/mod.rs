@@ -591,7 +591,7 @@ fn render_internal_impl(
     // The byline. Front matter is the head of the primary document by definition, so
     // line 1 is the right anchor for an `author:` diagnostic.
     let (authors, author_msgs) = crate::author::parse(front.get("author"));
-    warnings.extend(author_msgs.into_iter().map(|m| Warning::new(m).at(None, 1)));
+    warnings.extend(author_msgs.into_iter().map(|w| w.at(None, 1)));
     // A `:::` close with no div open is dropped; say so, since an extra close usually
     // means one above it closed the wrong div.
     for at in stray_closes {

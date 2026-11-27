@@ -286,6 +286,10 @@ pub struct Warning {
     /// How bad it is. [`Severity::Warning`] unless a validator says otherwise, which is why
     /// the ~85 sites that mean exactly that never mention it.
     pub severity: Severity,
+    /// The replacement a did-you-mean offers (`cache` for `cach`, `@fig-results` for
+    /// `@fig-reslts`): `--format json`'s `suggestion`, and what the editor's quick fix writes
+    /// over a located span. Set with the message's hint by [`Warning::did_you_mean`].
+    pub suggestion: Option<String>,
 }
 
 impl Warning {
@@ -297,7 +301,18 @@ impl Warning {
             col: None,
             end_col: None,
             severity: Severity::default(),
+            suggestion: None,
         }
+    }
+
+    /// End the message with the did-you-mean hint for `near` and carry `near` as the
+    /// [`suggestion`](Self::suggestion), so the two cannot disagree. `None` changes nothing.
+    pub fn did_you_mean(mut self, near: Option<&str>) -> Self {
+        if let Some(s) = near {
+            self.message.push_str(&crate::suggest::hint(s));
+            self.suggestion = Some(s.to_string());
+        }
+        self
     }
 
     /// Attach a click-to-source location.
@@ -318,6 +333,14 @@ impl Warning {
     pub fn severity(mut self, severity: Severity) -> Self {
         self.severity = severity;
         self
+    }
+}
+
+/// A bare message: lets a helper that locates a warning take either a message or a warning
+/// that already carries a suggestion.
+impl From<String> for Warning {
+    fn from(message: String) -> Self {
+        Warning::new(message)
     }
 }
 

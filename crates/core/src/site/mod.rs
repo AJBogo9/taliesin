@@ -964,12 +964,8 @@ impl Site {
                     let renamed_source_exists = crate::ext::migrated_source_candidates(&target_url)
                         .into_iter()
                         .any(|c| self.root.join(c).is_file());
-                    let hint = match crate::ext::migrated_source_candidates(path).first() {
-                        Some(shown) if renamed_source_exists => {
-                            format!(" (did you mean `{shown}`?)")
-                        }
-                        _ => String::new(),
-                    };
+                    let shown = crate::ext::migrated_source_candidates(path);
+                    let near = shown.first().filter(|_| renamed_source_exists);
                     // "`x.html` resolves to `x.html`" says nothing: name the resolution
                     // only when it differs from what the author wrote.
                     let resolved = if target_url == *path {
@@ -978,8 +974,9 @@ impl Site {
                         format!(" resolves to `{target_url}`, which")
                     };
                     let w = Warning::new(format!(
-                        "broken link: `{path}`{resolved} is no page in this site{hint}"
+                        "broken link: `{path}`{resolved} is no page in this site"
                     ))
+                    .did_you_mean(near.map(String::as_str))
                     .severity(Severity::Error);
                     out.push((
                         rel.clone(),
