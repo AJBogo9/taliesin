@@ -153,15 +153,6 @@
     background: var(--tali-fg); margin-top: calc(.25 * var(--tali-u)); }
   .hero-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: var(--tali-u); }
   .hero a.btn, .hero-actions a.btn { margin: 0; }
-  /* Ruled sections, not cards (spec §15.2). A `.feature` was a bordered, tinted box; the
-     theme's structure is square, unboxed and separated by a hairline, exactly as a callout
-     is a rule and a listing is a rule. `.feature h3` keeps taking the h3 size — the gate
-     that pins it against the body reads this selector by name. */
-  .feature-list { display: flex; flex-direction: column; margin: calc(2 * var(--tali-u)) 0;
-    border-top: 1px solid var(--tali-border); }
-  .feature { padding: var(--tali-u) 0; border-bottom: 1px solid var(--tali-border); }
-  .feature h3 { margin: 0 0 calc(.25 * var(--tali-u)); font-size: 1.3rem; }
-  .feature p { margin: 0; color: var(--tali-muted); font-size: .95rem; }
   /* Heading scale on the vertical-rhythm unit (`--tali-u`, tokens.css): h1-h3 ease down in
      size and inherit Literata (no font-family override, no third face). Sizes are re-derived
      against the 1.25rem (20px) body: the first cut of this scale (2/1.35/1.12rem) was carried
@@ -186,7 +177,7 @@
   /* Prose rhythm: an explicit paragraph bottom-margin (was the browser default) and a
      flat, tokenised `<hr>` (was the browser's beveled default). List margins are left to
      the UA default so a low-specificity rule can't leak into chrome nav/TOC `<li>`s;
-     `.hero p`/`.feature p` etc. keep their own tighter margins by specificity. */
+     `.hero p` etc. keep their own tighter margins by specificity. */
   p { margin: 0 0 var(--tali-u); }
   hr { border: 0; border-top: 1px solid var(--tali-border); margin: calc(2 * var(--tali-u)) 0; }
   h1 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -.008em; margin: 0 0 calc(.5 * var(--tali-u)); }

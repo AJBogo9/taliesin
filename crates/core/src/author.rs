@@ -141,10 +141,10 @@ fn push_one(v: &serde_yaml::Value, warnings: &mut Vec<String>, out: &mut Vec<Aut
     }
 }
 
-/// A field's text, read by the one YAML scalar reader ([`crate::site::scalar`]), trimmed,
-/// and absent when blank.
+/// A field's text, read by the one YAML scalar reader ([`crate::frontmatter::scalar`]),
+/// trimmed, and absent when blank.
 fn scalar(v: &serde_yaml::Value) -> Option<String> {
-    crate::site::scalar(Some(v))
+    crate::frontmatter::scalar(Some(v))
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }

@@ -40,13 +40,6 @@ pub(crate) fn parse_options() -> Options<'static> {
     options
 }
 
-/// Parse `src` into ordered top-level blocks with stable ids + sourcepos.
-/// Does not resolve `{{< include >}}` (use [`render_document_scoped_with_site`]).
-mod fm_extract;
-use fm_extract::DocFront;
-#[cfg(test)]
-pub(crate) use fm_extract::bibliography_paths;
-pub(crate) use fm_extract::emits_title_block; // also used by site/xref.rs's numbering scan
 mod cell_extract;
 pub use cell_extract::option_directive;
 // `pub` for the editor's cell regions, which must call a fence a cell exactly when this
@@ -102,12 +95,9 @@ mod image_meta;
 use image_meta::ImageAnnotator;
 // The executor sizes a cell's embedded figures as it wraps the output (`exec.rs`).
 pub use image_meta::size_embedded_pngs;
-// Text projection: a plain-text VIEW of the block model, not an output format. Named for
-// the `read` verb until wave 9 cut it, and documented as reached via a
-// `RenderedDoc::body_text()` that no longer exists anywhere in the tree. Its live
-// consumers are `indexable_text` and `heading_text` below.
+// Visible-text extraction: `indexable_text` and `heading_text` below.
 mod text;
-// The search index's text extraction, shared with the `read`/TOC/slug path above rather
+// The search index's text extraction, shared with the TOC/slug path rather
 // than re-derived in `site/` (where a weaker copy silently indexed KaTeX three times).
 pub(crate) use text::{heading_text, indexable_text};
 mod theme;
@@ -236,7 +226,7 @@ pub(crate) fn render_numbers_scoped_with_site(
     render_doc_with_includes_impl(src, base_dir, chapter, None, site, true)
 }
 
-/// Render one **invoked** document: `build`, `preview`, `check`, `read`, `map` or the LSP
+/// Render one **invoked** document: `build`, `preview` or the LSP
 /// handed a single `.tmd` rather than a project directory.
 ///
 /// The one place the single-document containment root is decided (see
@@ -269,7 +259,7 @@ fn render_doc_with_includes_impl(
 ) -> RenderedDoc {
     let (expanded, origins, include_warnings) =
         crate::includes::resolve_warned_in(src, base_dir, root);
-    // Declarative shortcodes (`{{< embed >}}` / `{{< video >}}` / `{{< input >}}`)
+    // Declarative shortcodes (`{{< input >}}`)
     // expand after includes, line-preserving so `origins` stays valid. A `{{< name >}}`
     // that no built-in declares is left verbatim but reported, so a typo'd shortcode
     // doesn't ship silently as literal text.
@@ -565,10 +555,11 @@ fn render_internal_impl(
     let root = parse_document(&arena, &processed, &options);
 
     let lines: Vec<&str> = processed.lines().collect();
-    // The front matter, read ONCE as YAML (the same parse og:title, the listing card and
-    // the feed read), before the walk: the section-numbering base below needs to know
-    // whether a title block will be emitted BEFORE the first heading.
-    let front = DocFront::of(src);
+    // The front matter, parsed ONCE (the type og:title, the listing card and the feed read
+    // too, and the lint below shares this parse), before the walk: the section-numbering
+    // base below needs to know whether a title block will be emitted BEFORE the first
+    // heading.
+    let front = crate::frontmatter::FrontMatter::of(src);
     let title = front.text("title");
     let subtitle = front.text("subtitle");
     let date = front.text("date");
@@ -578,13 +569,13 @@ fn render_internal_impl(
     // but skips the visible `<h1>` header (nav landing pages don't need it).
     let hide_title_block = front.title_block_hidden();
     let bib_paths = front.bibliography();
-    // Non-fatal render warnings (a missing `bibliography:`/`theme:` file, …),
+    // Non-fatal render warnings (a missing `bibliography:` file, …),
     // collected through the whole render and surfaced in the dev menu / build log.
     let mut warnings: Vec<Warning> = Vec::new();
     // Validate the document's front matter against taliesin's vocabulary (top-level
-    // keys + the nested execute/listing/about/hero children); located warnings flow to
+    // keys + the nested execute/listing/hero children); located warnings flow to
     // the dev panel as click-to-source diagnostics, the same channel as broken refs.
-    warnings.extend(crate::frontmatter::validate_front_matter(src));
+    warnings.extend(crate::frontmatter::validate_parsed(&front));
     // An unterminated `:::` fence drops its wrapper silently (the callout/columns never
     // form and the content renders unfenced) — surface it as a click-to-source warning.
     for open in unclosed_fences {
@@ -1342,8 +1333,6 @@ fn render_internal_impl(
     // No gathered endnote section: each note renders beside its own reference (see the
     // splice in the walk above). Keeping a trailing list as well would put every note's
     // text in the DOM twice, which Ctrl-F and the search index would each report twice.
-    // (There were four text projections when this was written; `taliesin read`, `skim.rs`
-    // and `llms-full.txt` have all since been cut, leaving the index.)
     // A visible title block. It is a generated block (no sourcepos), so it rides the
     // block model + diff like the References section.
     // A dated document is an article (a post), which gates the standalone `og:type`. An
@@ -1795,7 +1784,7 @@ fn page_bib_files(
 pub fn bibliography_files(src: &str, base_dir: &Path) -> Vec<PathBuf> {
     let root = crate::includes::single_doc_root(base_dir);
     let src = crate::includes::normalize_line_endings(src);
-    let paths = DocFront::of(&src).bibliography();
+    let paths = crate::frontmatter::FrontMatter::of(&src).bibliography();
     let mut files = crate::site::shared_for_single_doc(&root);
     files.extend(
         page_bib_files(&paths, base_dir, Some(&root), &mut Vec::new())

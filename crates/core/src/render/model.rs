@@ -353,7 +353,7 @@ pub struct RenderedDoc {
     /// its own layout here. Injected **verbatim, unescaped**, like the chrome's own head
     /// markup; the author is trusted (see the crate-level "Trust model" doc).
     pub head: String,
-    /// Non-fatal render warnings (a missing `bibliography:`/`theme:` file, …): the
+    /// Non-fatal render warnings (a missing `bibliography:` file, …): the
     /// core can't return a `Result`, so it reports these for the server to log +
     /// surface in the dev menu. Front-matter typo warnings are separate (the
     /// `frontmatter` linter runs off the source).

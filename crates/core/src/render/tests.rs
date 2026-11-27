@@ -3816,6 +3816,8 @@ fn strip_tags_drops_katex_mathml_subtree() {
 
 #[test]
 fn bibliography_paths_accepts_scalar_seq_and_spaced_path() {
+    let bibliography_paths =
+        |fm: &str| crate::frontmatter::FrontMatter::of(&format!("---\n{fm}\n---\n")).bibliography();
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     assert_eq!(
         bibliography_paths("bibliography: refs.bib"),
@@ -7403,11 +7405,10 @@ fn a_code_fold_summary_is_one_plain_element() {
 }
 
 /// The reading scale is derived against the 1.25rem (20px) body, and the re-derivation that
-/// fixed `h1`-`h6` stopped one selector short of three that sit beside them:
+/// fixed `h1`-`h6` stopped short of two selectors that sit beside them:
 /// `.tali-title-block .subtitle` was 1.15rem (18.4px, SMALLER than the body it introduces),
-/// `.feature h3` was 1.12rem (17.92px — the exact value the re-derivation condemned), and
-/// `.tali-title-block .title` was 2.1rem against `h1`'s 2.25rem, so a document's own title
-/// rendered smaller than a body `#` heading. All three measured in the browser.
+/// and `.tali-title-block .title` was 2.1rem against `h1`'s 2.25rem, so a document's own
+/// title rendered smaller than a body `#` heading. Both measured in the browser.
 ///
 /// Deliberately an explicit selector list rather than a sweep of every `font-size` in the
 /// sheet: the `max-width: 30rem` block steps the title block down against a 16px body, so a
@@ -7434,7 +7435,6 @@ fn the_serif_reading_scale_never_drops_below_the_body() {
     for sel in [
         "\n  .tali-title-block .title {",
         "\n  .tali-title-block .subtitle {",
-        "\n  .feature h3 {",
         "\n  h1 {",
         "\n  h2 {",
         "\n  h3 {",
@@ -7458,11 +7458,6 @@ fn the_serif_reading_scale_never_drops_below_the_body() {
         title >= h1,
         "a document's own title is {title}px against h1's {h1}px: a body `#` heading \
          out-sizes the title of the page it is on"
-    );
-    assert_eq!(
-        declaration_in(BASE_CSS, "\n  .feature h3 {", "font-size"),
-        declaration_in(BASE_CSS, "\n  h3 {", "font-size"),
-        "a feature card's heading is an h3; it takes the h3 size rather than a second scale"
     );
 }
 

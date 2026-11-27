@@ -44,8 +44,7 @@ pub struct SiteConfig {
     /// resolved like `favicon:` (a project-relative path, depth-prefixed per page).
     /// Deliberately ONE image slot with no size/position sub-keys: the stylesheet caps
     /// it against the bar it sits in, and the `title:` supplies its `alt`, so a branded
-    /// project needs exactly this one line. The same key name a deck's front matter
-    /// already uses (`render::deck::deck_overlay_html`).
+    /// project needs exactly this one line.
     pub logo: Option<String>,
     pub nav: Navbar,
     pub footer: Option<Footer>,
@@ -436,7 +435,7 @@ fn parse_native(
         footer: footer_from(value.get("footer")),
         chapters,
         python: str_of("python"),
-        bibliography: crate::site::frontmatter::string_list(value.get("bibliography")),
+        bibliography: crate::frontmatter::string_list(value.get("bibliography")),
     }
 }
 

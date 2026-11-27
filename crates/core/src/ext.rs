@@ -1,8 +1,8 @@
 //! The source-file extension vocabulary, defined once.
 //!
 //! Taliesin's native and only source extension is `.tmd`. Every place that
-//! recognizes a source file — the site page walker, the `check` walker, link
-//! rewriting, book chapter naming, deck/embed href mapping — routes through here.
+//! recognizes a source file (the site page walker, the `check` walker, link
+//! rewriting, book chapter naming) routes through here.
 
 use std::path::Path;
 

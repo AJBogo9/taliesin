@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::frontmatter::scalar;
 use crate::render::{
     self, Block, Severity, SiteCtx, Warning, block_heading_level, escape_attr as esc,
 };
@@ -174,7 +175,7 @@ pub struct Site {
 mod book;
 mod chrome;
 pub use book::{Book, BookEntry};
-use book::{book_pages, build_book, chapter_heading};
+use book::{book_pages, build_book};
 mod bibliography;
 pub(crate) use bibliography::{project_bibliography_has_entries, shared_for_single_doc};
 mod fanout;
@@ -548,9 +549,9 @@ impl Site {
     }
 
     /// The page whose source file is `input`, or `None` when this project publishes no such
-    /// page — which is a real answer, not a lookup failure: a deck held out of `pages`, a
-    /// `draft: true` chapter, an `_includes/` partial and a file in a sibling directory all
-    /// land here, and none of them may be linted as a page of this site.
+    /// page. That is a real answer, not a lookup failure: a `draft: true` chapter, an
+    /// `_includes/` partial and a file in a sibling directory all land here, and none of them
+    /// may be linted as a page of this site.
     ///
     /// Compared by canonical path, because the caller's path and `Page.input` reach this
     /// from different directions (a CLI argument as typed, an editor's absolute URI, a root
