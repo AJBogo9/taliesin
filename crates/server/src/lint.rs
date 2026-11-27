@@ -704,9 +704,10 @@ pub(crate) fn buffer_diagnostics_in_site(
 
 /// The editor's lint for a file that is no page of a project: rendered as a document of its
 /// own, with the standalone link rule, and with its cross-references resolved against every
-/// anchor its project defines elsewhere (an include partial's references resolve in the page
-/// that includes it, so calling them broken would be a squiggle the project gate never
-/// reports).
+/// anchor the project's published pages define, `site`'s `xref_targets` (an include
+/// partial's references resolve in the page that includes it, so calling them broken would
+/// be a squiggle the project gate never reports). Drafts are not in that registry, so an
+/// anchor only a draft defines does not resolve, as in `build --check-only`.
 fn buffer_diagnostics_standalone(
     path: &Path,
     src: &str,
@@ -717,7 +718,9 @@ fn buffer_diagnostics_standalone(
     let src = src.as_ref();
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let doc = taliesin_core::render_single_doc(src, base);
-    let elsewhere = taliesin_core::site::anchors_defined_elsewhere_in_project(path);
+    let elsewhere: std::collections::BTreeSet<String> = site
+        .map(|s| s.xref_targets.keys().cloned().collect())
+        .unwrap_or_default();
     // `src` so a broken `@ref` is squiggled under the token and not across the line, and
     // so the did-you-mean it already computes can become a one-click fix (`to_lsp`
     // attaches that payload only for a precisely-columned diagnostic).
@@ -1282,6 +1285,49 @@ mod tests {
                 .any(|m| m.contains("@sec-ghost")),
             "an anchor nothing defines is still broken: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A file that is no page (here an include partial) is linted standalone, and its
+    /// cross-references resolve against the anchors of the project's published pages, the
+    /// registry `build --check-only` resolves the including page against. So an anchor a
+    /// page defines resolves, and one that only a draft or nothing defines is reported.
+    #[test]
+    fn a_partials_cross_references_resolve_against_the_published_pages() {
+        let dir = tmp_project(
+            "xpage-partial",
+            &[
+                ("_site.yml", "title: Project\n"),
+                (
+                    "index.tmd",
+                    "---\ntitle: Home\n---\n\n## A topic {#sec-topic}\n",
+                ),
+                (
+                    "wip.tmd",
+                    "---\ntitle: WIP\ndraft: true\n---\n\n## Unfinished {#sec-wip}\n",
+                ),
+                (
+                    "_includes/note.tmd",
+                    "See @sec-topic, @sec-wip and @sec-ghost.\n",
+                ),
+            ],
+        );
+        let path = dir.join("_includes/note.tmd");
+        let src = fs::read_to_string(&path).unwrap();
+        let diags = buffer_diagnostics(&path, &src);
+        let broken = broken_xrefs(&diags);
+        assert!(
+            !broken.iter().any(|m| m.contains("@sec-topic")),
+            "an anchor a published page defines resolves: {broken:?}"
+        );
+        assert!(
+            broken.iter().any(|m| m.contains("@sec-wip")),
+            "a draft is not published, so its anchor does not resolve: {broken:?}"
+        );
+        assert!(
+            broken.iter().any(|m| m.contains("@sec-ghost")),
+            "an anchor nothing defines is broken: {broken:?}"
         );
         let _ = fs::remove_dir_all(&dir);
     }

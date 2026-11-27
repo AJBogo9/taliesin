@@ -82,11 +82,11 @@ pub(crate) fn cmd_lsp(_args: &[String]) -> ExitCode {
 /// joins the stdio I/O threads.
 /// How long `didChange` edits are coalesced before diagnostics are published.
 ///
-/// `publish` runs a full render **plus** `site::anchors_defined_elsewhere_in_project`, which
-/// walks every page in the project, reads each from disk and resolves its includes — so
-/// undebounced, one keystroke cost a whole-book pass. 120 ms is below the threshold at which
-/// an author notices a lag in their squiggles and well above a fast typist's inter-key
-/// interval, so a burst of typing collapses to one pass.
+/// `publish` runs a full render of the buffer **plus** a `stat` of every page in the project
+/// to validate the memoized page registry (`lsp_project::SiteCache`), so undebounced, every
+/// keystroke paid both. 120 ms is below the threshold at which an author notices a lag in
+/// their squiggles and well above a fast typist's inter-key interval, so a burst of typing
+/// collapses to one pass.
 const DEFAULT_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(120);
 
 pub(crate) fn run(connection: Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -4085,8 +4085,8 @@ mod tests {
     // ---------------------------------------------------------------------------
     // Debounced diagnostics (backlog item 178).
     //
-    // `publish` runs a full render PLUS `site::anchors_defined_elsewhere_in_project`, which
-    // walks and reads every page in the project. Undebounced, that ran once per keystroke.
+    // `publish` runs a full render PLUS a `stat` of every page in the project.
+    // Undebounced, that ran once per keystroke.
     // The debounce is deliberately long here (250 ms) so the five sends below cannot straddle
     // the window on a loaded machine and turn a real regression into a flake.
     // ---------------------------------------------------------------------------

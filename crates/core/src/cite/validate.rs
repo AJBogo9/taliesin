@@ -22,9 +22,9 @@ pub fn validate_xrefs(blocks: &[Block], src: Option<&str>) -> Vec<Warning> {
 /// This is the per-document/whole-project scope seam. A single-document check has no
 /// page registry, so every legitimate cross-page reference looked broken to it: the
 /// editor drew red squiggles on correct content that `check <dir>` and the built page
-/// both resolved. The caller supplies what it can see of the project (see
-/// [`crate::site::anchors_defined_elsewhere_in_project`]); an anchor that exists
-/// nowhere in it is still an error, so a genuinely broken reference is still caught in
+/// both resolved. The caller supplies what it can see of the project (the editor passes
+/// the keys of its page registry's [`crate::site::Site::xref_targets`]); an anchor that
+/// exists nowhere in it is still an error, so a genuinely broken reference is still caught in
 /// the editor, which is the only place worth catching it.
 pub fn validate_xrefs_known_elsewhere(
     blocks: &[Block],
