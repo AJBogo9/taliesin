@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::frontmatter::scalar;
 use crate::render::{
     self, Block, Severity, SiteCtx, Warning, block_heading_level, escape_attr as esc,
 };
@@ -174,7 +175,7 @@ pub struct Site {
 mod book;
 mod chrome;
 pub use book::{Book, BookEntry};
-use book::{book_pages, build_book, chapter_heading};
+use book::{book_pages, build_book};
 mod bibliography;
 pub(crate) use bibliography::{project_bibliography_has_entries, shared_for_single_doc};
 mod fanout;

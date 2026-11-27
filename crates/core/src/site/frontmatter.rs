@@ -1,10 +1,9 @@
-//! Per-page `---` front-matter parsing (the fields discovery needs: title,
-//! date, listings, about/hero blocks, page-layout). Split out of mod.rs.
+//! What discovery keeps of a page's front matter ([`FrontInfo`]: title, date, description,
+//! authors, image, categories, listings, hero, draft), read from the one parse,
+//! [`crate::frontmatter::FrontMatter`].
 
 use super::*;
-use std::path::Path;
 
-#[derive(Default)]
 pub(crate) struct FrontInfo {
     pub(crate) title: Option<String>,
     pub(crate) date: Option<String>,
@@ -24,50 +23,39 @@ pub(crate) struct FrontInfo {
     pub(crate) draft: bool,
 }
 
-/// Parse a page's `---` front-matter block (YAML) into the fields discovery
-/// needs. Tolerant: a missing or malformed block just yields defaults. `label` (the
-/// page rel) locates any warning (`warnings`) raised while parsing, e.g. a `listing:`
-/// with no `contents:`, at the line of the page that wrote it.
+/// The fields discovery needs from the front matter of the page source `src`, which the
+/// caller has read once (it reads the leading `# H1` from the same text). Tolerant: a
+/// missing or malformed block just yields defaults. `label` (the page rel) locates any
+/// warning (`warnings`) raised while parsing, e.g. a `listing:` with no `contents:`, at
+/// the line of the page that wrote it.
 ///
 /// Only what discovery alone decides is reported here. An `author:` sub-key typo was too,
 /// and the page's own render reports it again, located, so every project lint printed it
 /// twice: once from here, pinned on `_site.yml`.
-pub(crate) fn parse_front_matter(
-    path: &Path,
-    label: &str,
-    warnings: &mut Vec<Warning>,
-) -> FrontInfo {
-    let Ok(src) = crate::includes::read_source(path) else {
-        return FrontInfo::default();
-    };
-    let Some(block) = crate::frontmatter::front_matter_block(&src) else {
-        return FrontInfo::default();
-    };
-    let Some(val) = crate::frontmatter::parse_front_matter_block(block) else {
-        return FrontInfo::default();
-    };
+pub(crate) fn parse_front_matter(src: &str, label: &str, warnings: &mut Vec<Warning>) -> FrontInfo {
+    let fm = crate::frontmatter::FrontMatter::of(src);
     // A warning about a top-level key of this page, at the line that key is written on.
     let at = |key: &str, message: String| {
         let mut w = Warning::new(message);
         w.file = Some(label.to_string());
-        w.line = crate::frontmatter::block_key_line(block, key);
+        w.line = fm.key_line(key);
         w
     };
-    let listings = parse_listings(val.get("listing"), label, &mut |m| {
+    let listings = parse_listings(fm.get("listing"), label, &mut |m| {
         warnings.push(at("listing", m))
     });
-    let draft = draft_flag(&val, &mut |m| warnings.push(at("draft", m)));
+    let draft = draft_flag(fm.get("draft"), &mut |m| warnings.push(at("draft", m)));
     FrontInfo {
-        title: scalar(val.get("title")),
-        date: scalar(val.get("date")),
-        description: scalar(val.get("description")),
+        title: fm.scalar("title"),
+        date: fm.scalar("date"),
+        description: fm.scalar("description"),
         // The parse's warnings are dropped: the page's own render reports them, located.
-        authors: crate::author::parse(val.get("author")).0,
-        image: scalar(val.get("image")),
-        image_alt: scalar(val.get("image-alt")),
-        categories: string_list(val.get("categories")),
+        authors: crate::author::parse(fm.get("author")).0,
+        image: fm.scalar("image"),
+        image_alt: fm.scalar("image-alt"),
+        categories: fm.list("categories"),
         listings,
-        hero: parse_hero(val.get("hero")),
+        hero: parse_hero(fm.get("hero")),
         draft,
     }
 }
@@ -81,8 +69,8 @@ pub(crate) fn parse_front_matter(
 /// the tool cannot tell what, so it fails SAFE: the page is held back as a draft and the
 /// value is reported. It used to fall back to "not a draft", which published the page,
 /// listed it and put it in the feed with no diagnostic. A null `draft:` is unset.
-fn draft_flag(val: &serde_yaml::Value, warn: &mut dyn FnMut(String)) -> bool {
-    let v = match val.get("draft") {
+fn draft_flag(v: Option<&serde_yaml::Value>, warn: &mut dyn FnMut(String)) -> bool {
+    let v = match v {
         None | Some(serde_yaml::Value::Null) => return false,
         Some(v) => v,
     };
@@ -135,28 +123,6 @@ pub(crate) fn parse_hero(v: Option<&serde_yaml::Value>) -> Option<HeroSpec> {
         lead: scalar(map.get("lead")),
         actions,
     })
-}
-
-/// A YAML scalar (string/number/bool) as a display string.
-pub(crate) fn scalar(v: Option<&serde_yaml::Value>) -> Option<String> {
-    match v? {
-        serde_yaml::Value::String(s) => Some(s.clone()),
-        serde_yaml::Value::Number(n) => Some(n.to_string()),
-        serde_yaml::Value::Bool(b) => Some(b.to_string()),
-        _ => None,
-    }
-}
-
-/// A YAML value that is either a single scalar or a sequence of scalars → a list
-/// of strings (used for `categories`).
-pub(crate) fn string_list(v: Option<&serde_yaml::Value>) -> Vec<String> {
-    match v {
-        Some(serde_yaml::Value::Sequence(seq)) => {
-            seq.iter().filter_map(|x| scalar(Some(x))).collect()
-        }
-        Some(other) => scalar(Some(other)).into_iter().collect(),
-        None => Vec::new(),
-    }
 }
 
 /// Parse a `listing:` value: a single map, or a sequence of maps. A map with

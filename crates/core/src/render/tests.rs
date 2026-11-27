@@ -3816,6 +3816,8 @@ fn strip_tags_drops_katex_mathml_subtree() {
 
 #[test]
 fn bibliography_paths_accepts_scalar_seq_and_spaced_path() {
+    let bibliography_paths =
+        |fm: &str| crate::frontmatter::FrontMatter::of(&format!("---\n{fm}\n---\n")).bibliography();
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     assert_eq!(
         bibliography_paths("bibliography: refs.bib"),

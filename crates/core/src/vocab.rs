@@ -499,7 +499,10 @@ mod tests {
             "`listing: type:` offers exactly what it reads"
         );
         // `title-block-style: none` is the value that hides the title header.
-        let emits = |fm: &str| crate::render::emits_title_block(&format!("title: T\n{fm}"));
+        let emits = |fm: &str| {
+            crate::frontmatter::FrontMatter::of(&format!("---\ntitle: T\n{fm}---\n"))
+                .emits_title_block()
+        };
         assert!(emits("") && !emits("title-block-style: none\n"));
         assert_eq!(
             frontmatter_values("title"),

@@ -15,7 +15,8 @@ Module map:
 - `links.rs`      `.tmd`→`.html` href rewrite (`rewrite_tmd_links`, pub) + cross-page link validation
 - `chrome.rs`     navbar / footer / post-nav / book sidebar HTML + social-icon glyphs
                   (a second `impl Site`, methods `pub(super)` so `page_chrome()` calls them)
-- `frontmatter.rs` per-page `---` parsing (reuses `crate::frontmatter::front_matter_block`)
+- `frontmatter.rs` what discovery keeps of a page's front matter (`FrontInfo`, read from
+                  `crate::frontmatter::FrontMatter`)
 - `config/`       `_site.yml` → `SiteConfig` (flat native schema; the only path)
 - `bibliography.rs` the project-wide `bibliography:`, resolved once at discovery against the
                   site root and laid **under** each page's own; plus the hygiene check of

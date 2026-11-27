@@ -40,13 +40,6 @@ pub(crate) fn parse_options() -> Options<'static> {
     options
 }
 
-/// Parse `src` into ordered top-level blocks with stable ids + sourcepos.
-/// Does not resolve `{{< include >}}` (use [`render_document_scoped_with_site`]).
-mod fm_extract;
-use fm_extract::DocFront;
-#[cfg(test)]
-pub(crate) use fm_extract::bibliography_paths;
-pub(crate) use fm_extract::emits_title_block; // also used by site/xref.rs's numbering scan
 mod cell_extract;
 pub use cell_extract::option_directive;
 // `pub` for the editor's cell regions, which must call a fence a cell exactly when this
@@ -565,10 +558,11 @@ fn render_internal_impl(
     let root = parse_document(&arena, &processed, &options);
 
     let lines: Vec<&str> = processed.lines().collect();
-    // The front matter, read ONCE as YAML (the same parse og:title, the listing card and
-    // the feed read), before the walk: the section-numbering base below needs to know
-    // whether a title block will be emitted BEFORE the first heading.
-    let front = DocFront::of(src);
+    // The front matter, parsed ONCE (the type og:title, the listing card and the feed read
+    // too, and the lint below shares this parse), before the walk: the section-numbering
+    // base below needs to know whether a title block will be emitted BEFORE the first
+    // heading.
+    let front = crate::frontmatter::FrontMatter::of(src);
     let title = front.text("title");
     let subtitle = front.text("subtitle");
     let date = front.text("date");
@@ -578,13 +572,13 @@ fn render_internal_impl(
     // but skips the visible `<h1>` header (nav landing pages don't need it).
     let hide_title_block = front.title_block_hidden();
     let bib_paths = front.bibliography();
-    // Non-fatal render warnings (a missing `bibliography:`/`theme:` file, …),
+    // Non-fatal render warnings (a missing `bibliography:` file, …),
     // collected through the whole render and surfaced in the dev menu / build log.
     let mut warnings: Vec<Warning> = Vec::new();
     // Validate the document's front matter against taliesin's vocabulary (top-level
-    // keys + the nested execute/listing/about/hero children); located warnings flow to
+    // keys + the nested execute/listing/hero children); located warnings flow to
     // the dev panel as click-to-source diagnostics, the same channel as broken refs.
-    warnings.extend(crate::frontmatter::validate_front_matter(src));
+    warnings.extend(crate::frontmatter::validate_parsed(&front));
     // An unterminated `:::` fence drops its wrapper silently (the callout/columns never
     // form and the content renders unfenced) — surface it as a click-to-source warning.
     for open in unclosed_fences {
@@ -1795,7 +1789,7 @@ fn page_bib_files(
 pub fn bibliography_files(src: &str, base_dir: &Path) -> Vec<PathBuf> {
     let root = crate::includes::single_doc_root(base_dir);
     let src = crate::includes::normalize_line_endings(src);
-    let paths = DocFront::of(&src).bibliography();
+    let paths = crate::frontmatter::FrontMatter::of(&src).bibliography();
     let mut files = crate::site::shared_for_single_doc(&root);
     files.extend(
         page_bib_files(&paths, base_dir, Some(&root), &mut Vec::new())

@@ -76,8 +76,9 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
   src/reads.rs     the files a render reads or looks for, recorded as it runs: what the
                    preview rebuilds a page on
   src/frontmatter.rs the one front-matter splitter (`front_matter_block`,
-                   `blank_front_matter`) + YAML parse + lint (typo warnings); the renderer
-                   reads the block once as YAML (`render::DocFront`)
+                   `blank_front_matter`), `FrontMatter` (the block parsed once, with typed
+                   reads: what the render, discovery and the checks take) + lint (typo
+                   warnings)
   src/math.rs      KaTeX server-side render (bundled, offline), memoized on
                    `(latex, display)`, on ONE long-lived worker thread reached by channel:
                    the `katex` crate keeps its JS context thread-local, and a context per

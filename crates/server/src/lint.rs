@@ -380,15 +380,16 @@ fn static_diagnostics_but_local_assets(
     scope: Scope,
 ) -> Vec<taliesin_core::render::Warning> {
     use taliesin_core::diagnostics as dx;
+    let fm = taliesin_core::frontmatter::FrontMatter::of(src);
     let mut out = Vec::new();
     out.extend(dx::validate_internal_anchors(blocks));
-    out.extend(dx::validate_front_matter_image(src, base));
+    out.extend(dx::validate_front_matter_image(&fm, base));
     if scope == Scope::Standalone {
         out.extend(dx::validate_local_links(blocks, base));
     }
     out.extend(dx::validate_js_reactive_graph(blocks));
     out.extend(dx::validate_a11y(blocks));
-    out.extend(dx::citations_without_bibliography(src, blocks, base));
+    out.extend(dx::citations_without_bibliography(&fm, blocks, base));
     // No `csl:` rule here: it lives on the render path (`frontmatter::validate_front_matter`),
     // so it reaches the preview too and arrives with the rendered doc's warnings. Calling it
     // here as well would report it twice.

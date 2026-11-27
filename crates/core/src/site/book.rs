@@ -216,7 +216,7 @@ impl ChapterFile {
         let (h1, unnumbered) = crate::render::leading_h1(&src).unzip();
         // Throwaway warnings: `book_pages` re-parses this file with the real sink, so a
         // listing-without-contents warning here would just duplicate it.
-        let fm = parse_front_matter(&input, file, &mut Vec::new());
+        let fm = parse_front_matter(&src, file, &mut Vec::new());
         ChapterFile {
             h1,
             unnumbered: unnumbered.unwrap_or(false),
@@ -288,12 +288,6 @@ fn push_chapter(
         depth: 0, // only a part header nests; a chapter is always a leaf
     });
 }
-/// The text a page's leading `# H1` shows ([`crate::render::leading_h1`]): a titleless
-/// website page's title ([`discovery::website_pages`]).
-pub(super) fn chapter_heading(input: &Path) -> Option<String> {
-    let src = crate::includes::read_source(input).ok()?;
-    crate::render::leading_h1(&src).map(|(text, _)| text)
-}
 /// A book's pages: one [`Page`] per chapter, in reading order.
 pub(super) fn book_pages(root: &Path, book: &Book, warnings: &mut Vec<Warning>) -> Vec<Page> {
     // Across cores, like the chapter reads in `build_book`; the warnings keep page order.
@@ -301,7 +295,8 @@ pub(super) fn book_pages(root: &Path, book: &Book, warnings: &mut Vec<Warning>) 
     let pages = super::fanout::map_ordered(&chapters, |c| {
         let input = root.join(&c.rel);
         let mut found = Vec::new();
-        let fm = parse_front_matter(&input, &c.rel, &mut found);
+        let src = crate::includes::read_source(&input).unwrap_or_default();
+        let fm = parse_front_matter(&src, &c.rel, &mut found);
         (
             Page {
                 input,

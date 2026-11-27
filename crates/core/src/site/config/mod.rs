@@ -436,7 +436,7 @@ fn parse_native(
         footer: footer_from(value.get("footer")),
         chapters,
         python: str_of("python"),
-        bibliography: crate::site::frontmatter::string_list(value.get("bibliography")),
+        bibliography: crate::frontmatter::string_list(value.get("bibliography")),
     }
 }
 

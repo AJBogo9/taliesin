@@ -1,6 +1,7 @@
 //! Local `<img>` asset existence validation.
 
 use super::helpers::is_local_ref;
+use crate::frontmatter::FrontMatter;
 use crate::render::sourcepos_start_line as start_line;
 use crate::render::{Block, Severity, Warning};
 use std::path::Path;
@@ -89,14 +90,8 @@ pub fn validate_local_assets(blocks: &[Block], base: &Path) -> Vec<Warning> {
 /// `og:image` that 404s under a clean `--strict`. Resolved the way discovery resolves it:
 /// against the page's directory, or from the project root for a root-absolute `/x.png`. An
 /// external URL is not ours to check. Located at the `image:` line.
-pub fn validate_front_matter_image(src: &str, base: &Path) -> Vec<Warning> {
-    let Some(block) = crate::frontmatter::front_matter_block(src) else {
-        return Vec::new();
-    };
-    let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(block) else {
-        return Vec::new();
-    };
-    let Some(image) = crate::site::scalar(value.get("image")) else {
+pub fn validate_front_matter_image(fm: &FrontMatter, base: &Path) -> Vec<Warning> {
+    let Some(image) = fm.scalar("image") else {
         return Vec::new();
     };
     let image = image.trim();
@@ -113,7 +108,7 @@ pub fn validate_front_matter_image(src: &str, base: &Path) -> Vec<Warning> {
         return Vec::new();
     };
     let w = Warning::new(message).severity(Severity::Error);
-    vec![match crate::frontmatter::block_key_line(block, "image") {
+    vec![match fm.key_line("image") {
         Some(l) => w.at(None, l),
         None => w,
     }]

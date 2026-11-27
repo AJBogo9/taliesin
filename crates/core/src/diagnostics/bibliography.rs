@@ -5,6 +5,7 @@
 //! as a substring scan of the finished HTML until 2026-09-24, and read a key in an image's
 //! `alt`, in inline code or in a comment as a bare one (audit G4).
 
+use crate::frontmatter::FrontMatter;
 use crate::render::{Block, Warning};
 use std::path::Path;
 
@@ -35,7 +36,11 @@ use std::path::Path;
 /// contains a `<code>` element.
 ///
 /// `base` is the page's directory, from which its project's `_site.yml` is found.
-pub fn citations_without_bibliography(src: &str, blocks: &[Block], base: &Path) -> Vec<Warning> {
+pub fn citations_without_bibliography(
+    fm: &FrontMatter,
+    blocks: &[Block],
+    base: &Path,
+) -> Vec<Warning> {
     let Some(refs) = blocks.iter().find(|b| b.id == "tali-references") else {
         return Vec::new();
     };
@@ -44,11 +49,7 @@ pub fn citations_without_bibliography(src: &str, blocks: &[Block], base: &Path) 
     if rows == 0 || raw < rows {
         return Vec::new();
     }
-    let declares_bib = crate::frontmatter::front_matter_block(src)
-        .and_then(|fm| serde_yaml::from_str::<serde_yaml::Value>(fm).ok())
-        .and_then(|v| v.as_mapping().map(|m| m.get("bibliography").is_some()))
-        .unwrap_or(false);
-    if declares_bib {
+    if fm.get("bibliography").is_some() {
         return Vec::new();
     }
     match crate::site::project_bibliography_has_entries(base) {

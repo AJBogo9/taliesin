@@ -109,9 +109,8 @@ pub(super) fn page_fragment(
     // would sit in every section's ancestor path as pure noise. Fold it into the page record
     // instead (which is what the titled shape already does: a title block's text lands in
     // the page record's body too).
-    let title_heading_is_first =
-        !render::emits_title_block(crate::frontmatter::front_matter_block(&src).unwrap_or(""))
-            && hs.first().is_some_and(|h| h.0 == 1);
+    let title_heading_is_first = !crate::frontmatter::FrontMatter::of(&src).emits_title_block()
+        && hs.first().is_some_and(|h| h.0 == 1);
     let skip = usize::from(title_heading_is_first);
     // The page itself: jump to its top; body = everything before the first real section.
     let intro_end = hs.get(skip).map(|h| h.3).unwrap_or(body.len());
