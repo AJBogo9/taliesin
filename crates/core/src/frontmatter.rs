@@ -14,10 +14,8 @@ use crate::render::{Severity, Warning};
 /// actually implements, plus every key the corpus/docs use. Intentionally tight
 /// (the native flip), so a key taliesin doesn't implement, or a typo,
 /// now warns instead of being silently ignored. Top-level keys plus the immediate
-/// children of `execute:` / `listing:` / `hero:` are linted — and so are `format:`
-/// sub-keys, by [`validate_format_subkeys`]. They were once deliberately exempt
-/// "because an extension owns them", but no extension mechanism exists; see that
-/// function's docs for why the exemption was a lie rather than a design.
+/// children of `execute:` / `listing:` / `hero:` are linted; `format:` is not a key,
+/// so it draws the ordinary unknown-key warning.
 pub(crate) const KNOWN_KEYS: &[&str] = &[
     // Identity / metadata
     "title",
@@ -895,28 +893,6 @@ mod tests {
             "---\ntitle: X\ntoc: true\nexecute:\n  cache: true\nlisting:\n  contents: posts\n  type: list\n---\n\nx\n",
         );
         assert!(w.is_empty(), "got: {w:?}");
-    }
-
-    #[test]
-    fn deck_format_value_is_not_flagged() {
-        assert!(
-            !msgs("---\nformat: deck\n---\n")
-                .iter()
-                .any(|w| w.contains("unknown format")),
-            "`format: deck` is the accepted spelling"
-        );
-        // Neither is a normal HTML page or a block-form html deck.
-        assert!(
-            !msgs("---\nformat: html\n---\n")
-                .iter()
-                .any(|w| w.contains("unknown format"))
-        );
-        assert!(
-            !msgs("---\nformat:\n  deck:\n    incremental: true\n---\n")
-                .iter()
-                .any(|w| w.contains("unknown format")),
-            "block-form deck is accepted"
-        );
     }
 
     /// The parser-side pin for the 2026-08-20 `page-layout: full` cut.
