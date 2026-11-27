@@ -1169,8 +1169,7 @@
     ws.onerror = () => ws?.close();
   };
 
-  // Click-to-source: report the clicked block to the server (the editor client
-  // will act on this in Phase 3). Also highlight it locally.
+  // Click-to-source: the clicked block's source location.
   const blockRef = (/** @type {HTMLElement} */ el) => ({
     block_id: el.dataset.blockId,
     source_file: el.dataset.sourceFile || null,
@@ -1311,9 +1310,6 @@
     if (!el) return;
     e.preventDefault(); // suppress text selection / link navigation on the jump
     pulse(el, "tali-hl-flash");
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "click_block", ...blockRef(el) }));
-    }
     openSource(el);
   });
 
