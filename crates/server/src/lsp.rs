@@ -625,8 +625,10 @@ fn retract_foreign(
     Ok(())
 }
 
-/// Answer a request from the open-buffer store. Only `textDocument/definition` is handled;
-/// any other request gets a `MethodNotFound` reply so the client never hangs waiting.
+/// Answer a request from the open-buffer store: the six providers (folding ranges,
+/// definition, completion, code actions, hover, document symbols) and the two extensions
+/// (`taliesin/siteMap`, `taliesin/cellRegions`). Any other request gets a `MethodNotFound`
+/// reply so the client never hangs waiting.
 fn handle_request(
     connection: &Connection,
     docs: &std::collections::HashMap<lsp_types::Url, String>,
