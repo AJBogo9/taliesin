@@ -117,8 +117,7 @@ use theme::theme_head;
 /// block lists for incremental updates; the CLI wraps the result in a page.
 ///
 /// `title` is the front-matter `title:` only. A leading `# H1` titles the *page* (see
-/// [`render_doc_to_page`]) but is not folded in here, so a site can still prefer an
-/// authored `_site.yml` chapter title over the heading text.
+/// [`render_doc_to_page`]) but is not folded in here.
 ///
 /// ```
 /// let doc = taliesin_core::render_document("# Title\n\nHello *world*.\n");
@@ -189,19 +188,16 @@ pub fn cell_label<'a>(info: &str, literal: &'a str) -> Option<&'a str> {
 
 /// Like [`render_document`], but first expands `{{< include >}}` shortcodes relative to
 /// `base_dir`, mapping each block back to its origin file, and resolves citations and
-/// cross-references against the doc's bibliography. `chapter` is a numbered book chapter's
-/// number, so it renders "Figure 2.3" / "Table 2.1" (`None`: continuous numbering). `site`
-/// carries what the page inherits from its project's `_site.yml` ([`SiteDefaults`]): the
+/// cross-references against the doc's bibliography. `site` carries what the page inherits from its project's `_site.yml` ([`SiteDefaults`]): the
 /// project-wide `bibliography:` laid under the page's own, and the `author:` a dated
 /// page's byline falls back to (`None`: no project). What the
 /// site build, the live preview and the project's passes render each page with.
 pub fn render_document_scoped_with_site(
     src: &str,
     base_dir: &Path,
-    chapter: Option<u32>,
     site: Option<&SiteDefaults>,
 ) -> RenderedDoc {
-    render_doc_with_includes_impl(src, base_dir, chapter, None, site, false)
+    render_doc_with_includes_impl(src, base_dir, None, site, false)
 }
 
 /// [`render_document_scoped_with_site`] for a caller that keeps only the page's cross-reference
@@ -219,10 +215,9 @@ pub fn render_document_scoped_with_site(
 pub(crate) fn render_numbers_scoped_with_site(
     src: &str,
     base_dir: &Path,
-    chapter: Option<u32>,
     site: Option<&SiteDefaults>,
 ) -> RenderedDoc {
-    render_doc_with_includes_impl(src, base_dir, chapter, None, site, true)
+    render_doc_with_includes_impl(src, base_dir, None, site, true)
 }
 
 /// Render one **invoked** document: `build`, `preview` or the LSP
@@ -245,13 +240,12 @@ pub fn render_single_doc(src: &str, base_dir: &Path) -> RenderedDoc {
         bibliography: crate::site::shared_for_single_doc(&root),
         authors: crate::site::authors_for_single_doc(&root),
     };
-    render_doc_with_includes_impl(src, base_dir, None, Some(&root), Some(&site), false)
+    render_doc_with_includes_impl(src, base_dir, Some(&root), Some(&site), false)
 }
 
 fn render_doc_with_includes_impl(
     src: &str,
     base_dir: &Path,
-    chapter: Option<u32>,
     root: Option<&Path>,
     site: Option<&SiteDefaults>,
     numbers_only: bool,
@@ -289,7 +283,6 @@ fn render_doc_with_includes_impl(
         Some(origins),
         Some(base_dir.to_path_buf()),
         root.map(Path::to_path_buf),
-        chapter,
         site.cloned(),
         numbers_only,
     );
@@ -423,7 +416,6 @@ fn render_internal(
     origins: Option<Vec<LineOrigin>>,
     base_dir: Option<PathBuf>,
     include_root: Option<PathBuf>,
-    chapter: Option<u32>,
     site: Option<SiteDefaults>,
     numbers_only: bool,
 ) -> RenderedDoc {
@@ -434,7 +426,6 @@ fn render_internal(
         origins,
         base_dir,
         include_root,
-        chapter,
         site,
         numbers_only,
         reads: crate::reads::current(),
@@ -484,7 +475,6 @@ struct RenderInput {
     origins: Option<Vec<LineOrigin>>,
     base_dir: Option<PathBuf>,
     include_root: Option<PathBuf>,
-    chapter: Option<u32>,
     site: Option<SiteDefaults>,
     numbers_only: bool,
     /// The caller's recording of the files the render reads ([`crate::reads`]), carried to
@@ -500,7 +490,6 @@ impl RenderInput {
                 self.origins.as_deref(),
                 self.base_dir.as_deref(),
                 self.include_root.as_deref(),
-                self.chapter,
                 self.site.as_ref(),
                 self.numbers_only,
             )
@@ -513,7 +502,6 @@ fn render_internal_impl(
     origins: Option<&[LineOrigin]>,
     base_dir: Option<&Path>,
     include_root: Option<&Path>,
-    chapter: Option<u32>,
     site: Option<&SiteDefaults>,
     numbers_only: bool,
 ) -> RenderedDoc {
@@ -525,7 +513,7 @@ fn render_internal_impl(
     // supplies a well-formed doc to hang the warning on (`""` cannot recurse: no nesting).
     if let Some((line, depth)) = overlong_nesting(src) {
         let (file, mapped) = map_origin(origins, line);
-        let mut doc = render_internal_impl("", None, base_dir, include_root, chapter, site, false);
+        let mut doc = render_internal_impl("", None, base_dir, include_root, site, false);
         doc.warnings.push(
             Warning::new(format!(
                 "document nests {depth} levels deep at this line, over the {MAX_NESTING_DEPTH}-level limit; \
@@ -674,12 +662,6 @@ fn render_internal_impl(
     let mut image_annotator = ImageAnnotator::new();
     let mut lst_count: usize = 0;
     let mut sec_count: usize = 0;
-    // The block ids of the page's SECTION headings: the top-level heading nodes the walk
-    // below emits (a heading inside a `:::` div is one too, since the markers are blanked
-    // before the parse). A book chapter numbers exactly these, once the divs are folded
-    // (`number_sections`); a heading quoted or in a list item is not a section, and one
-    // marked `.unnumbered` takes no number.
-    let mut section_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let top_heading_levels: Vec<usize> = root
         .children()
         .filter_map(|n| match &n.data.borrow().value {
@@ -905,12 +887,8 @@ fn render_internal_impl(
         // an explicit `#id` as the anchor (else a slug of the cleaned text), and
         // strip the attribute from the rendered heading below.
         let h_attr = heading_level.and_then(|_| parse_heading_attr(&block_src));
-        if heading_level.is_some() && !heading_is_unnumbered(&block_src) {
-            section_ids.insert(id.clone());
-        }
-        // A heading labelled `{#sec-x}` is numbered so `@sec-x` resolves to "Section N": a
-        // flat sequential number here, which a book chapter replaces with the number the
-        // heading shows once the page is folded (`number_sections`).
+        // A heading labelled `{#sec-x}` is numbered so a same-page `@sec-x` resolves to
+        // "Section N": a flat sequential number.
         if let Some((_, Some(id))) = &h_attr
             && id.starts_with("sec-")
         {
@@ -974,7 +952,7 @@ fn render_internal_impl(
             // `$$ ... $$ {#eq-x}` -> a numbered display equation; register the
             // `#eq-` id so `@eq-x` cross-references resolve to "Equation N".
             eq_count += 1;
-            let eq_num = float_number(chapter, eq_count);
+            let eq_num = eq_count.to_string();
             register_xref(
                 &mut xref_registry,
                 &mut warnings,
@@ -988,7 +966,7 @@ fn render_internal_impl(
             // Standalone image -> a numbered `<figure>`; register `#fig-` ids so
             // `@fig-x` cross-references resolve to the number.
             fig_count += 1;
-            let fig_num = float_number(chapter, fig_count);
+            let fig_num = fig_count.to_string();
             if let Some(fid) = fig.attrs.id.as_deref().filter(|i| i.starts_with("fig-")) {
                 register_xref(
                     &mut xref_registry,
@@ -1057,7 +1035,7 @@ fn render_internal_impl(
                         }
                     } else {
                         fig_count += 1;
-                        let fig_num = float_number(chapter, fig_count);
+                        let fig_num = fig_count.to_string();
                         if let Some(a) = anchor {
                             register_xref(
                                 &mut xref_registry,
@@ -1122,7 +1100,7 @@ fn render_internal_impl(
                         html.push_str(&hidden_cell(&attrs));
                     } else {
                         lst_count += 1;
-                        let lst_num = float_number(chapter, lst_count);
+                        let lst_num = lst_count.to_string();
                         if let Some(a) = anchor {
                             register_xref(
                                 &mut xref_registry,
@@ -1290,23 +1268,11 @@ fn render_internal_impl(
     let mut blocks = group_divs(flat, &spans, origins, &mut id_counts, &mut warnings);
     // Pandoc table captions (`: caption {#tbl-x}` after a table) are numbered and
     // folded into the table's `<caption>`; registers `tbl-x` for `@tbl-` refs.
-    apply_table_captions(&mut blocks, &mut xref_registry, &mut warnings, chapter);
+    apply_table_captions(&mut blocks, &mut xref_registry, &mut warnings);
     // LAST of the id-assigning passes, so it sees every element id the page will carry:
     // the walk's headings and figures, `group_divs`'s containers, and the `<table>` id
     // `apply_table_captions` just folded in.
     dedup_element_ids(&mut blocks, &mut warnings);
-    // A book chapter's section numbers, from the page as folded (so a heading a callout took
-    // for its title is no longer one) and before the citation pass reads the registry, so a
-    // same-page `@sec-` reads the number its heading shows.
-    if let Some(chapter) = chapter {
-        crate::site::number_sections(
-            &mut blocks,
-            &section_ids,
-            chapter,
-            emits_title_block_here,
-            &mut xref_registry,
-        );
-    }
     let bib_line = crate::frontmatter::bibliography_line(src);
     let bib = load_bibliography(
         &bib_paths,
@@ -1336,8 +1302,8 @@ fn render_internal_impl(
     // block model + diff like the References section.
     // A dated document is an article (a post), which gates the standalone `og:type`. An
     // undated page is a generic `website`, not an `article`. It used to gate a reading-time
-    // estimate too; that went on 2026-08-15 with spec §9's cut #12, for the reason `book.rs`
-    // already gave about chapter lengths: `word_count` excludes fenced code and math, and
+    // estimate too; that went on 2026-08-15 with spec §9's cut #12: `word_count` excludes
+    // fenced code and math, and
     // reading code is slower than reading prose, so a minutes label is wrong twice over in
     // the same direction on exactly the documents this tool exists for.
     let is_article = date.as_deref().is_some_and(|d| !d.is_empty());
@@ -1355,7 +1321,6 @@ fn render_internal_impl(
             byline,
             date.as_deref(),
             description.as_deref(),
-            chapter,
         )
     {
         blocks.insert(
@@ -1504,24 +1469,17 @@ pub fn time_html(raw: &str, class: &str) -> String {
 /// Build the visible title-block header from front-matter metadata (title +
 /// optional subtitle/description and an author · date meta line). Returns `None`
 /// without a title. Carries `data-block-id` so it lives in the block model.
-///
-/// A numbered book chapter's title reads "N Title": it is the chapter's own heading, so it
-/// carries the bare chapter number its sections count below ("N.1").
 fn title_block_html(
     title: Option<&str>,
     subtitle: Option<&str>,
     authors: &[crate::author::Author],
     date: Option<&str>,
     description: Option<&str>,
-    chapter: Option<u32>,
 ) -> Option<String> {
     let title = title?;
     let mut h = String::from(
         "<header class=\"tali-title-block\" data-block-id=\"tali-title-block\"><h1 class=\"title\">",
     );
-    if let Some(chapter) = chapter {
-        h.push_str(&crate::site::section_number_span(&chapter.to_string()));
-    }
     h.push_str(&html_escape(title));
     h.push_str("</h1>");
     if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
@@ -2566,16 +2524,15 @@ fn heading_attr_line(block_src: &str) -> &str {
     trimmed
 }
 
-/// A document's first top-level `# H1` as its page shows it: the heading's text, and
-/// whether its attribute block carries `.unnumbered`. `None` when there is no such
-/// heading. What names a book chapter in its drawer, pager and `<title>`, and a titleless
-/// website page everywhere its title goes.
+/// A document's first top-level `# H1` as its page shows it: the heading's text. `None`
+/// when there is no such heading. What titles a titleless website page everywhere its
+/// title goes.
 ///
 /// Parsed and emitted as the render does (front matter and `:::` markers blanked, the
 /// trailing attribute block read by [`parse_heading_attr`] and nothing else), so the label
 /// is the heading's own text: `*best*` reads "best", `R&amp;D` reads "R&D", and a `{x}` in
 /// the middle of a title or a `{-}` the renderer does not read stays text.
-pub(crate) fn leading_h1(src: &str) -> Option<(String, bool)> {
+pub(crate) fn leading_h1(src: &str) -> Option<String> {
     let src = crate::includes::normalize_line_endings(src);
     let body = crate::frontmatter::blank_front_matter(&src);
     let processed = preprocess(&body, &DivFences::find(&body));
@@ -2593,30 +2550,10 @@ pub(crate) fn leading_h1(src: &str) -> Option<(String, bool)> {
     );
     let mut html = String::new();
     emit(node, "", &mut html);
-    let unnumbered = match parse_heading_attr(&block_src) {
-        Some(_) => {
-            html = strip_heading_attr(&html);
-            heading_is_unnumbered(&block_src)
-        }
-        None => false,
-    };
-    Some((indexable_text(&html), unnumbered))
-}
-
-/// Whether a heading's trailing attribute block, the one [`parse_heading_attr`] reads,
-/// carries `.unnumbered`: a chapter's own H1 unnumbers the chapter, a section heading takes
-/// no section number.
-fn heading_is_unnumbered(block_src: &str) -> bool {
-    if parse_heading_attr(block_src).is_none() {
-        return false;
+    if parse_heading_attr(&block_src).is_some() {
+        html = strip_heading_attr(&html);
     }
-    let line = heading_attr_line(block_src);
-    line.rfind('{').is_some_and(|open| {
-        parse_attrs(&line[open + 1..line.len() - 1])
-            .classes
-            .iter()
-            .any(|c| c == "unnumbered")
-    })
+    Some(indexable_text(&html))
 }
 
 /// A trailing Pandoc attribute on a heading line (`## Title {#id .class}`).
@@ -2693,24 +2630,6 @@ fn strip_trailing_hardbreak(html: &str) -> String {
     html.to_string()
 }
 
-/// Fold Pandoc table captions into their tables. A `: caption {#tbl-x}` paragraph
-/// directly after a table becomes the table's numbered `<caption>` ("Table N"),
-/// the table gains the `#tbl-x` id, and `tbl-x` is registered so `@tbl-x` resolves.
-/// A float's displayed number: chapter-scoped ("2.3") inside a numbered book chapter,
-/// else the flat count ("3"). Figures/tables/equations/listings each keep their own
-/// counter and scope it to the chapter, so two chapters no longer both open with a
-/// "Figure 1" and a cross-chapter `@fig-` ref is unambiguous.
-///
-/// There is no knob: outside a numbered chapter there is simply no chapter to scope to,
-/// so numbering stays flat — the same rule `section_number` already follows. Every float
-/// shares this one helper, so a chapter cannot show "Figure 2.3" beside "Table 5".
-fn float_number(chapter: Option<u32>, n: usize) -> String {
-    match chapter {
-        Some(ch) => format!("{ch}.{n}"),
-        None => n.to_string(),
-    }
-}
-
 /// Register a cross-reference anchor → number, keeping the **first** definition and
 /// warning on a duplicate label. Otherwise a repeated `{#fig-x}`/`{#sec-x}` silently
 /// took the *last* number while the `#fig-x` anchor pointed at the *first* element —
@@ -2784,11 +2703,13 @@ fn unreferenceable_nonexec_label(
     .at(file, line as u32)
 }
 
+/// Fold Pandoc table captions into their tables. A `: caption {#tbl-x}` paragraph
+/// directly after a table becomes the table's numbered `<caption>` ("Table N"),
+/// the table gains the `#tbl-x` id, and `tbl-x` is registered so `@tbl-x` resolves.
 fn apply_table_captions(
     blocks: &mut Vec<Block>,
     xrefs: &mut HashMap<String, String>,
     warnings: &mut Vec<Warning>,
-    chapter: Option<u32>,
 ) {
     let mut tbl_count = 0usize;
     let mut i = 0;
@@ -2834,7 +2755,7 @@ fn apply_table_captions(
                 continue;
             };
             tbl_count += 1;
-            let num = float_number(chapter, tbl_count);
+            let num = tbl_count.to_string();
             t.number = num.clone();
             if let Some(a) = &t.anchor {
                 register_xref(xrefs, warnings, a, num, file.as_deref(), line);
@@ -2851,7 +2772,7 @@ fn apply_table_captions(
             && let Some((caption_html, id)) = parse_table_caption(&blocks[i + 1].html)
         {
             tbl_count += 1;
-            let tbl_num = float_number(chapter, tbl_count);
+            let tbl_num = tbl_count.to_string();
             if let Some(id) = &id {
                 // The `{#tbl-x}` label is authored on the caption paragraph (blocks[i+1]),
                 // so locate the warning there.
@@ -3803,10 +3724,8 @@ fn leading_h1_text(blocks: &[Block]) -> Option<String> {
     if block_heading_level(&first.html)? != 1 {
         return None;
     }
-    // Past the opening tag, so a book chapter's number span (a chapter built alone is
-    // numbered as its book numbers it) is not read as part of the title.
     let inner = &first.html[first.html.find('>')? + 1..];
-    let text = unescape_html(&strip_tags(crate::site::strip_section_number(inner)));
+    let text = unescape_html(&strip_tags(inner));
     (!text.is_empty()).then_some(text)
 }
 

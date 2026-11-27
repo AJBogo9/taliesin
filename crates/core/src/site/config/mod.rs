@@ -7,16 +7,15 @@
 //! description: "…"
 //! url: "https://…"            # site URL
 //! favicon: favicon.svg
-//! logo: logo.svg             # brand image in the navbar / book topbar
+//! logo: logo.svg             # brand image in the navbar
 //! nav:                       # a list ⇒ left side; or { left: […], right: […] }
 //!   - { text: Blog, href: blog.tmd }
 //! footer:                    # a string ⇒ left text; or { left/center/right }
 //!   right: [{ icon: github, href: "…" }]
-//! chapters: [index.tmd, …]   # presence ⇒ a book (no `type:` needed)
 //! ```
 //!
 //! Six keys were retired on 2026-08-02: `output:` and `toc:` (both wrote what the tool
-//! already does — the build dir is `_site`/`_book`, and the sidebar TOC is decided per page
+//! already does — the build dir is `_site`, and the sidebar TOC is decided per page
 //! by heading count), and `css:`/`body-start:`/`body-end:` (raw injection at zero adoption,
 //! folded into `head:`). `theorems:` went with the book-wide numbering policy. `head:`
 //! itself — the last raw-injection hatch, and still at zero adoption two weeks later —
@@ -30,8 +29,6 @@ use crate::suggest::{closest, hint};
 /// consumer reads.
 #[derive(Debug, Clone, Default)]
 pub struct SiteConfig {
-    /// `chapters:` present ⇒ a book (a centred reading column + chapter drawer, no navbar).
-    pub is_book: bool,
     pub title: Option<String>,
     /// `author:` as a scalar (`author: Ada`) or a sequence (`author: [Ada, Alan]`),
     /// normalized the same way a page's `author:` is (`frontmatter::string_list`). Held
@@ -41,7 +38,7 @@ pub struct SiteConfig {
     pub description: Option<String>,
     pub url: Option<String>,
     pub favicon: Option<String>,
-    /// `logo:` — the brand image for the website navbar and the book topbar/drawer,
+    /// `logo:` — the brand image for the website navbar,
     /// resolved like `favicon:` (a project-relative path, depth-prefixed per page).
     /// Deliberately ONE image slot with no size/position sub-keys: the stylesheet caps
     /// it against the bar it sits in, and the `title:` supplies its `alt`, so a branded
@@ -49,8 +46,6 @@ pub struct SiteConfig {
     pub logo: Option<String>,
     pub nav: Navbar,
     pub footer: Option<Footer>,
-    /// Ordered chapter list (book only): a file name or `{ part, chapters }`.
-    pub chapters: Vec<serde_yaml::Value>,
     /// Project-pinned Python interpreter (`python:` in `_site.yml`), highest
     /// precedence in interpreter resolution. `None` falls back to `.venv`/env/default.
     pub python: Option<String>,
@@ -112,7 +107,6 @@ pub(crate) const NATIVE_KEYS: &[&str] = &[
     // as the six it outlived: an escape hatch nobody reaches for is surface, not capability.
     "nav",
     "footer",
-    "chapters",
     "python",
     // No `theorems:`. The book-wide numbering policy went with front-matter
     // `theorems.numbered` on 2026-08-02; `shared:` is per-chapter and stays there.
@@ -152,14 +146,6 @@ pub(super) fn config_warning(
     w.file = Some(SITE_YML.to_string());
     w.line = line.map(|l| l as u32);
     w
-}
-
-/// The line of `_site.yml` that lists the chapter `rel`, as a `file:` or a bare list item.
-pub(super) fn chapter_line(root: &Path, rel: &str) -> Option<usize> {
-    let text = read_site_yml(root).ok()?;
-    let src = ConfigSource(Some(&text));
-    src.at_value(Some("file"), rel)
-        .or_else(|| src.at_value(None, rel))
 }
 
 /// `_site.yml`'s text, a leading byte-order mark stripped: the one reader of the file
@@ -250,172 +236,6 @@ fn validate_url(value: &serde_yaml::Value, warnings: &mut Vec<Warning>, src: Con
     }
 }
 
-/// The keys of one `chapters:` entry in its mapping form (`{ file, text }`), or of a part
-/// group (`{ part, chapters }`).
-const CHAPTER_ITEM_KEYS: &[&str] = &["file", "text", "part", "chapters"];
-
-/// Validate every entry of `chapters:`, at every nesting depth.
-///
-/// **This is the worst failure shape in the whole config surface, which is why it warns.**
-/// `site::book::push_chapter_entry` consumes an entry only when it is a bare path string or
-/// a mapping carrying `file:`. Anything else falls through to the part-group branch, which
-/// builds a header from a missing `part:` (so: an empty title) and then pops it again
-/// because it has no inner `chapters:`. A typo'd `fil: intro.tmd` therefore deletes the
-/// chapter — no page built, no nav entry, no diagnostic, `check` exits 0.
-///
-/// Recurses into `{ part:, chapters: }` groups because `push_group` does, and a typo nested
-/// one level down fails exactly the same way.
-///
-/// Two further shapes lose a chapter with every key spelled correctly, so neither the
-/// unknown-key pass nor the no-`file:`-no-`part:` pass sees them:
-/// - a `chapters:` value that is not a sequence. Both readers of a chapter list
-///   (`parse_native` at the top level, `push_group` for a part's inner list) go through
-///   `as_sequence()`, so a scalar there is not a one-item list, it is *no list*.
-/// - one mapping carrying `file:` **and** `part:`/`chapters:`. `push_chapter_entry` matches
-///   the `file:` first and returns `true`, so `push_group` never reads the rest of that
-///   mapping. A forgotten `- ` before `part:` writes exactly this.
-///
-/// Every one of these is an error: each is a chapter the author wrote that the book will not
-/// have. And one that loses nothing but numbers wrong: a chapter listed twice is built
-/// twice, in the drawer twice under two numbers.
-fn validate_chapters(
-    value: &serde_yaml::Value,
-    warnings: &mut Vec<Warning>,
-    src: ConfigSource<'_>,
-) {
-    let dropped =
-        |line: Option<usize>, message: String| config_warning(line, Severity::Error, message);
-    fn walk(
-        list: &[serde_yaml::Value],
-        warnings: &mut Vec<Warning>,
-        src: ConfigSource<'_>,
-        dropped: &dyn Fn(Option<usize>, String) -> Warning,
-        seen: &mut std::collections::HashSet<String>,
-    ) {
-        for item in list {
-            // The file this entry names, spelled as `book::push_chapter` spells it, so
-            // `./a.tmd` and `a.tmd` are one chapter.
-            let file = item
-                .as_str()
-                .map(|f| (None, f))
-                .or_else(|| Some((Some("file"), item.get("file")?.as_str()?)));
-            if let Some((key, file)) = file {
-                let rel = crate::includes::normalize(std::path::Path::new(file))
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                if !seen.insert(rel.clone()) {
-                    warnings.push(dropped(
-                        src.at_value(key, file),
-                        format!(
-                            "`{rel}` is listed in `chapters:` more than once, so the book \
-                             shows it twice, under two chapter numbers: list it once"
-                        ),
-                    ));
-                }
-            }
-            // A bare path string is the common form and always well-formed.
-            let Some(map) = item.as_mapping() else {
-                continue;
-            };
-            for k in map.keys().filter_map(|k| k.as_str()) {
-                if !CHAPTER_ITEM_KEYS.contains(&k) {
-                    // The hint sits mid-sentence here, so the suggestion is set by hand.
-                    let near = closest(k, CHAPTER_ITEM_KEYS);
-                    let mut w = dropped(
-                        src.at(k),
-                        format!(
-                            "unknown chapter key `{k}`{} — an entry taliesin cannot read as \
-                             a chapter (`file:`) or a part (`part:`) is DROPPED from the book \
-                             silently, so this is a missing chapter, not a cosmetic warning",
-                            near.map(hint).unwrap_or_default()
-                        ),
-                    );
-                    w.suggestion = near.map(str::to_string);
-                    warnings.push(w);
-                }
-            }
-            // A mapping that names neither a file nor a part is the silent-drop case even
-            // when every key it does carry is spelled correctly (e.g. a lone `text:`).
-            if !map.contains_key("file") && !map.contains_key("part") {
-                let first = map.keys().filter_map(|k| k.as_str()).next().unwrap_or("");
-                warnings.push(dropped(
-                    src.at(first),
-                    "a `chapters:` entry names no `file:` and no `part:`, so it is \
-                     dropped from the book: give it a `file:`"
-                        .to_string(),
-                ));
-            }
-            // A chapter and a part in ONE mapping: `push_chapter_entry` consumes it on the
-            // `file:` and `push_group` `continue`s, so the part keys beside it are never
-            // read. Written by hand it is a missing `- ` before `part:`, which merges two
-            // list entries into one mapping that every check above passes: all its keys
-            // are legal and it does name a `file:`.
-            if map.contains_key("file")
-                && (map.contains_key("part") || map.contains_key("chapters"))
-            {
-                // Anchor on the key that vanished, not the `file:` that survived: that is
-                // the line the missing `- ` belongs in front of.
-                let lost = if map.contains_key("part") {
-                    "part"
-                } else {
-                    "chapters"
-                };
-                warnings.push(dropped(
-                    src.at(lost),
-                    format!(
-                        "a `chapters:` entry carries both `file:` and `{lost}:`, and the \
-                         `file:` wins: the `{lost}:` and every chapter under it is DROPPED \
-                         from the book silently, so split them into two list entries (a \
-                         missing `- ` before `part:` merges them into this one)"
-                    ),
-                ));
-                // The whole subtree is already reported gone; walking it would only add
-                // diagnostics about chapters that are not built either way.
-                continue;
-            }
-            if let Some(inner) = map.get("chapters") {
-                match inner.as_sequence() {
-                    Some(seq) => walk(seq, warnings, src, dropped, seen),
-                    // A part whose `chapters:` is empty loses nothing (and `push_group`
-                    // pops the now-empty header), so only a *value* that is not a list
-                    // reports: that one is a chapter the author wrote and will not get.
-                    None if inner.is_null() => {}
-                    None => warnings.push(dropped(
-                        // The entry's own `part:` if it has one: the message is about a
-                        // part, so a line showing one reads better than the enclosing
-                        // `chapters:` key.
-                        src.at(if map.contains_key("part") {
-                            "part"
-                        } else {
-                            "chapters"
-                        }),
-                        "a part's `chapters:` is not a list, so the part reads as empty: \
-                         every chapter under it is DROPPED from the book, and the emptied \
-                         part header goes with it (write the entries as a list, \
-                         `- intro.tmd`)"
-                            .to_string(),
-                    )),
-                }
-            }
-        }
-    }
-    if let Some(chapters) = value.get("chapters") {
-        match chapters.as_sequence() {
-            Some(list) => walk(list, warnings, src, &dropped, &mut Default::default()),
-            // `chapters: []` / a bare `chapters:` is a book with no chapters yet, which is
-            // what an author writing one starts from. Nothing is lost, so nothing reports.
-            None if chapters.is_null() => {}
-            None => warnings.push(dropped(
-                src.at("chapters"),
-                "`chapters:` is not a list, so it names no chapters at all: every \
-                 chapter under it is DROPPED and the project builds as a plain website, \
-                 not a book (write the entries as a list, `- intro.tmd`)"
-                    .to_string(),
-            )),
-        }
-    }
-}
-
 fn parse_native(
     value: &serde_yaml::Value,
     warnings: &mut Vec<Warning>,
@@ -423,17 +243,10 @@ fn parse_native(
 ) -> SiteConfig {
     validate_keys(value, warnings, src);
     validate_url(value, warnings, src);
-    validate_chapters(value, warnings, src);
     // Through `scalar`, like a page's front matter: a number or bool where text is expected
     // (`title: 2026`) is read as its text rather than dropped.
     let str_of = |k: &str| scalar(value.get(k));
-    let chapters = value
-        .get("chapters")
-        .and_then(|v| v.as_sequence())
-        .cloned()
-        .unwrap_or_default();
     SiteConfig {
-        is_book: !chapters.is_empty(),
         title: str_of("title"),
         authors: crate::author::parse(value.get("author")).0,
         description: str_of("description"),
@@ -442,7 +255,6 @@ fn parse_native(
         logo: str_of("logo"),
         nav: nav_from(value.get("nav")),
         footer: footer_from(value.get("footer")),
-        chapters,
         python: str_of("python"),
         bibliography: crate::frontmatter::string_list(value.get("bibliography")),
     }
@@ -474,14 +286,14 @@ impl ConfigSource<'_> {
 /// The 1-based line where `key` is written in `_site.yml`, at any nesting depth (a list
 /// item's `- key:` counts), or `None` when it is written on more than one line. A key that
 /// repeats at one level is a YAML error the parse step already reports, but one that
-/// repeats across entries (two `part:`s, a `chapters:` in a part) has no one line to name:
-/// the first match is usually another entry's, and pointing there sent the author three
-/// lines above the entry that lost its chapters (leads config/mod.rs:329).
+/// repeats across entries (two nav items' `text:`) has no one line to name: the first match
+/// is usually another entry's, and pointing there sent the author to the wrong line (leads
+/// config/mod.rs:329).
 pub(crate) fn key_line(text: &str, key: &str) -> Option<usize> {
     let mut lines = text.lines().enumerate().filter(|(_, l)| {
         let t = l.trim_start().trim_start_matches("- ").trim_start();
-        // Also look inside a flow mapping: `- { file: a.tmd, text: A }` is how chapter
-        // and nav entries are usually written, and a diagnostic about one of those keys
+        // Also look inside a flow mapping: `- { text: Blog, href: blog.tmd }` is how nav
+        // entries are usually written, and a diagnostic about one of those keys
         // is worth a line number.
         let t = t.strip_prefix('{').map_or(t, str::trim_start);
         // Match the key token exactly, not a prefix: `nav:` must not match `navigation:`.
@@ -775,153 +587,6 @@ mod config_tests {
         );
     }
 
-    /// The silent-chapter-drop fix. `site::book::push_chapter_entry` consumes an entry only
-    /// when it is a string or carries `file:`; anything else becomes an empty part header
-    /// that `push_group` pops again, so the chapter vanishes with `check` exiting 0. Each
-    /// case below produced ZERO diagnostics before 2026-08-02.
-    #[test]
-    fn a_chapter_entry_that_would_be_dropped_is_diagnosed() {
-        for (yaml, needle) in [
-            // A typo'd `file:`.
-            (
-                "title: X\nchapters:\n  - { fil: intro.tmd }\n",
-                "unknown chapter key `fil`",
-            ),
-            // Correctly spelled keys that still name no chapter.
-            (
-                "title: X\nchapters:\n  - { text: Intro }\n",
-                "names no `file:` and no `part:`",
-            ),
-            // Nested one level down, inside a part group — `push_group` recurses, so this
-            // fails identically and must be caught identically.
-            (
-                "title: X\nchapters:\n  - part: One\n    chapters:\n      - { fil: a.tmd }\n",
-                "unknown chapter key `fil`",
-            ),
-        ] {
-            let mut w = Vec::new();
-            let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-            parse_native(&v, &mut w, ConfigSource(None));
-            let w: Vec<String> = w.iter().map(located).collect();
-            assert!(
-                w.iter().any(|m| m.contains(needle)),
-                "expected {needle:?} for:\n{yaml}\ngot: {w:?}"
-            );
-            assert!(
-                w.iter()
-                    .any(|m| m.contains("DROPPED") || m.contains("dropped")),
-                "the diagnostic must say the chapter is lost, not just that a key is odd: {w:?}"
-            );
-        }
-    }
-
-    /// A `chapters:` value that is not a list reads as NO chapters, at either depth, and
-    /// both depths reach it through the same `as_sequence()`. Top level: `parse_native`
-    /// gets `None`, so `is_book` is false and the project builds as a plain website.
-    /// Inside a part: `book::push_group` gets `None`, so it never recurses, and the
-    /// empty-part-header pop then deletes the part header too. Both shapes produced ZERO
-    /// diagnostics, with `check` exiting 0 over a book missing a chapter.
-    #[test]
-    fn a_chapters_value_that_is_not_a_list_is_diagnosed() {
-        for yaml in [
-            // Top level: the project silently stops being a book.
-            "title: X\nchapters: deep.tmd\n",
-            // Inside a part group: the part and the chapter under it both vanish.
-            "title: X\nchapters:\n  - index.tmd\n  - part: Basics\n    chapters: deep.tmd\n",
-        ] {
-            let mut w = Vec::new();
-            let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-            parse_native(&v, &mut w, ConfigSource(None));
-            let w: Vec<String> = w.iter().map(located).collect();
-            assert!(
-                w.iter().any(|m| m.contains("`chapters:` is not a list")),
-                "expected a not-a-list diagnostic for:\n{yaml}\ngot: {w:?}"
-            );
-            assert!(
-                w.iter().any(|m| m.contains("DROPPED")),
-                "the diagnostic must say the chapter is lost, not just that a shape is odd: {w:?}"
-            );
-        }
-        // An empty list and a bare `chapters:` name no chapters at all, so nothing is lost:
-        // the diagnostic is for chapters that VANISH, not for a book with none yet.
-        for yaml in ["title: X\nchapters: []\n", "title: X\nchapters:\n"] {
-            let mut w = Vec::new();
-            let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-            parse_native(&v, &mut w, ConfigSource(None));
-            let w: Vec<String> = w.iter().map(located).collect();
-            assert!(
-                !w.iter().any(|m| m.contains("not a list")),
-                "an empty chapter list loses nothing and must stay silent ({yaml:?}): {w:?}"
-            );
-        }
-    }
-
-    /// One entry carrying `file:` alongside a part's keys. A missing `- ` before `part:`
-    /// merges two list entries into a single mapping whose keys are all spelled correctly,
-    /// so every other check passes it: `push_chapter_entry` finds the `file:`, consumes the
-    /// entry and returns `true`, and `push_group` therefore never looks at the `part:` or
-    /// the `chapters:` sitting in the same mapping. The part and every chapter under it are
-    /// gone, with `check` exiting 0.
-    #[test]
-    fn an_entry_mixing_file_with_part_or_chapters_is_diagnosed() {
-        for yaml in [
-            // The missing `- ` before `part:`.
-            "title: X\nchapters:\n  - file: index.tmd\n    part: Basics\n    chapters:\n      - a.tmd\n",
-            // The same collision without a `part:`: `file:` still wins and the nested list goes.
-            "title: X\nchapters:\n  - file: index.tmd\n    chapters:\n      - a.tmd\n",
-        ] {
-            let mut w = Vec::new();
-            let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-            parse_native(&v, &mut w, ConfigSource(None));
-            let w: Vec<String> = w.iter().map(located).collect();
-            assert!(
-                w.iter().any(|m| m.contains("both `file:`")),
-                "expected a file/part collision diagnostic for:\n{yaml}\ngot: {w:?}"
-            );
-            assert!(
-                w.iter().any(|m| m.contains("DROPPED")),
-                "the diagnostic must say the part is lost, not just that the entry is odd: {w:?}"
-            );
-        }
-    }
-
-    /// A chapter listed twice is built as two chapters: it is in the drawer twice, takes
-    /// two numbers, and the pager around each copy points at the other chapter's
-    /// neighbours. Nothing said so (audit 2026-09-24, leads `book.rs:16`). The same file is
-    /// the same chapter however its path is spelled and in whichever part it is listed.
-    #[test]
-    fn a_chapter_listed_twice_is_diagnosed() {
-        for yaml in [
-            "title: X\nchapters:\n  - index.tmd\n  - a.tmd\n  - b.tmd\n  - a.tmd\n",
-            "title: X\nchapters:\n  - a.tmd\n  - part: P\n    chapters:\n      - { file: ./a.tmd }\n",
-        ] {
-            let mut w = Vec::new();
-            let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-            parse_native(&v, &mut w, ConfigSource(Some(yaml)));
-            assert!(
-                w.iter().any(|m| m.message.contains("`a.tmd`")
-                    && m.message.contains("more than once")
-                    && m.line.is_some()),
-                "expected a duplicate-chapter diagnostic for:\n{yaml}\ngot: {w:?}"
-            );
-            assert_eq!(w.len(), 1, "one diagnostic, for the one chapter: {w:?}");
-        }
-    }
-
-    /// Both well-formed chapter shapes, and a part group, stay silent.
-    #[test]
-    fn well_formed_chapters_warn_about_nothing() {
-        let mut w = Vec::new();
-        let v: serde_yaml::Value = serde_yaml::from_str(
-            "title: X\nchapters:\n  - intro.tmd\n  - { file: two.tmd, text: Second }\n  \
-             - part: Three\n    chapters:\n      - { file: a.tmd }\n",
-        )
-        .unwrap();
-        parse_native(&v, &mut w, ConfigSource(None));
-        let w: Vec<String> = w.iter().map(located).collect();
-        assert!(w.is_empty(), "valid chapters warn about nothing: {w:?}");
-    }
-
     #[test]
     fn parses_a_site_level_bibliography_in_both_shapes() {
         // A shared `.bib` declared once in `_site.yml` instead of retyped in every post's
@@ -1012,15 +677,30 @@ mod config_tests {
     }
 
     /// A key written more than once has no one line to name: the first occurrence is
-    /// usually another entry's. Two `part:` entries put a merged `file:`+`part:` warning at
-    /// the FIRST part, three lines above the one that lost its chapters (leads
-    /// config/mod.rs:329). A warning without a line still beats a wrong one.
+    /// usually another entry's (leads config/mod.rs:329). A warning without a line still
+    /// beats a wrong one.
     #[test]
     fn a_key_written_twice_has_no_line() {
-        let text =
-            "chapters:\n  - part: One\n    chapters: [a.tmd]\n  - file: b.tmd\n    part: Two\n";
-        assert_eq!(key_line(text, "file"), Some(4), "written once: located");
-        assert_eq!(key_line(text, "part"), None, "written twice: no line");
+        let text = "nav:\n  - text: One\n    href: a.tmd\n  - text: Two\n";
+        assert_eq!(key_line(text, "href"), Some(3), "written once: located");
+        assert_eq!(key_line(text, "text"), None, "written twice: no line");
+    }
+
+    /// `chapters:` is not read: it draws the ordinary unknown-key diagnostic and the config
+    /// carries nothing of it.
+    #[test]
+    fn chapters_is_an_unknown_config_key() {
+        let text = "title: X\nchapters:\n  - a.tmd\n";
+        let mut w = Vec::new();
+        let v: serde_yaml::Value = serde_yaml::from_str(text).unwrap();
+        let cfg = parse_native(&v, &mut w, ConfigSource(Some(text)));
+        let w: Vec<String> = w.iter().map(located).collect();
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("_site.yml:2:") && w[0].contains("unknown config key `chapters`"),
+            "{w:?}"
+        );
+        assert_eq!(cfg.title.as_deref(), Some("X"));
     }
 
     #[test]
@@ -1054,27 +734,6 @@ mod config_tests {
                 "a scheme'd or blank url must not warn ({url:?}): {w:?}"
             );
         }
-    }
-
-    /// The book-vs-website `toc:` diagnostic is gone with the key itself: `_site.yml toc:` was
-    /// retired on 2026-08-02 and the sidebar TOC is decided per page by `Site::page_toc`, which
-    /// already returns `false` for a book unconditionally. A book that still carries the key is
-    /// answered as an unknown config key, not by a special book-scope rule.
-    #[test]
-    fn a_book_carrying_the_toc_key_gets_no_special_book_scope_rule() {
-        let mut w = Vec::new();
-        let v: serde_yaml::Value =
-            serde_yaml::from_str("toc: true\nchapters:\n  - a.tmd\n").unwrap();
-        parse_native(&v, &mut w, ConfigSource(None));
-        let w: Vec<String> = w.iter().map(located).collect();
-        let msg = w
-            .iter()
-            .find(|m| m.contains("`toc`"))
-            .unwrap_or_else(|| panic!("no diagnostic: {w:?}"));
-        assert!(
-            !msg.contains("has no effect in a book"),
-            "the old book-scope wording must not survive the key: {msg}"
-        );
     }
 
     #[test]
@@ -1258,7 +917,7 @@ mod config_tests {
     }
 
     /// A `nav:` entry with no `href:` links nowhere, so the navbar drops it; that drop was
-    /// silent, including for a bare `- a.tmd` written the way `chapters:` entries are. A
+    /// silent, including for a bare `- a.tmd`. A
     /// footer entry with no `href:` is a plain text item (a copyright line) and stays silent.
     #[test]
     fn a_nav_entry_without_an_href_is_diagnosed() {
@@ -1341,28 +1000,4 @@ mod config_tests {
         assert!(w.is_empty(), "{w:?}");
     }
 
-    /// A book's `part:` label and a chapter's `text:` label are text too.
-    #[test]
-    fn a_numeric_part_or_chapter_label_is_read_as_its_text() {
-        let root = crate::site::tests::write_site(
-            "numericpart",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - index.tmd\n  - part: 2026\n    chapters:\n      \
-                     - { file: a.tmd, text: 1999 }\n",
-                ),
-                ("index.tmd", "# Home\n"),
-                ("a.tmd", "# A\n"),
-            ],
-        );
-        let site = crate::site::Site::discover(&root);
-        let entries = &site.book.as_ref().unwrap().entries;
-        assert!(
-            entries.iter().any(|e| e.part.as_deref() == Some("2026")),
-            "{entries:?}"
-        );
-        assert!(entries.iter().any(|e| e.title == "1999"), "{entries:?}");
-        let _ = std::fs::remove_dir_all(&root);
-    }
 }
