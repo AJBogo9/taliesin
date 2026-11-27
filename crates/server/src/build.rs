@@ -435,14 +435,14 @@ pub(crate) fn cmd_build(args: &[String]) -> ExitCode {
     // so the HTML pipes cleanly. `--format json` is refused beside it (both are stdout).
     if stdout {
         print!("{html}");
-        return finalize_build(
-            true,
+        return exit_code(finalize_build(
             strict,
             problems,
             unparseable,
+            0,
             kernel_failure.as_deref(),
             None,
-        );
+        ));
     }
     // The page, then the local files it references copied beside it, so the output keeps
     // working away from the source tree (a no-op for an in-place build).
@@ -495,14 +495,19 @@ pub(crate) fn cmd_build(args: &[String]) -> ExitCode {
     if json {
         println!("{}", crate::lint::diagnostics_json(&diagnostics));
     }
-    finalize_build(
-        written.is_some(),
+    // A page that could not be written has already failed and reported itself, so no
+    // verdict applies.
+    if written.is_none() {
+        return ExitCode::FAILURE;
+    }
+    exit_code(finalize_build(
         strict,
         problems,
         unparseable,
+        0,
         kernel_failure.as_deref(),
-        built,
-    )
+        built.as_deref(),
+    ))
 }
 
 /// `path:line: message` for a located warning, falling back to `path: message` for one the
@@ -545,12 +550,13 @@ fn elapsed_note(started: std::time::Instant) -> String {
     }
 }
 
-/// Final exit for a single-doc build. An **unparseable** YAML block (front matter or
-/// `_site.yml`) fails unconditionally; `--strict` widens the failure to every other problem.
-/// Either way the page is still written, but CI gets a non-zero exit. A non-strict build
-/// that shipped with problems prints a closing tally so the silent degradation is visible
-/// (DX12). `wrote` is false only on a write/create error, which already failed and
-/// reported itself, so no summary applies.
+/// The verdict of a build that wrote its output, single-doc and site alike: whether it
+/// succeeded, with one closing line saying why not. A kernel that would not start, a page
+/// that could not be read or written (`io_failures`, the site path's) and an
+/// **unparseable** YAML block (front matter or `_site.yml`) fail unconditionally, in that
+/// order; `--strict` widens the failure to every other problem. Either way the output is
+/// still written, but CI gets a non-zero exit. A non-strict build that shipped with
+/// problems prints a closing tally so the silent degradation is visible (DX12).
 ///
 /// **Only unparseable YAML is unconditional, and the line is deliberate.** A broken
 /// cross-reference or a dead link is `error` severity too, but the tool has always shipped
@@ -564,38 +570,52 @@ fn elapsed_note(started: std::time::Instant) -> String {
 /// only once the verdict is success: a failed build that announced `built` first read as a
 /// success followed by an unrelated error (first-hour #12).
 fn finalize_build(
-    wrote: bool,
     strict: bool,
     problems: usize,
     unparseable: usize,
+    io_failures: usize,
     kernel_failure: Option<&str>,
-    built: Option<String>,
-) -> ExitCode {
-    if !wrote {
-        return ExitCode::FAILURE;
-    }
+    built: Option<&str>,
+) -> bool {
     // Before `--strict`, because this failure is the more specific one and its message is
     // the actionable one. A document whose whole value is executed output, shipped with
-    // every cell stripped back to source, is not a build that succeeded.
+    // every cell stripped back to source, is not a build that succeeded. Nothing else is
+    // printed beside it.
     if report_kernel_failure(kernel_failure) {
-        return ExitCode::FAILURE;
+        return false;
+    }
+    // A page that could not be read or written: its own `error` line is printed, and this
+    // is the closing verdict, because the sweep keeps the failed page's URL, so the output
+    // still holds the previous build's body.
+    if io_failures > 0 {
+        warn_io_failures(io_failures);
+        return false;
     }
     // Before `--strict` for the same reason: "this block did not parse" is the more
     // specific report, and naming `--strict` in its message would be a lie -- the flag is
     // not what failed this build and turning it off will not un-fail it.
     if unparseable > 0 {
         warn_unparseable(unparseable);
-        return ExitCode::FAILURE;
+        return false;
     }
     if strict && problems > 0 {
         warn_strict(problems);
-        return ExitCode::FAILURE;
+        return false;
     }
     if let Some(line) = built {
-        log::built(&line);
+        log::built(line);
     }
     warn_nonstrict_problems(problems);
-    ExitCode::SUCCESS
+    true
+}
+
+/// The process exit for a build verdict.
+fn exit_code(ok: bool) -> ExitCode {
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// Log the build-fatal "executable cells but no kernel" report, and say whether there was
@@ -1496,7 +1516,7 @@ struct PageOutcome {
     /// build into an unconditional failure, `--strict` or not: a page the build could not
     /// write is not a built page, and the sweep keeps the stale output that is standing in
     /// for it, so exit 0 tells CI the deploy is current when it is a rebuild-old copy. The
-    /// single-doc path has always returned `FAILURE` here (`finalize_build`'s `wrote`); the
+    /// single-doc path has always returned `FAILURE` when its page was not written; the
     /// site path counted it into neither `problems` nor `unparseable` and exited 0.
     io_failed: bool,
     /// The conditional `_assets/` blobs this page's HTML links, folded across the build so
@@ -1876,11 +1896,7 @@ fn build_site(
     if json {
         println!("{}", crate::lint::diagnostics_json(&outcome.diagnostics));
     }
-    if outcome.ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    exit_code(outcome.ok)
 }
 
 /// Build a multi-page site: render every `.tmd` page with the shared chrome to
@@ -2314,42 +2330,17 @@ async fn build_site_async(
         if assets == 1 { "" } else { "s" },
         elapsed_note(started),
     );
-    // In `--strict` mode a problem (crashed cell / located warning / broken ref)
-    // fails the build after writing it, so CI catches a broken site. Without `--strict`
-    // the site still ships, but a closing tally (DX12) makes the shipped problems visible
-    // rather than a wordless green exit after pages of scrolled-past warnings.
-    // A site with executable cells and no usable kernel fails outright, ahead of the
-    // `--strict` tally and regardless of it: every cell stripped back to source is not a
-    // successful build of a book whose value is its executed output. `--no-exec` is the
-    // way to ask for source-only rendering on purpose.
-    let kernel_fail = report_kernel_failure(kernel_failure.as_deref());
-    // An `error`-severity diagnostic fails the site build with no `--strict`, on the same
-    // rule the single-doc path uses: a malformed `_site.yml` drops the title, the nav and
-    // the `url:` that gates the whole feed/sitemap surface, and a page whose front matter
-    // did not parse lost its own `title:`/`listing:`. Both used to ship green.
-    let unparseable = unparseable;
-    let strict_fail = strict && problems > 0;
-    // A page that could not be read or written fails the build outright, `--strict` or
-    // not, matching what the single-doc path has always done. The per-page `error` line is
-    // already printed; this is the closing verdict, because `built … N pages` above it
-    // otherwise reads as success, and the sweep keeps the failed page's URL, so what is
-    // still sitting in the output is the previous build's body.
-    let io_fail = io_failures > 0;
-    if kernel_fail {
-        // The kernel error is the actionable one; don't bury it under a second tally.
-    } else if io_fail {
-        warn_io_failures(io_failures);
-    } else if unparseable > 0 {
-        warn_unparseable(unparseable);
-    } else if strict_fail {
-        warn_strict(problems);
-    } else {
-        // Only a build that succeeded says `built` (first-hour #12).
-        log::built(&built);
-        warn_nonstrict_problems(problems);
-    }
+    // The verdict the single-doc path gives, plus the pages that could not be read or
+    // written. Cells with no kernel fail it (`--no-exec` asks for source-only rendering).
     SiteBuildOutcome {
-        ok: unparseable == 0 && !strict_fail && !kernel_fail && !io_fail,
+        ok: finalize_build(
+            strict,
+            problems,
+            unparseable,
+            io_failures,
+            kernel_failure.as_deref(),
+            Some(&built),
+        ),
         diagnostics,
     }
 }
