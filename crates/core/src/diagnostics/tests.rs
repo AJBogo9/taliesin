@@ -1,4 +1,5 @@
 use super::*;
+use crate::frontmatter::FrontMatter;
 use crate::render::{Warning, render_document, render_document_scoped_with_site};
 use std::path::Path;
 
@@ -580,7 +581,7 @@ fn a_page_inheriting_the_project_bibliography_is_not_told_none_is_declared() {
         "the true diagnostic: {:?}",
         doc.warnings
     );
-    let w = citations_without_bibliography(src, &doc.blocks, &dir.0);
+    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks, &dir.0);
     assert!(w.is_empty(), "{:?}", msgs(&w));
 
     // A project bibliography that yields nothing (here: not UTF-8) is no inheritance at all.
@@ -598,7 +599,7 @@ fn a_page_inheriting_the_project_bibliography_is_not_told_none_is_declared() {
     )
     .unwrap();
     let doc = crate::render::render_single_doc(src, &unread.0);
-    let w = citations_without_bibliography(src, &doc.blocks, &unread.0);
+    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks, &unread.0);
     assert_eq!(w.len(), 1, "{:?}", msgs(&w));
     assert!(
         w[0].message
@@ -611,7 +612,7 @@ fn a_page_inheriting_the_project_bibliography_is_not_told_none_is_declared() {
     // The control: a page with no bibliography anywhere still gets the advice.
     let bare = Tmp::new("bib-none");
     let doc = crate::render::render_single_doc(src, &bare.0);
-    let w = citations_without_bibliography(src, &doc.blocks, &bare.0);
+    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks, &bare.0);
     assert_eq!(w.len(), 1, "{:?}", msgs(&w));
 }
 
@@ -807,7 +808,10 @@ fn a_front_matter_image_must_name_a_file_the_build_publishes() {
     std::fs::write(root.join("brand.png"), "x").unwrap();
     let check = |image: &str| {
         let src = format!("---\ntitle: P\nimage: {image}\nimage-alt: A.\n---\n\nBody.\n");
-        msgs_and_lines(&validate_front_matter_image(&src, &root.join("posts")))
+        msgs_and_lines(&validate_front_matter_image(
+            &FrontMatter::of(&src),
+            &root.join("posts"),
+        ))
     };
 
     let missing = check("typo-cover.png");
@@ -827,7 +831,7 @@ fn a_front_matter_image_must_name_a_file_the_build_publishes() {
         assert!(check(fine).is_empty(), "`image: {fine}` names a real file");
     }
     assert!(
-        validate_front_matter_image("---\ntitle: P\n---\n\nx\n", root).is_empty(),
+        validate_front_matter_image(&FrontMatter::of("---\ntitle: P\n---\n\nx\n"), root).is_empty(),
         "no `image:`, nothing to check"
     );
 }

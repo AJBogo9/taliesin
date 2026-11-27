@@ -84,13 +84,15 @@ pub(crate) const HERO_ACTION_KEYS: &[&str] = &["text", "href", "primary"];
 /// line. Empty when there is no front matter, it is not a mapping, or it fails to
 /// parse (the parse error is reported separately by [`yaml_error`]).
 pub fn validate_front_matter(src: &str) -> Vec<Warning> {
-    let Some(block) = front_matter_block(src) else {
-        return misplaced_front_matter(src).into_iter().collect();
+    validate_parsed(&FrontMatter::of(src))
+}
+
+/// [`validate_front_matter`] over a front matter already parsed (the render holds one).
+pub(crate) fn validate_parsed(fm: &FrontMatter) -> Vec<Warning> {
+    let Some(block) = fm.block else {
+        return misplaced_front_matter(fm.src).into_iter().collect();
     };
-    let Some(value) = parse_front_matter_block(block) else {
-        return Vec::new();
-    };
-    let Some(map) = value.as_mapping() else {
+    let Some(map) = fm.value.as_mapping() else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -157,7 +159,7 @@ pub(crate) fn value_bool(v: &serde_yaml::Value) -> Option<bool> {
 /// `None` for any non-boolean value (e.g. `echo: fenced`), so a caller keeps its own
 /// meaning for that. The single source of the boolean vocabulary shared by the
 /// front-matter (`site::frontmatter::draft_flag`, [`value_bool`]), cell-option
-/// (`render::cell_extract`), toc (`render::DocFront::toc`), and `_site.yml`
+/// (`render::cell_extract`), toc ([`FrontMatter::toc`]), and `_site.yml`
 /// readers, so `toc: yes` / `#| echo: no` take effect instead of silently no-oping.
 pub(crate) fn yaml_bool_word(s: &str) -> Option<bool> {
     match s
@@ -260,9 +262,9 @@ fn validate_image_alt(map: &serde_yaml::Mapping, block: &str, out: &mut Vec<Warn
 /// (`date: Spring 2026`) stays legal for display, which is why this reports what is lost
 /// rather than calling the value wrong.
 fn validate_date_value(map: &serde_yaml::Mapping, block: &str, out: &mut Vec<Warning>) {
-    // Every scalar the site reads as a date (`site::scalar`), a number included: an
+    // Every scalar the site reads as a date ([`scalar`]), a number included: an
     // un-quoted `date: 20260515` is as unreadable to the sitemap and the feed as free text.
-    let Some(val) = crate::site::scalar(map.get("date")) else {
+    let Some(val) = scalar(map.get("date")) else {
         return;
     };
     let val = val.trim().trim_matches(['"', '\'']);
@@ -341,7 +343,7 @@ fn validate_bool_value(
     let Some(v) = v.filter(|v| !v.is_null() && value_bool(v).is_none()) else {
         return;
     };
-    let written = match crate::site::scalar(Some(v)) {
+    let written = match scalar(Some(v)) {
         Some(s) => format!("`{key}: {s}`"),
         None => format!("`{key}:` with a list or a mapping"),
     };
@@ -358,7 +360,7 @@ fn validate_bool_value(
 /// `2.0`, `-1`), which leaves the listing uncapped and so also makes it the posts' owning
 /// listing. Both used to be dropped in silence.
 fn validate_listing_values(m: &serde_yaml::Mapping, block: &str, out: &mut Vec<Warning>) {
-    if let Some(ty) = crate::site::scalar(m.get("type"))
+    if let Some(ty) = scalar(m.get("type"))
         && !LISTING_TYPES.contains(&ty.as_str())
     {
         out.push(located_span(
@@ -372,7 +374,7 @@ fn validate_listing_values(m: &serde_yaml::Mapping, block: &str, out: &mut Vec<W
     {
         let shown = match v {
             serde_yaml::Value::String(s) => format!("\"{s}\""),
-            other => crate::site::scalar(Some(other)).unwrap_or_else(|| "…".to_string()),
+            other => scalar(Some(other)).unwrap_or_else(|| "…".to_string()),
         };
         out.push(located_span(
             format!(
@@ -538,35 +540,146 @@ fn key_at(text: &str, key: &str) -> Option<usize> {
 /// line when the error carries none. `None` when there is no front matter or it
 /// parses cleanly. Powers a located, click-to-source diagnostic in the dev server.
 pub fn yaml_error(src: &str) -> Option<(String, u32)> {
-    let block = front_matter_block(src)?;
+    let e = parse_block(front_matter_block(src)?).err()?;
+    let line = e.location().map(|l| l.line() as u32 + 1).unwrap_or(1);
+    Some((format!("front matter is not valid YAML: {e}"), line))
+}
+
+/// THE parse of a front-matter block, the one every reader goes through: a blank block is
+/// `null`, and a block that is not valid YAML is the error [`yaml_error`] reports.
+fn parse_block(block: &str) -> Result<serde_yaml::Value, serde_yaml::Error> {
     if block.trim().is_empty() {
-        return None;
+        return Ok(serde_yaml::Value::Null);
     }
-    match serde_yaml::from_str::<serde_yaml::Value>(block) {
-        Ok(_) => None,
-        Err(e) => {
-            let line = e.location().map(|l| l.line() as u32 + 1).unwrap_or(1);
-            Some((format!("front matter is not valid YAML: {e}"), line))
+    serde_yaml::from_str(block)
+}
+
+/// A document's front matter, parsed ONCE: the block [`front_matter_block`] splits off, its
+/// YAML value, and typed reads of its keys. The render, site discovery, the lint and the
+/// image and bibliography checks all read a key through this, so no two can read it
+/// differently: the render once scanned lines beside the site's YAML parse, and one page
+/// published `It''s here` in its `<h1>` and `It's here` in og:title.
+///
+/// The value is YAML `null` when the document has no front matter, the block is blank, or
+/// it is not valid YAML: [`yaml_error`] reports that last case, located, and the build fails
+/// on it, so nothing here recovers a guess from a block YAML cannot read.
+pub struct FrontMatter<'a> {
+    /// The whole document, for the lint of a block the splitter did not accept.
+    src: &'a str,
+    /// The block between the fences; `None` when the document does not open with one.
+    block: Option<&'a str>,
+    value: serde_yaml::Value,
+}
+
+impl<'a> FrontMatter<'a> {
+    /// The front matter of the document `src`.
+    pub fn of(src: &'a str) -> Self {
+        let block = front_matter_block(src);
+        let value = block.and_then(|b| parse_block(b).ok()).unwrap_or_default();
+        FrontMatter { src, block, value }
+    }
+
+    /// A top-level key's raw value, for the readers that take a YAML value (`author:`,
+    /// `listing:`, `hero:`, `draft:`).
+    pub(crate) fn get(&self, key: &str) -> Option<&serde_yaml::Value> {
+        self.value.get(key)
+    }
+
+    /// A top-level scalar as display text ([`scalar`]), blank included. `None` when absent,
+    /// null or not a scalar.
+    pub(crate) fn scalar(&self, key: &str) -> Option<String> {
+        scalar(self.get(key))
+    }
+
+    /// [`Self::scalar`], also `None` when blank: what the render shows.
+    pub(crate) fn text(&self, key: &str) -> Option<String> {
+        self.scalar(key).filter(|s| !s.trim().is_empty())
+    }
+
+    /// A top-level key as a list of strings ([`string_list`]).
+    pub(crate) fn list(&self, key: &str) -> Vec<String> {
+        string_list(self.get(key))
+    }
+
+    /// The 1-based source line of a top-level key ([`block_key_line`]).
+    pub(crate) fn key_line(&self, key: &str) -> Option<u32> {
+        block_key_line(self.block?, key)
+    }
+
+    /// The top-level `toc:` setting as a tri-state: `Some` when the page sets it, `None`
+    /// when absent. `Option` lets a site tell an explicit `toc: false` (which overrides the
+    /// site default) from an unset toc (which inherits it). Catches the YAML-1.1 words serde
+    /// reads as strings (`toc: yes`), so they take effect instead of silently no-oping.
+    pub(crate) fn toc(&self) -> Option<bool> {
+        value_bool(self.get("toc")?)
+    }
+
+    /// `title-block-style: none` suppresses the visible title-block header while keeping
+    /// the `title` metadata. Used by nav landing pages (Blog/Projects/Publications) where a
+    /// big `<h1>` repeats the navbar.
+    pub(crate) fn title_block_hidden(&self) -> bool {
+        self.text("title-block-style").as_deref() == Some("none")
+    }
+
+    /// Whether a render of this document emits a visible title block, and therefore
+    /// demotes every body heading one level so the page keeps a single `<h1>`. The search
+    /// index asks it too, of the source, to tell a titleless page's `# H1` from a section.
+    pub(crate) fn emits_title_block(&self) -> bool {
+        !self.title_block_hidden() && self.text("title").is_some()
+    }
+
+    /// The document-level `execute: cache:` default (`true` unless a recognized false
+    /// word); a cell's own `#| cache:` overrides it.
+    ///
+    /// `echo:` and `include:` used to live here too and were retired on 2026-08-02. They
+    /// were document-wide defaults for something every real document states per cell
+    /// (`#| echo:`), and a default that silently suppresses every listing in a file reads
+    /// worse than saying it on the cells you mean. `cache:` stays because it is genuinely a
+    /// whole-document property: it is about the freeze cache, not about how any one cell
+    /// reads.
+    pub(crate) fn exec_cache(&self) -> bool {
+        self.get("execute")
+            .and_then(|e| e.get("cache"))
+            .and_then(value_bool)
+            != Some(false)
+    }
+
+    /// The `bibliography:` value as a list of paths: a scalar (a quoted path with spaces
+    /// included) or a sequence.
+    pub(crate) fn bibliography(&self) -> Vec<String> {
+        match self.get("bibliography") {
+            Some(serde_yaml::Value::Sequence(seq)) => seq
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
+            Some(serde_yaml::Value::String(s)) => vec![s.clone()],
+            _ => Vec::new(),
         }
     }
 }
 
-/// A document's front matter parsed as YAML, the one parse every field reader goes
-/// through (the renderer's `render::DocFront` and the site's `parse_front_matter`).
-/// `None` when the document has no front matter, when the block is blank, or when it is
-/// not valid YAML: [`yaml_error`] reports that last case, located, and the build fails
-/// on it, so nothing here recovers a guess from a block YAML cannot read.
-pub(crate) fn front_matter_value(src: &str) -> Option<serde_yaml::Value> {
-    parse_front_matter_block(front_matter_block(src)?)
+/// A YAML scalar (string/number/bool) as a display string: a string as the parser decoded
+/// it, a number or bool in its YAML spelling. The one scalar reader, for a page's front
+/// matter, an `author:` entry and `_site.yml`.
+pub(crate) fn scalar(v: Option<&serde_yaml::Value>) -> Option<String> {
+    match v? {
+        serde_yaml::Value::String(s) => Some(s.clone()),
+        serde_yaml::Value::Number(n) => Some(n.to_string()),
+        serde_yaml::Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
 }
 
-/// [`front_matter_value`] for a block the caller already split off with
-/// [`front_matter_block`].
-pub(crate) fn parse_front_matter_block(block: &str) -> Option<serde_yaml::Value> {
-    if block.trim().is_empty() {
-        return None;
+/// A YAML value that is either a single scalar or a sequence of scalars → a list
+/// of strings (`categories:`, and `_site.yml`'s `bibliography:`).
+pub(crate) fn string_list(v: Option<&serde_yaml::Value>) -> Vec<String> {
+    match v {
+        Some(serde_yaml::Value::Sequence(seq)) => {
+            seq.iter().filter_map(|x| scalar(Some(x))).collect()
+        }
+        Some(other) => scalar(Some(other)).into_iter().collect(),
+        None => Vec::new(),
     }
-    serde_yaml::from_str(block).ok()
 }
 
 /// The leading `---` ... `---`/`...` block of a document, without the fences.
@@ -632,7 +745,8 @@ pub(crate) fn blank_front_matter(src: &str) -> std::borrow::Cow<'_, str> {
 fn misplaced_front_matter(src: &str) -> Option<Warning> {
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
     let meant = |yaml: &str| {
-        parse_front_matter_block(yaml)
+        parse_block(yaml)
+            .ok()
             .as_ref()
             .and_then(serde_yaml::Value::as_mapping)
             .is_some_and(|m| {

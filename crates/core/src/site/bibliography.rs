@@ -126,7 +126,7 @@ fn declared_at(root: &Path) -> Vec<String> {
     let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(&text) else {
         return Vec::new();
     };
-    crate::site::frontmatter::string_list(value.get("bibliography"))
+    crate::frontmatter::string_list(value.get("bibliography"))
 }
 
 impl Site {

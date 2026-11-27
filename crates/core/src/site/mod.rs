@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::frontmatter::scalar;
 use crate::render::{
     self, Block, Severity, SiteCtx, Warning, block_heading_level, escape_attr as esc,
 };
