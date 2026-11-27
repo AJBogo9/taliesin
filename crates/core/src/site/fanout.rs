@@ -1,11 +1,10 @@
 //! Run a per-page pass across the machine's cores, in input order.
 //!
-//! Three whole-project passes render EVERY page: [`super::Site::harvest_xref_numbers`]
-//! (cross-page float numbers), [`super::search::build_sections`] (the Cmd-K index) — both
-//! of which `Site::discover` runs back to back — and `harvest_xref_numbers` again on every
-//! save via [`super::Site::refresh_xrefs`]. They were sequential `for page in &self.pages`
-//! loops, so a cold discover cost the sum of every page's render on one core while the
-//! other fifteen sat idle: measured 2026-08-27, `corpus/tech-blog` took 337 ms for 17
+//! One whole-project pass renders EVERY page: [`super::Site::harvest_xref_numbers`]
+//! (cross-page float numbers), which `Site::discover` runs and every save runs again via
+//! [`super::Site::refresh_xrefs`]. It was a sequential `for page in &self.pages` loop, so a
+//! cold discover cost the sum of every page's render on one core while the other fifteen
+//! sat idle: measured 2026-08-27, `corpus/tech-blog` took 337 ms for 17
 //! pages before this module existed. The source scans behind the registry
 //! (`xref::scan_xref_targets` on every save, `xref::add_cell_label_targets` for the editor)
 //! run through it too.

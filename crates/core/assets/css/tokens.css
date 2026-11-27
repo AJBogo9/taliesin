@@ -72,7 +72,7 @@
        wrote it: prose, headings, and the tool's own labels (nav, TOC, footer, dates, table
        heads, callout kinds), which are the same face at .85rem, in the case the
        string already has; figure numbers take their caption's face, upright. JetBrains
-       Mono sets CODE (and the search hint's key name) and nothing else. There is no third family and no separate heading
+       Mono sets CODE and nothing else. There is no third family and no separate heading
        face. Nothing on a built page is uppercased or tracked: the secondary register of the chrome labels
        is carried by SIZE, not by lightness, which is why the dark muted tier can stay
        bright without collapsing into the body. (Until 2026-09-23 labels were
@@ -146,7 +146,7 @@
        piecemeal: 31px is not a multiple of 4. */
     --tali-u: 1.9375rem;
 
-    /* ONE radius, on interactive objects only (copy button, search input, kbd, focus
+    /* ONE radius, on interactive objects only (copy button, kbd, focus
        ring). Structure is square. NOTE, honestly: no experiment has ever tested
        border-radius; this is inference from measured convention among admired
        interfaces, and it is the weakest-evidenced number in the theme. */

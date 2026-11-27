@@ -75,7 +75,6 @@ const BROWSER_SELECTED_DATA_ATTRS: &[&str] = &[
     // emitter ever wrote it, so nothing is left unguarded by its removal — checked, not assumed.
     "data-tali-out",
     "data-tali-ran",
-    "data-tali-search",
     "data-tali-src",
     "data-tali-theme-toggle",
     // `data-tali-xref` went on 2026-08-17: it is build-time only, as NO_RUNTIME_CONSUMER
@@ -315,7 +314,7 @@ fn strip_comment_lines(text: &str) -> String {
 
 /// Every file whose contents can select on an attribute at runtime: the bundled
 /// browser assets, the preview client, and any Rust file carrying inline `<script>`
-/// (the book drawer, the theme runtime, the deck runtime, the search UI, ...).
+/// (the book drawer, the theme runtime, the deck runtime, ...).
 ///
 /// The Rust half is found by content, not by a hand-written list: `data-tali-drawer-close`
 /// lives only inside a `<script>` string literal in `site/chrome.rs`, so a list that

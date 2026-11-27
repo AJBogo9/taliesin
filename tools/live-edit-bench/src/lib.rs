@@ -130,8 +130,6 @@ pub struct ProjectPassMetrics {
     pub runs: usize,
     /// `Site::refresh_xrefs`: what every save of a page runs.
     pub refresh_xrefs_ns: u128,
-    /// `Site::rebuild_search_index`: what a save that moves an anchor runs on top.
-    pub search_index_ns: u128,
     /// `Site::discover` (warm): what a save that changes the page set or a page's front
     /// matter runs instead, and what the preview runs at startup.
     pub discover_ns: u128,
@@ -162,7 +160,6 @@ pub fn measure_project_passes(label: &str, root: &Path, runs: usize) -> Option<P
         pages: site.pages.len(),
         runs,
         refresh_xrefs_ns: time(&mut || site.refresh_xrefs()),
-        search_index_ns: time(&mut || site.rebuild_search_index()),
         discover_ns: time(&mut || drop(taliesin_core::Site::discover(root))),
         registry_ns: time(&mut || drop(taliesin_core::Site::discover_registry(root))),
     })
@@ -174,19 +171,17 @@ pub fn project_markdown_report(ms: &[ProjectPassMetrics]) -> String {
     let mut s = String::from(
         "## project-scale save: the whole-project passes\n\n\
          Median of the runs, in-process, release build. A save of a page runs\n\
-         `refresh_xrefs`; one that moves an anchor also rebuilds the search index; one that\n\
-         changes the page set or a page's front matter runs `discover` instead. The language\n\
-         server runs `discover_registry` on every save.\n\n\
-         | project | pages | save: refresh_xrefs | anchor moved: + search index | front matter: discover | language server: registry |\n\
-         |---|---|---|---|---|---|\n",
+         `refresh_xrefs`; one that changes the page set or a page's front matter runs\n\
+         `discover` instead. The language server runs `discover_registry` on every save.\n\n\
+         | project | pages | save: refresh_xrefs | front matter: discover | language server: registry |\n\
+         |---|---|---|---|---|\n",
     );
     for m in ms {
         s.push_str(&format!(
-            "| `{}` | {} | {} | {} | {} | {} |\n",
+            "| `{}` | {} | {} | {} | {} |\n",
             m.project,
             m.pages,
             ms_(m.refresh_xrefs_ns),
-            ms_(m.search_index_ns),
             ms_(m.discover_ns),
             ms_(m.registry_ns),
         ));

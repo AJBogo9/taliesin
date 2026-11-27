@@ -14,7 +14,7 @@ Module map:
 - `client_lang.rs` the `{js}` cell: `is_client_lang`, `JS_CELL_MIME`, `JS_CELL_CLASS`, `has_js_cells`
 - `validate.rs` the closed body vocabularies (cell options, callout kinds, div classes) + did-you-mean
 - `image_meta.rs` intrinsic image dimensions, a post-emission pass over a block's finished HTML
-- `text.rs`   visible-text extraction for the Cmd-K search index
+- `text.rs`   visible-text extraction (a page's `# H1` title, a cross-reference's heading title)
 - `workers.rs` the parked big-stack threads every render runs on
 
 Conventions:

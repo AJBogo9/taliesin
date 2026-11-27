@@ -150,11 +150,6 @@ pub struct Site {
     /// How many of the leading entries in `warnings` came from parsing `_site.yml`
     /// itself, rather than from page discovery. See [`config_warnings`](Self::config_warnings).
     config_warning_count: usize,
-    /// Inlinable JSON of every page's title + anchored headings, so the Cmd-K
-    /// palette searches the whole project (`window.TALIESIN_SEARCH_INDEX`). Assembled
-    /// from per-page fragments; the dev server rebuilds it whole whenever a cross-reference
-    /// anchor moves, so a snippet never contradicts the page it links to.
-    pub search_index_json: String,
     /// Rel paths of `draft: true` pages dropped in `DraftMode::Exclude` (empty in
     /// `Include`). Drives the build's "N drafts not published" report.
     pub excluded_drafts: Vec<String>,
@@ -181,7 +176,6 @@ pub(crate) use bibliography::{project_bibliography_has_entries, shared_for_singl
 mod fanout;
 mod feed;
 mod meta;
-mod search;
 mod seo;
 mod xref;
 use xref::scan_xref_targets;
@@ -353,11 +347,10 @@ impl Site {
 
     /// [`discover_with`](Self::discover_with), optionally narrowed to one document
     /// (see [`discover_document`](Self::discover_document)). The narrowing happens before
-    /// cross-references and the search index are computed, so every downstream artifact is
-    /// built from the scoped page set rather than filtered afterwards; a single-page `build`
-    /// inside a project gets that project's config (its `python:` pin) without paying the
-    /// whole project's two render passes (+80 ms on `docs/guide`, 16 pages, release,
-    /// measured 2026-09-02) for a page set it would throw away.
+    /// cross-references are computed, so every downstream artifact is built from the scoped
+    /// page set rather than filtered afterwards; a single-page `build` inside a project gets
+    /// that project's config (its `python:` pin) without paying the whole project's render
+    /// pass for a page set it would throw away.
     pub fn discover_scoped(root: &Path, drafts: DraftMode, only: Option<&Path>) -> Site {
         let mut site = Self::registry(root, drafts, only);
         site.xref_targets = scan_xref_targets(&site.pages, &mut site.warnings);
@@ -368,20 +361,14 @@ impl Site {
         // of a bare label. A pure render pass with no kernel execution, run once per
         // discover so build, preview, and `check` resolve numbers identically.
         site.harvest_xref_numbers();
-        // LAST, and the ordering is load-bearing: the Cmd-K index resolves each page's
-        // cross-page refs against `xref_targets`, so it has to run after the harvest above
-        // has put the numbers there. Built before it, every cross-page `@fig-` was indexed
-        // as a bare "Figure" and the snippet contradicted the page it linked to.
-        site.rebuild_search_index();
         site
     }
 
     /// The project at `root` as its page registry (published view, drafts excluded):
     /// config, pages, book, shared bibliography, discovery warnings and the cross-page
-    /// targets the source scan finds, with no render pass and no search index. For the
-    /// language server, whose buffer lint and `siteMap` read nothing else, and which
-    /// rediscovers on every save of any page: the full [`discover`](Self::discover) renders
-    /// every page twice, measured at 309 ms for a 500-page book (audit 2026-09-24, F2).
+    /// targets the source scan finds, with no render pass. For the language server, whose
+    /// buffer lint and `siteMap` read nothing else, and which rediscovers on every save of
+    /// any page: the full [`discover`](Self::discover) renders every page.
     ///
     /// The target scan stays: the buffer lint runs the page pass every verb runs, which
     /// resolves `@sec-`/`@fig-` against `xref_targets`, so without it every valid
@@ -410,7 +397,7 @@ impl Site {
         // a website discovers every `.tmd` and orders by path.
         //
         // Scoped to one document, the page set is that document and nothing else is read,
-        // so xrefs and search are built from it rather than filtered after the fact, and no
+        // so xrefs are built from it rather than filtered after the fact, and no
         // other page's front matter is parsed to find that out: a loose note beside 4000
         // others parsed all 4000 and reported each one's problems against it (leads
         // site/mod.rs:340). A book still parses its chapters (their order numbers this one)
@@ -477,39 +464,9 @@ impl Site {
             bibliography,
             warnings,
             config_warning_count,
-            // `discover_scoped` builds these once the registry's numbers exist: the search
-            // index READS `xref_targets`, so building it here (as it used to) indexed every
-            // cross-page `@fig-` before a single number had been harvested.
-            search_index_json: String::new(),
             excluded_drafts,
             standalone,
         }
-    }
-
-    /// Rebuild the whole Cmd-K index from the pages' current sources, against the CURRENT
-    /// registry. Separate from `discover` so the ordering requirement above has one name,
-    /// and so [`refresh_xrefs`](Self::refresh_xrefs) can be followed by it — which the dev
-    /// server does whenever a target MOVES. Whole-index, because the index is GLOBAL (one
-    /// `search-index.js` for every tab): a per-page refresh keyed on the open tabs leaves a
-    /// renumbered figure stale in the fragments of pages nobody has open, which is the
-    /// exact snippet-contradicts-its-target defect this index ordering exists to prevent.
-    pub fn rebuild_search_index(&mut self) {
-        // Search lives in books only (owner ruling 2026-11-13): a website has no index, so
-        // the build writes no `search-index.js` and its pages carry no search URL.
-        if !self.is_book() {
-            self.search_index_json = String::new();
-            return;
-        }
-        // The fragments are dropped once assembled. They were kept on `Site` for a per-page
-        // refresh nothing calls, and holding them kept each rebuild's strings alive in the
-        // allocator arenas of the threads that built them.
-        let sections = search::build_sections(
-            &self.pages,
-            &self.book,
-            &self.xref_targets,
-            Some(&self.render_defaults()),
-        );
-        self.search_index_json = search::assemble(&sections);
     }
 
     /// Whether this project is a book (`project: type: book`).
@@ -527,9 +484,8 @@ impl Site {
     }
 
     /// Whether the author supplies their own `404.tmd` (output URL `404.html`). When
-    /// true the build must NOT clobber it with the built-in not-found template, and
-    /// the page is kept out of the Cmd-K search index (a 404 is navigation chrome, not
-    /// content). When false the build emits [`render_404_page`](Self::render_404_page).
+    /// true the build must NOT clobber it with the built-in not-found template. When
+    /// false the build emits [`render_404_page`](Self::render_404_page).
     pub fn has_author_404(&self) -> bool {
         self.pages.iter().any(is_not_found_page)
     }
@@ -573,7 +529,7 @@ impl Site {
     /// the page chrome: `page_chrome` renders the navbar, footer, an O(chapters) book
     /// sidebar and the social/JSON-LD meta, and the preview would
     /// throw all of it away to read two scalars — under the site lock, which page serving
-    /// and `/search-index.js` also wait on. Resolves identically to the static build
+    /// also waits on. Resolves identically to the static build
     /// (`page_html_external`), which reaches the same helper through `SiteCtx`.
     pub fn page_title(&self, page: &Page, doc: &render::RenderedDoc) -> String {
         render::site_page_title(
@@ -609,31 +565,6 @@ impl Site {
         } else {
             String::new()
         };
-        // The cross-page search index (+ how to resolve a result's page URL from
-        // this page's depth). Empty when there are no entries; injected only where
-        // the search palette also rides along (TOC pages).
-        // Per-page site head JS: the depth-relative site root + this page's URL (used by
-        // cross-page navigation — resolving a Cmd-K result to its page), plus the lazy
-        // search-index URL. Empty when the project has no search index.
-        let has_search = !self.search_index_json.is_empty() && self.search_index_json != "[]";
-        let search_index = if !has_search {
-            String::new()
-        } else {
-            // A script subresource (search-index.js) loads under file:// too, so Cmd-K
-            // works from disk with no dev server.
-            // The author's 404 is served at any depth, so it names the root absolutely
-            // (see `root_absolute_urls`, which does the same for its attributes).
-            let up = if is_not_found_page(page) {
-                "/".to_string()
-            } else {
-                "../".repeat(depth)
-            };
-            format!(
-                "window.TALIESIN_SITE_ROOT=\"{up}\";window.TALIESIN_PAGE_URL=\"{}\";\
-                 window.TALIESIN_SEARCH_URL=\"{up}search-index.js\"",
-                search::json_str(&feed::percent_encode_path(&page.url))
-            )
-        };
         SiteCtx {
             // A book replaces the top navbar with a slim topbar + off-canvas chapter
             // drawer, and closes each chapter with a prev/next pager.
@@ -654,7 +585,6 @@ impl Site {
             head,
             banner,
             favicon,
-            search_index,
             // The `<title>` suffix names the site on inner tabs; the root index stays bare.
             site_name: self.config.title.clone().unwrap_or_default(),
             is_home: self.is_home(page),
@@ -1885,8 +1815,8 @@ pub(crate) mod tests {
     #[test]
     fn a_titleless_website_page_falls_back_to_its_leading_h1() {
         // A website page with no front-matter `title:` but a leading `# H1` takes the H1
-        // as its title, so <title>, og:title, listing cards, nav, and search — all of which
-        // read `Page.title` — agree. (A website page resolves title-first; a BOOK chapter
+        // as its title, so <title>, og:title, listing cards and nav (all of which
+        // read `Page.title`) agree. (A website page resolves title-first; a BOOK chapter
         // resolves `text:` -> `# H1` -> `title:`, because a chapter has a nav label distinct
         // from its page title; a chapter that sets both deliberately shows two names.)
         let root = write_site(
@@ -2569,12 +2499,6 @@ pub(crate) mod tests {
             site.has_author_404(),
             "a root 404.tmd is detected as the author's own 404 page"
         );
-        // A website has no search index at all, so nothing of the 404 can leak into one.
-        assert!(
-            site.search_index_json.is_empty(),
-            "a website carries no search index: {}",
-            site.search_index_json
-        );
 
         // A site with no 404.tmd reports false (the built-in template applies).
         let bare = std::env::temp_dir().join(format!("tali-no404-{}", std::process::id()));
@@ -2677,17 +2601,11 @@ pub(crate) mod tests {
                 urls(&not_found)
             );
         }
-        // A website has no search, so its 404 carries no search globals either.
-        assert!(
-            !not_found.contains("TALIESIN_SEARCH_URL"),
-            "a website's 404 must carry no search URL"
-        );
 
         // Any other page is untouched: still relative, so the build opens from disk.
         let home = built("index.tmd");
         assert!(urls(&home).iter().any(|v| v == "_assets/app.1.css"));
         assert!(urls(&home).iter().any(|v| v == "blog.html"));
-        assert!(!home.contains("TALIESIN_SEARCH_URL"));
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -2714,29 +2632,6 @@ pub(crate) mod tests {
                 ),
             ],
         )
-    }
-
-    /// A cross-page `@fig-` was indexed WITHOUT its number, so the Cmd-K snippet
-    /// contradicted the page it points at ("…from Figure into…" vs the page's "…from
-    /// Figure 1.1 into…") and the number was unsearchable. An ORDERING fact, not a text
-    /// bug: `build_sections` ran at discovery *before* `harvest_xref_numbers` filled the
-    /// numbers, and the per-page render it uses leaves a cross-page ref as an unresolved
-    /// marker link — only the site-level pass rewrites it.
-    #[test]
-    fn search_index_carries_a_cross_page_xref_number() {
-        let root = xref_book("xref-search");
-        let site = Site::discover(&root);
-        assert!(
-            site.search_index_json.contains("Figure 1.1"),
-            "the index must carry the number the page shows: {}",
-            site.search_index_json
-        );
-        assert!(
-            !site.search_index_json.contains("from Figure into"),
-            "a bare label means the marker was never resolved: {}",
-            site.search_index_json
-        );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The other end of the same seam: the registry is filled ONLY in `discover`, so a warm
@@ -3129,11 +3024,6 @@ pub(crate) mod tests {
         assert!(
             !html.contains(MARKER_TOC_SPY),
             "toc-spy code must not be re-inlined: {html}"
-        );
-        // A website carries no search bootstrap.
-        assert!(
-            !html.contains("TALIESIN_SEARCH_URL"),
-            "a website page must carry no search URL: {html}"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

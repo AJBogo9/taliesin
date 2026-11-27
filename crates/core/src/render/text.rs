@@ -1,10 +1,6 @@
-//! Visible-text extraction for the Cmd-K search index.
-//!
-//! This was the `taliesin read` text projection — a screen-reader-like plain-text VIEW of a
-//! whole document — until R6-11 (2026-08-09) removed it. Both consumers its doc comment
-//! named were already gone: `site/llms.rs` with `llms-full.txt` in wave 4, and the `read`
-//! verb in wave 2. What is left is the one walk that is still reached: the search index's,
-//! which never went through the projection.
+//! Visible-text extraction: the text a heading shows, for a page's `# H1` title
+//! ([`leading_h1`](super::leading_h1)) and a cross-reference's heading title
+//! (`site::xref::heading_titles`).
 //!
 //! Reuses mod.rs's private `strip_tags_separated`/`unescape_html` (a child module sees its
 //! parent's privates) so the extraction stays identical to the TOC/slug path.
@@ -16,31 +12,19 @@ use super::*;
 /// decoder. A caller that rewrites this by hand gets `&amp;lt;` wrong (a chained
 /// `.replace` decodes it twice, to `<`). Author sources carry numeric references
 /// (`&#8217;`, `&#x2019;`) wherever a typographic mark was written as an escape; leaving
-/// them raw published `it&#8217;s` into the search index.
+/// them raw published `it&#8217;s` into the page's text.
 fn decode(stripped: &str) -> String {
     unescape_html(&stripped.replace("&nbsp;", " "))
 }
 
-/// Visible text of a *run* of block HTML, for the cross-page search index: tags stripped
-/// (KaTeX `<math>` MathML dropped), entities decoded, a space at every tag boundary and
-/// whitespace collapsed, since the index reads many blocks as one string.
+/// Visible text of a run of HTML: tags stripped (KaTeX `<math>` MathML dropped), entities
+/// decoded, a space at every tag boundary and whitespace collapsed.
 ///
-/// Sharing [`strip_tags_separated`] is what keeps the index honest: a hand-rolled `<`/`>`
-/// scan indexes KaTeX's MathML *and* its raw-TeX `<annotation>` alongside the visible
-/// glyphs, so every formula lands three times and leaks LaTeX into the index.
+/// Sharing [`strip_tags_separated`] is what keeps it honest: a hand-rolled `<`/`>` scan
+/// reads KaTeX's MathML *and* its raw-TeX `<annotation>` alongside the visible glyphs, so
+/// every formula lands three times and leaks LaTeX into the text.
 pub(crate) fn indexable_text(html: &str) -> String {
     decode(&strip_tags_separated(html))
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The text of ONE heading, for a search result's title: the TOC entry's own extraction
-/// ([`strip_tags`], no boundary at any tag), decoded and whitespace-collapsed like
-/// [`indexable_text`]. A heading is one run of text, so a tag inside it separates nothing:
-/// read with a boundary at each one, `$H_0$` came out `H 0` beside a TOC reading `H0`.
-pub(crate) fn heading_text(html: &str) -> String {
-    decode(&strip_tags(html))
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -62,7 +46,7 @@ mod tests {
         assert_eq!(decode("a &#8217 b"), "a &#8217 b");
     }
 
-    /// The index reads many blocks as one string, so a tag boundary must leave a space or
+    /// A run of blocks reads as one string, so a tag boundary must leave a space or
     /// two fields weld into one token — and KaTeX must contribute its glyphs once, not its
     /// MathML and raw TeX as well.
     #[test]
@@ -147,6 +131,55 @@ mod tests {
         assert_eq!(
             indexable_text("<pre><code>&lt;script&gt;kept&lt;/script&gt;</code></pre>"),
             "<script>kept</script>"
+        );
+    }
+
+    /// Code reads as the reader sees it. A space went in at every tag, and syntax
+    /// highlighting wraps each token in a `<span>`, so the text held `matplotlib . pyplot`
+    /// and `np . linspace ( 0 , 10 )`. Inline code in prose read `( exec.rs )` the same way.
+    #[test]
+    fn code_reads_with_its_tokens_joined() {
+        let doc = crate::render::render_document(
+            "Run it (`exec.rs`) now.\n\n```python\nimport matplotlib.pyplot as plt\n\
+             bins = np.linspace(0, 10, 12)\nplt.show()\n```\n\nAfter.\n",
+        );
+        let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
+        assert!(
+            html.contains("<span"),
+            "sanity: the fence is highlighted: {html}"
+        );
+        let text = indexable_text(&html);
+        for needle in [
+            "(exec.rs) now.",
+            "import matplotlib.pyplot as plt",
+            "np.linspace(0, 10, 12)",
+            "plt.show()",
+        ] {
+            assert!(text.contains(needle), "{needle:?} is split: {text}");
+        }
+        // A code block is still its own block: its first and last words do not weld onto
+        // the prose around it.
+        assert!(text.contains("now. import") && text.ends_with("plt.show() After."));
+    }
+
+    /// A diagram's source is not on the page: mermaid.js replaces the `<pre>` with the
+    /// drawing. The caption is the diagram's text the reader sees, so it stays.
+    #[test]
+    fn mermaid_source_is_not_text_but_its_caption_is() {
+        let doc = crate::render::render_document(
+            "Before.\n\n```{mermaid}\nflowchart LR\n  Alpha --> Beta\n```\n\n\
+             ```{mermaid}\n%%| label: fig-flow\n%%| fig-cap: The flowcaption.\n\
+             sequenceDiagram\n  A->>B: hi\n```\n\nAfter.\n",
+        );
+        let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
+        assert!(html.matches("class=\"mermaid\"").count() == 2, "{html}");
+        let text = indexable_text(&html);
+        for gone in ["flowchart", "Alpha", "Beta", "sequenceDiagram", "hi"] {
+            assert!(!text.contains(gone), "diagram source {gone:?} read: {text}");
+        }
+        assert!(
+            text.starts_with("Before. Figure 1") && text.ends_with("The flowcaption. After."),
+            "{text}"
         );
     }
 }

@@ -1,10 +1,7 @@
 //! Interaction pin for the "OSS docs maintainer" demand-probe persona (corpus/tarn/).
 //! Locks the feature *combinations* the single-feature corpus docs never exercise
-//! together: `.panel-tabset`s that lower to ARIA tabs with every panel present in the
-//! built HTML (offline-complete + search-indexable), a cross-PAGE guide->reference link
-//! that survives `.tmd`->`.html` rewrite, cross-page `@sec-` refs that number by chapter,
-//! and a full-text search index that spans the Guide and the Reference including
-//! tabset-nested, non-default-tab content. See
+//! together: a cross-PAGE guide->reference link that survives `.tmd`->`.html` rewrite and
+//! cross-page `@sec-` refs that number by chapter. See
 //! notes/2026-07-22-corpus-demand-probe-docs-maintainer.md for the findings this produced.
 
 mod common;
@@ -13,35 +10,6 @@ use taliesin_core::Site;
 
 fn tarn() -> Site {
     Site::discover(&corpus_dir().join("tarn"))
-}
-
-#[test]
-fn search_index_spans_guide_and_reference_including_every_subsection() {
-    let idx = tarn().search_index_json;
-    // The full-text index covers both a Guide page and a Reference page (cross-book search).
-    for url in [
-        "\"u\":\"install.html\"",
-        "\"u\":\"quickstart.html\"",
-        "\"u\":\"api-frame.html\"",
-    ] {
-        assert!(idx.contains(url), "page indexed ({url}): {idx}");
-    }
-    // A section's body is indexed WHOLE, so a command that lives in a `###` subsection two
-    // levels down is searchable from the palette without opening the page first.
-    for needle in [
-        "conda install",
-        "scoop install tarn",
-        "tarn query sales.csv",
-    ] {
-        assert!(
-            idx.contains(needle),
-            "tabset-panel content indexed (`{needle}`): {idx}"
-        );
-    }
-    assert!(
-        !idx.contains("</script"),
-        "raw </script must be neutralized: {idx}"
-    );
 }
 
 #[test]
@@ -190,30 +158,6 @@ fn the_rendered_number_the_toc_row_and_the_resolved_ref_agree() {
 }
 
 #[test]
-fn a_chapter_with_no_toc_still_gets_the_search_index() {
-    // The Cmd-K index global used to ride inside the TOC-gated script block while the Cmd-K
-    // BUTTON rendered unconditionally: the affordance was advertised and the index absent.
-    // Since item 76 (2026-07-27) NO book chapter carries a TOC, which makes this the shape
-    // of every chapter rather than of a short one — so the coupling matters more, not less.
-    // The rail's own absence is pinned in `book_has_no_rail_toc.rs`, not here.
-    let perf = tarn()
-        .render_page("performance.tmd")
-        .expect("performance renders");
-    assert!(
-        !perf.contains("id=\"TOC\""),
-        "a book chapter carries no TOC: {perf}"
-    );
-    assert!(
-        perf.contains("tali-search-btn"),
-        "the Cmd-K button renders on every book page"
-    );
-    assert!(
-        perf.contains("TALIESIN_SEARCH_URL"),
-        "…so the whole-book index must ship with it, TOC or not: {perf}"
-    );
-}
-
-#[test]
 fn the_appendix_is_unnumbered_and_the_definitions_render() {
     let glossary = tarn()
         .render_page("glossary.tmd")
@@ -234,109 +178,6 @@ fn the_appendix_is_unnumbered_and_the_definitions_render() {
     );
 }
 
-// --- SKIM-2 Ship A: the fields the Cmd-K outline groups + labels by ------------------
-// The grouping render itself is client JS and is NOT pinned here (it is covered by the
-// `web-client` jsconfig type-check plus manual browser verification). What IS pinned is the
-// producer contract it keys off: every section record must carry the page url, the anchor,
-// the level, the chapter number and its ancestor heading path, or the palette silently falls
-// back to a flat list with no way to notice.
-
-/// Every `{…}` object in the built index, as raw JSON text.
-fn index_records(idx: &str) -> Vec<&str> {
-    idx.split("},{")
-        .map(|r| {
-            r.trim_start_matches(['[', '{'])
-                .trim_end_matches([']', '}'])
-        })
-        .collect()
-}
-
-#[test]
-fn every_index_record_carries_the_fields_the_outline_groups_by() {
-    let idx = tarn().search_index_json;
-    let records = index_records(&idx);
-    assert!(
-        records.len() > 40,
-        "a 12-chapter book should index far more than its chapters: {}",
-        records.len()
-    );
-    for r in &records {
-        // `u` groups the rows under a page, `i` is the anchor a row navigates to, `l` is the
-        // indent depth. A record missing any of the three cannot be placed in the outline.
-        for field in ["\"u\":", "\"i\":", "\"l\":"] {
-            assert!(r.contains(field), "record lacks {field}: {r}");
-        }
-    }
-}
-
-#[test]
-fn a_numbered_chapters_records_carry_its_number_and_the_heading_path() {
-    let idx = tarn().search_index_json;
-    let records = index_records(&idx);
-    let grouping: Vec<&&str> = records
-        .iter()
-        .filter(|r| r.contains("\"u\":\"grouping.html\""))
-        .collect();
-    assert!(
-        grouping.len() > 4,
-        "grouping.tmd has three sections and two subsections: {grouping:?}"
-    );
-    // `c` numbers the chapter row. The page-title record carries the BARE title (the rendered
-    // section numbers live on headings), so without `c` the outline's chapter rows would be
-    // the only unnumbered thing in a numbered book.
-    for r in &grouping {
-        assert!(r.contains("\"c\":6"), "grouping.tmd is chapter 6: {r}");
-    }
-    // The indexed heading text carries the number the PAGE shows. Scoping the render numbers
-    // floats and theorems but not headings, so this needs `number_chapter_headings` and
-    // without it a reader cannot search the "6.2" they can see.
-    assert!(
-        grouping
-            .iter()
-            .any(|r| r.contains("\"t\":\"6.2 Aggregates that are not sums\"")),
-        "indexed headings carry their rendered section number: {grouping:?}"
-    );
-    // `h` is the ancestor path: absent on a top-level section (so a flat page's index is
-    // byte-identical to before), and on a nested one it names the rendered parent heading.
-    let nested: Vec<&&&str> = grouping.iter().filter(|r| r.contains("\"h\":")).collect();
-    assert_eq!(
-        nested.len(),
-        2,
-        "exactly the two `###` subsections are nested: {grouping:?}"
-    );
-    for r in &nested {
-        assert!(
-            r.contains("\"h\":\"6.2 Aggregates that are not sums\""),
-            "an ancestor path names the rendered (numbered) parent heading: {r}"
-        );
-    }
-}
-
-// --- SKIM-2 Ship B: the chapter drawer's per-chapter outline ------------------------
-// The drawer hydrates from this same index rather than a second artifact, so its coverage
-// question is a producer question: does every chapter contribute its own anchored headings,
-// including the chapters whose sections the PAGE never lists?
-
-#[test]
-fn a_below_toc_gate_chapters_sections_reach_the_drawer_outline() {
-    // `performance.tmd` sits under MIN_TOC_HEADINGS, so the page itself renders no TOC — it
-    // is exactly the chapter whose structure a reader can only get from the drawer. Its
-    // sections must therefore be in the index as SECTION records (`l` > 0); a page-title
-    // record alone would leave the drawer's toggle empty on the one chapter that needs it.
-    let idx = tarn().search_index_json;
-    let perf: Vec<&str> = index_records(&idx)
-        .into_iter()
-        .filter(|r| r.contains("\"u\":\"performance.html\""))
-        .collect();
-    for anchor in ["sec-perf-filter", "sec-perf-explain"] {
-        assert!(
-            perf.iter()
-                .any(|r| r.contains(&format!("\"i\":\"{anchor}\"")) && !r.contains("\"l\":0")),
-            "a below-TOC-gate chapter must still index {anchor} as a section: {perf:?}"
-        );
-    }
-}
-
 // `the_chapter_drawer_prints_an_absolute_prose_length` stood here until 2026-08-15. Its whole
 // subject — the drawer's per-chapter word count — is spec §9's cut #12, and the chain went
 // with it: the label, the `Chapter::words` field, and the include-expanding `word_count` pass
@@ -355,7 +196,7 @@ fn the_drawer_chapter_list_ships_no_button_server_side() {
         .render_page("grouping.tmd")
         .expect("grouping renders");
     // Scope to the emitted chapter LIST, not the whole page: the topbar's own Chapters/
-    // close/search buttons are real, correct `<button>` elements elsewhere on the same
+    // close buttons are real, correct `<button>` elements elsewhere on the same
     // page, so a whole-page `!contains("<button")` would fail unconditionally and prove
     // nothing about the list itself.
     let start = page
@@ -367,46 +208,5 @@ fn the_drawer_chapter_list_ships_no_button_server_side() {
         "the server must not emit a `<button>` in the chapter list — it is a plain list of \
          links with JS off, so a server-side button would be an affordance that cannot act: \
          {list}"
-    );
-}
-
-#[test]
-fn a_websites_index_carries_no_chapter_number() {
-    // `c` is emitted only for a book chapter, so a plain website's records are unchanged.
-    let site = Site::discover(&corpus_dir().join("tech-blog"));
-    assert!(
-        !site.search_index_json.contains("\"c\":"),
-        "a website has no chapters, so no record may claim one"
-    );
-}
-
-// --- SKIM-2 session 2: the index carries the WHOLE section ---------------------------
-
-#[test]
-fn a_long_sections_tail_is_searchable() {
-    // `filtering.tmd`'s "How nulls behave" runs past the old 1500-char BODY_CAP, and its
-    // most distinctive term sits in the LAST paragraph. Under the cap a reader searching a
-    // phrase they can see on the page got "No matches", with no signal to them or to the
-    // author that 15% of the book's prose was never indexed.
-    let idx = tarn().search_index_json;
-    assert!(
-        idx.contains("null-dropping-filter"),
-        "a term past the old cap must be indexed"
-    );
-    // Pin the shape, not just the term: the section's record is longer than the old cap, so
-    // a re-introduced cap fails here even if the term happened to move earlier.
-    let nulls = index_records(&idx)
-        .into_iter()
-        .find(|r| r.contains("\"i\":\"sec-filter-nulls\""))
-        .expect("the section is indexed");
-    let body = nulls
-        .split("\"b\":\"")
-        .nth(1)
-        .and_then(|b| b.split("\",\"").next())
-        .expect("record carries a body");
-    assert!(
-        body.chars().count() > 1500,
-        "the section's body is indexed whole ({} chars)",
-        body.chars().count()
     );
 }

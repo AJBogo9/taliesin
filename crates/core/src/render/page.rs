@@ -25,9 +25,6 @@ pub struct SiteCtx {
     /// Site `favicon:` resolved to a path relative to this page's depth (empty if
     /// none configured), emitted as `<link rel="icon">`.
     pub favicon: String,
-    /// JS that sets the `TALIESIN_SITE_ROOT`/`TALIESIN_PAGE_URL`/`TALIESIN_SEARCH_URL`
-    /// globals for a book's Cmd-K search; empty for a website and for a single doc.
-    pub search_index: String,
     /// The site's own name (`_site.yml` `title:`), for the `<title>` suffix; `""` if
     /// unset. Every inner page's `<title>` becomes "{page} · {site}" so a browser tab /
     /// search result names both — see [`title_with_site_suffix`].
@@ -543,7 +540,7 @@ pub fn render_doc_to_page(
         String::new()
     };
     // The scrollspy + mobile TOC sheet ride along only on pages that HAVE a TOC.
-    let spy_script = if toc.is_empty() {
+    let toc_script = if toc.is_empty() {
         String::new()
     } else {
         match &assets {
@@ -552,28 +549,6 @@ pub fn render_doc_to_page(
             AssetMode::External(_) => String::new(),
         }
     };
-    // Cmd-K is deliberately NOT gated on this page's TOC. In a book its button is part of
-    // the chrome and renders on every page, so gating the runtime + index on `toc` left any
-    // chapter under `MIN_TOC_HEADINGS` advertising a palette that opened with nothing in
-    // it. A book's only: a website page and a standalone document ship none (owner ruling
-    // 2026-11-13); the book's chrome is `book_chrome`.
-    let search_script = match site {
-        Some(s) if s.book_chrome.is_some() => {
-            let index = match s.search_index.as_str() {
-                "" => String::new(),
-                idx => format!("<script>{idx}</script>\n"),
-            };
-            match &assets {
-                // Inline: the per-page index (if any) followed by the palette runtime.
-                AssetMode::Inline { .. } => format!("{index}{}", search_scripts()),
-                // External: the palette runtime is in app.js; keep only the per-page index.
-                AssetMode::External(_) => index,
-            }
-        }
-        // A website page and a standalone document ship none (owner ruling 2026-11-13).
-        _ => String::new(),
-    };
-    let toc_script = format!("{search_script}{spy_script}");
     // The reading region is always a focusable `<main id="tali-main">`, emitted
     // server-side so the skip-to-content link (added in `assemble_html_page`) and
     // keyboard "skip the chrome" work with JS off. `tabindex="-1"` lets the skip link

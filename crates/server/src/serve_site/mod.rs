@@ -91,9 +91,9 @@ struct Project {
     /// before anything asked whether the front matter moved, so an atomic `title:` edit
     /// never reached the listing that shows it.
     ///
-    /// A digest rather than a re-discovery per save: discovery renders every page twice
-    /// (the cross-reference harvest and the search index), and a body edit, nearly every
-    /// save, leaves the digest untouched.
+    /// A digest rather than a re-discovery per save: discovery renders every page (the
+    /// cross-reference harvest), and a body edit, nearly every save, leaves the digest
+    /// untouched.
     records: Mutex<HashMap<PathBuf, Option<u64>>>,
     /// How many batches of saves have changed a script under the project ([`is_script`]),
     /// moved by [`reload_for_scripts`] under the `pages` lock.
@@ -742,7 +742,6 @@ async fn serve(target: Target, port: u16, open: bool) -> std::io::Result<()> {
     let router = Router::new()
         .route("/favicon.ico", get(favicon))
         .route(taliesin_core::PREVIEW_MERMAID_PATH, get(mermaid_lib_js))
-        .route("/search-index.js", get(search_index_js))
         .route("/ws", get(ws_handler))
         .fallback(page_or_asset)
         .with_state(project.clone());
@@ -828,35 +827,6 @@ async fn mermaid_lib_js() -> impl IntoResponse {
         ],
         taliesin_core::mermaid_min_js(),
     )
-}
-
-/// The full-text search index as a `search-index.js` script (assigns
-/// `window.TALIESIN_SEARCH_INDEX`), lazy-loaded by the Cmd-K palette on first open. Served
-/// as JS (not raw JSON) so the client can load it with a `<script>`, which also works
-/// under file:// for a built book opened from disk.
-async fn search_index_js(State(project): State<Arc<Project>>) -> axum::response::Response {
-    let (is_book, json) = {
-        let site = project.site.lock();
-        (site.is_book(), site.search_index_json.clone())
-    };
-    // A website has no search (owner ruling 2026-11-13), so the preview has no index to
-    // serve, matching the build that writes none.
-    if !is_book {
-        return axum::http::StatusCode::NOT_FOUND.into_response();
-    }
-    let json = if json.is_empty() {
-        "[]".to_string()
-    } else {
-        json
-    };
-    (
-        [(
-            axum::http::header::CONTENT_TYPE,
-            "text/javascript; charset=utf-8",
-        )],
-        format!("window.TALIESIN_SEARCH_INDEX={json};"),
-    )
-        .into_response()
 }
 
 /// Resolve a `GET` or `HEAD` to a page (rendered live) or a static asset under the root.
@@ -1125,13 +1095,6 @@ fn live_page_html(frame: &SiteFrame, dir: &Path, page: &Page, live: &LivePage) -
         js_str(&dir.to_string_lossy()),
     );
     let ws_path = format!("/ws?page={}&scripts={scripts}", encode_query(&page.rel));
-    // Cross-page Cmd-K search: point the palette at the lazy-loaded `search-index.js`
-    // (depth-relative, served at the root). Empty for a project with no index.
-    let search_cfg = if chrome.search_index.is_empty() {
-        String::new()
-    } else {
-        format!("{};", chrome.search_index)
-    };
     // Body links (author `.tmd` references) -> `.html`; chrome links already are.
     let body = taliesin_core::site::rewrite_tmd_links(body);
     // The site's configured favicon (depth-relative); else the dev server's own.
@@ -1158,17 +1121,11 @@ fn live_page_html(frame: &SiteFrame, dir: &Path, page: &Page, live: &LivePage) -
     let boot = protocol::boot_id();
     let drafts_global = &frame.drafts_global;
     let scripts_pre = format!(
-        "<script>{doc_global} {toc_flag} {search_cfg} {drafts_global} window.TALIESIN_SSR = true; window.TALIESIN_SSR_GEN = {generation}; window.TALIESIN_BOOT = {boot}; window.TALIESIN_WS_PATH = \"{ws_path}\";</script>"
+        "<script>{doc_global} {toc_flag} {drafts_global} window.TALIESIN_SSR = true; window.TALIESIN_SSR_GEN = {generation}; window.TALIESIN_BOOT = {boot}; window.TALIESIN_WS_PATH = \"{ws_path}\";</script>"
     );
-    // The cross-page TOC scrollspy + Cmd-K search (a book's only: the build ships no palette
-    // on a website, and the preview matches it), then the websocket client.
-    let search_script = if chrome.book_chrome.is_some() {
-        format!("<script>{}</script>\n", taliesin_core::SEARCH_JS)
-    } else {
-        String::new()
-    };
+    // The cross-page TOC scrollspy, then the websocket client.
     let scripts_post = format!(
-        "<script>{toc_spy}</script>\n{search_script}<script>\n{CLIENT_JS}\n</script>",
+        "<script>{toc_spy}</script>\n<script>\n{CLIENT_JS}\n</script>",
         toc_spy = taliesin_core::TOC_SPY_JS,
     );
     taliesin_core::assemble_html_page(&taliesin_core::PageParts {
@@ -1983,12 +1940,12 @@ fn spawn_watcher(project: Arc<Project>) {
         while let Some(first) = sig_rx.recv().await {
             let changed = gather(first, &mut sig_rx).await;
             // Guarded, like every other task that renders on the author's behalf. This one
-            // was not: `rebuild_project` re-discovers the project, re-derives the
-            // cross-reference registry and rebuilds the search index, and a panic in any of
-            // them unwound the only task draining `sig_rx`. The server stayed up and the
-            // page stayed served, so the preview did not visibly die — it silently stopped
-            // reacting to saves, which reads as "the tool is broken" rather than "this
-            // document is broken". Reporting it keeps the failure attached to the edit.
+            // was not: `rebuild_project` re-discovers the project and re-derives the
+            // cross-reference registry, and a panic in either unwound the only task draining
+            // `sig_rx`. The server stayed up and the page stayed served, so the preview did not
+            // visibly die: it silently stopped reacting to saves, which reads as "the tool is
+            // broken" rather than "this document is broken". Reporting it keeps the failure
+            // attached to the edit.
             if let Err(msg) = crate::serve::guarded(|| rebuild_project(&project, &changed)) {
                 crate::log::error(&format!("rebuild failed: {msg}"));
             }
@@ -2099,8 +2056,8 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
     // did: its listing card, its nav label, the prev/next either side of it, a book's
     // drawer label and every later chapter's number are all rendered by OTHER pages out of
     // `Site::pages`, which only discovery writes. Re-discovering rebuilds the
-    // cross-reference registry and the search index as a side effect, so the
-    // `refresh_xrefs` below is skipped then.
+    // cross-reference registry as a side effect, so the `refresh_xrefs` below is skipped
+    // then.
     //
     // A re-discovery (this, or a page added, renamed or deleted) reloads the tabs whose
     // chrome it moved and rebuilds every other open page. Discovery first, then the swap:
@@ -2270,21 +2227,6 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
     }
     for rel in to_rebuild {
         project.queue_build(rel);
-    }
-    // The Cmd-K index is GLOBAL (one `search-index.js` for every tab), so a per-page
-    // refresh keyed on the open tabs cannot keep it true: a renumbered figure would go stale
-    // in the fragments of every page nobody happens to have open, and Cmd-K would surface a
-    // snippet contradicting the page it links to. The index is rebuilt whole, and only on a
-    // real anchor move; a prose edit reaches the palette on the next discovery.
-    //
-    // Last, and on a copy of the site rather than under its lock: it renders every page, and
-    // the builds queued above, the pages a reader is watching, take that lock to render, so
-    // their ops waited behind a whole-project pass. Only this task writes the `Site`, so the
-    // copy is the site in force when it is put back.
-    if moved {
-        let mut site = project.site.lock().clone();
-        site.rebuild_search_index();
-        *project.site.lock() = site;
     }
 }
 

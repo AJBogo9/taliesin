@@ -105,8 +105,8 @@ fn refusal(headers: &axum::http::HeaderMap) -> Option<&'static str> {
 /// another port of this one (`same-site`: a site ignores the port), may NAVIGATE here: a
 /// link, a prefetch, or the editor companion's webview `<iframe>`, which is `cross-site`
 /// because the webview is its own origin. It may not load a response as part of itself.
-/// A browser runs a `<script src>` from any origin, and `/search-index.js` assigns every
-/// page's text, drafts included, to a global the including page can read.
+/// A browser loads a `<script src>`, an image or a stylesheet from any origin, so without
+/// this a page elsewhere could pull the preview's files, drafts included, into itself.
 ///
 /// `same-origin` is the preview's own page and `none` the address bar. No header means no
 /// browser, or one too old to send it. The websocket upgrade carries none either: the
@@ -208,12 +208,11 @@ mod tests {
     }
 
     /// Another site may navigate to the preview but not load it as part of itself. A
-    /// browser runs a `<script src>` from any origin, and `/search-index.js` assigns every
-    /// page's text, drafts included, to a global the including page reads: a page served
-    /// from `localhost:5128` read a draft's canary from a preview on `127.0.0.1` (audit
-    /// 2026-09-24, Part H), and so did one on another port of `127.0.0.1` (`same-site`, since
-    /// a site ignores the port). The header sets below are what Chrome sent, measured
-    /// 2026-09-24 against a logging stand-in for the preview.
+    /// browser runs a `<script src>` from any origin: a page served from `localhost:5128`
+    /// read a draft's canary from a preview on `127.0.0.1` through a script the preview
+    /// served (audit 2026-09-24, Part H), and so did one on another port of `127.0.0.1`
+    /// (`same-site`, since a site ignores the port). The header sets below are what Chrome
+    /// sent, measured 2026-09-24 against a logging stand-in for the preview.
     #[test]
     fn another_site_may_navigate_to_the_preview_but_not_include_it() {
         use axum::http::{HeaderMap, HeaderName, HeaderValue};

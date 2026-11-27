@@ -105,9 +105,9 @@ impl ProjectCache {
 /// exist. Making the editor's buffer lint site-aware needs the page registry: only it knows
 /// that `b.html` is a real page and whether the buffer is one, and it is what `siteMap`
 /// answers from. The registry is all it holds. A full `Site::discover` also builds the
-/// cross-reference numbers and the search index by rendering every page twice, and nothing
-/// here reads either; a save of any page misses this memo, so every save paid both passes,
-/// 309 ms at 500 pages with the server answering nothing meanwhile (audit 2026-09-24, F2).
+/// cross-reference numbers by rendering every page, and nothing here reads them; a save of
+/// any page misses this memo, so every save paid that pass with the server answering
+/// nothing meanwhile (audit 2026-09-24, F2).
 ///
 /// Validated by the same `(mtime, len)` stamps, so an edit to any page in the project (or to
 /// `_site.yml`) rebuilds it and nothing serves a stale registry. The buffer being edited is
@@ -596,10 +596,10 @@ mod tests {
 
     /// The page registry is all the LSP reads from its project (audit 2026-09-24, F2):
     /// `page_for_input`, the cross-page link check and `siteMap` read pages, config and
-    /// drafts, never the cross-reference numbers or the search index. Discovering those
-    /// renders every page twice, and a save of any page misses this memo, so every save paid
-    /// two whole-project render passes (309 ms at 500 pages, the LSP answering nothing
-    /// meanwhile). The cache holds the registry the full discovery would, and nothing else.
+    /// drafts, never the cross-reference numbers. Discovering those renders every page, and
+    /// a save of any page misses this memo, so every save paid a whole-project render pass
+    /// (the LSP answering nothing meanwhile). The cache holds the registry the full
+    /// discovery would, and nothing else.
     #[test]
     fn the_site_cache_holds_the_registry_without_rendering_a_page() {
         let root = fixture("registry");
@@ -618,14 +618,12 @@ mod tests {
         assert_eq!(rels(site), rels(&full));
         assert_eq!(site.excluded_drafts, full.excluded_drafts);
         assert_eq!(site.warnings, full.warnings);
-        // No render pass: no search index, and the targets carry no numbers (the harvest
-        // render is what numbers them). Which targets exist does come from the source, so
-        // the buffer lint can tell a valid cross-page reference from a broken one.
+        // No render pass: the targets carry no numbers (the harvest render is what numbers
+        // them). Which targets exist does come from the source, so the buffer lint can tell
+        // a valid cross-page reference from a broken one.
         assert!(
-            site.search_index_json.is_empty()
-                && site.xref_targets.values().all(|t| t.number.is_empty()),
-            "no render pass: search index {:?}, numbered targets {:?}",
-            site.search_index_json,
+            site.xref_targets.values().all(|t| t.number.is_empty()),
+            "no render pass: numbered targets {:?}",
             site.xref_targets
                 .iter()
                 .filter(|(_, t)| !t.number.is_empty())

@@ -667,8 +667,7 @@ impl<'a> FrontMatter<'a> {
     }
 
     /// Whether a render of this document emits a visible title block, and therefore
-    /// demotes every body heading one level so the page keeps a single `<h1>`. The search
-    /// index asks it too, of the source, to tell a titleless page's `# H1` from a section.
+    /// demotes every body heading one level so the page keeps a single `<h1>`.
     pub(crate) fn emits_title_block(&self) -> bool {
         !self.title_block_hidden() && self.text("title").is_some()
     }

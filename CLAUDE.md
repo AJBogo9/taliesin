@@ -96,8 +96,8 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
   src/site/        multi-page projects and books (its own CLAUDE.md maps it).
                    `Site::discover` is the project, `discover_document` a named document's
                    project scoped to it, `discover_registry` (the LSP's) renders nothing.
-                   The two whole-project render passes (`harvest_xref_numbers`, numbers and
-                   heading text only, and `search::build_sections`) fan out via
+                   The whole-project render pass (`harvest_xref_numbers`, numbers and
+                   heading text only) fans out via
                    `fanout::map_ordered`: results in PAGE order (duplicate labels are
                    "first definition wins", so completion order would make a build depend
                    on scheduling), and a panic propagates (`refresh_xrefs`'s all-or-nothing
@@ -168,7 +168,7 @@ editor/vscode/   the VS Code companion: NO language features (`src/client.ts` is
                  definition out of it back onto the `.tmd`).
                  **Add an editor feature in Rust, not here.**
 web-client/      browser scripts: client.js is the preview client (never ships in a
-                 build); search.js (Cmd-K) and toc-spy.js ship in built pages too
+                 build); toc-spy.js ships in built pages too
 corpus/          the real .tmd docs (the spec); cargo test renders them all
 notes/           backlog.md (open tasks) and DO-NOT-REBUILD.md, nothing else
 tools/           gates.sh, live-edit-bench/ (a workspace member), subset-fonts.sh

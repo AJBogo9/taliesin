@@ -1745,7 +1745,7 @@ impl AssetBundle {
 /// * The three conditional blobs are hashed here but **not** written, so a page has an
 ///   href to link; [`AssetBundle::write_conditional`] then writes whichever ones a page
 ///   actually did link (item 137).
-fn write_asset_bundle(out: &Path, with_search: bool) -> std::io::Result<AssetBundle> {
+fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
     use taliesin_core::hash::{fnv1a, fnv1a_bytes};
     let dir = out.join("_assets");
     let _ = std::fs::remove_dir_all(&dir); // own the lifecycle; clear stale hashes
@@ -1786,7 +1786,7 @@ fn write_asset_bundle(out: &Path, with_search: bool) -> std::io::Result<AssetBun
         "css",
         &taliesin_core::minify_css(&taliesin_core::shared_site_css_linked_fonts(&font_hrefs)),
     )?;
-    let app_js = named("app", "js", &taliesin_core::core_enhance_js(with_search))?;
+    let app_js = named("app", "js", &taliesin_core::core_enhance_js())?;
     // The KaTeX faces (T6, the math sibling of item 150): NAMED here because the math
     // sheet references them by hashed sibling name, but not written; they land beside
     // katex.css in `write_conditional`, so a prose-only project still ships no math
@@ -2044,7 +2044,7 @@ async fn build_site_async(
     // The shared framework CSS/JS, written once as content-hashed files under `_assets/`
     // (dedups what would otherwise be a copy inlined into every page); every page below
     // links to it instead of shipping its own inline blob.
-    let bundle = match write_asset_bundle(&out, site.is_book()) {
+    let bundle = match write_asset_bundle(&out) {
         Ok(b) => b,
         Err(e) => {
             let msg = format!("cannot write {}/_assets: {e}", out.display());
@@ -2164,18 +2164,6 @@ async fn build_site_async(
     let site = std::sync::Arc::try_unwrap(site).unwrap_or_else(|arc| (*arc).clone());
     let out = std::sync::Arc::try_unwrap(out).unwrap_or_else(|arc| (*arc).clone());
 
-    // Full-text search index, lazy-loaded by the Cmd-K palette (pages link to it via
-    // window.TALIESIN_SEARCH_URL rather than inlining it). Written as a `search-index.js`
-    // script that assigns window.TALIESIN_SEARCH_INDEX (not a raw `.json`): the client loads
-    // it with a <script>, which works under file:// too, so Cmd-K works from disk.
-    let mut search = "";
-    if !site.search_index_json.is_empty() && site.search_index_json != "[]" {
-        let js = format!("window.TALIESIN_SEARCH_INDEX={};", site.search_index_json);
-        match std::fs::write(out.join("search-index.js"), js) {
-            Ok(()) => search = "  ·  search-index.js",
-            Err(e) => log::warn(&format!("cannot write search-index.js: {e}")),
-        }
-    }
     // Self-contained `404.html` at the site root: most static hosts serve it for
     // any unknown path (root-absolute links inside, so it works at any depth). But
     // honor an author's own `404.tmd` — it already rendered to `out/404.html` in the
@@ -2290,9 +2278,6 @@ async fn build_site_async(
     keep.extend(site.pages.iter().map(|p| PathBuf::from(&p.url)));
     keep.extend(asset_paths.iter().cloned());
     keep.insert(PathBuf::from("404.html"));
-    if !site.search_index_json.is_empty() && site.search_index_json != "[]" {
-        keep.insert(PathBuf::from("search-index.js"));
-    }
     keep.extend(seo_written.iter().cloned());
     let swept = sweep_stale(&out, &keep);
     if swept > 0 {
@@ -2324,7 +2309,7 @@ async fn build_site_async(
     }
 
     let built = format!(
-        "{}  ·  {pages} page{}  ·  {assets} asset{}{search}{not_found}{seo_note}{}",
+        "{}  ·  {pages} page{}  ·  {assets} asset{}{not_found}{seo_note}{}",
         out.display(),
         if pages == 1 { "" } else { "s" },
         if assets == 1 { "" } else { "s" },
@@ -4087,7 +4072,7 @@ mod asset_bundle_tests {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
-        let bundle = write_asset_bundle(&dir, true).expect("write bundle");
+        let bundle = write_asset_bundle(&dir).expect("write bundle");
         // The vendored pair is conditional (item 137): named by `write_asset_bundle`, written
         // only for a build whose pages link them. This test is about the BYTES, so ask for
         // both and then read them.
@@ -4114,7 +4099,7 @@ mod asset_bundle_tests {
             "the {{js}}-cell libs were rewritten on the way to disk"
         );
         assert!(
-            read(&bundle.app_js) == taliesin_core::core_enhance_js(true),
+            read(&bundle.app_js) == taliesin_core::core_enhance_js(),
             "app.js should ship verbatim now that minify_js is gone"
         );
         // Control: CSS IS still minified, or the assertions above would pass just as well

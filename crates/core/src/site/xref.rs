@@ -296,12 +296,10 @@ pub fn xref_anchors_in(blocks: &[Block]) -> std::collections::HashSet<String> {
 }
 
 /// Resolve every cross-page xref marker in `blocks` against `targets`, as seen from
-/// `current_url`. The ONE definition of "apply the registry to a rendered page", shared by
-/// the page-render path ([`super::Site::resolve_cross_refs`]) and the search index
-/// ([`super::search::page_fragment`]) — a single-doc render cannot know a cross-page
-/// number, so anything that reads a rendered page's text must run this first or read a
-/// bare "Figure". The search index used to skip it, and its snippets contradicted the very
-/// pages they linked to.
+/// `current_url`. The ONE definition of "apply the registry to a rendered page", used by
+/// the page-render path ([`super::Site::resolve_cross_refs`]): a single-doc render cannot
+/// know a cross-page number, so anything that reads a rendered page's text must run this
+/// first or read a bare "Figure".
 pub(super) fn resolve_blocks(
     blocks: &mut [Block],
     targets: &HashMap<String, XrefTarget>,
