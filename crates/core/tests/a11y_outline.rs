@@ -14,7 +14,7 @@ use taliesin_core::diagnostics;
 /// counts as level 1: it is `blocks[0]` and its `<h1 class="title">` is the page's only
 /// `<h1>`, so an outline that ignores it is not the outline a reader navigates.
 fn outline(src: &str) -> Vec<u8> {
-    let doc = taliesin_core::render_document_scoped_with_site(src, Path::new("."), None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, Path::new("."), None);
     doc.blocks
         .iter()
         .filter_map(|b| {
@@ -28,7 +28,7 @@ fn outline(src: &str) -> Vec<u8> {
 }
 
 fn skips(src: &str) -> Vec<String> {
-    let doc = taliesin_core::render_document_scoped_with_site(src, Path::new("."), None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, Path::new("."), None);
     diagnostics::validate_a11y(&doc.blocks)
         .into_iter()
         .filter(|w| w.message.contains("heading level skips"))
@@ -57,8 +57,8 @@ fn a_titled_page_emits_a_contiguous_outline_whatever_level_it_is_rooted_at() {
         outline(&format!("{FM}### One\n\nText.\n\n#### Under\n\nText.\n")),
         vec![1, 2, 3]
     );
-    // A page whose shallowest heading is a body `# H1` (corpus/tarn carries one on
-    // purpose) still demotes by one, so the title keeps its sole `<h1>`.
+    // A page whose shallowest heading is a body `# H1` still demotes by one, so the title
+    // keeps its sole `<h1>`.
     assert_eq!(
         outline(&format!("{FM}## Early\n\nText.\n\n# Body H1\n\nText.\n")),
         vec![1, 3, 2]
@@ -118,7 +118,6 @@ fn the_heading_rule_counts_the_title_block_as_the_pages_h1() {
         &format!("{FM}## One\n\nText.\n"),
         Path::new("."),
         None,
-        None,
     );
     let title = doc.blocks[0].clone();
     assert!(
@@ -155,9 +154,8 @@ fn a_genuine_mid_document_skip_is_still_reported() {
 }
 
 #[test]
-fn every_book_in_the_repo_emits_a_contiguous_outline() {
-    // The measurement AP7-1 actually made, turned into a gate, over the corpus book that
-    // carries the awkward shapes.
+fn every_tech_blog_page_emits_a_contiguous_outline() {
+    // The measurement AP7-1 actually made, turned into a gate, over the real blog.
     //
     // The rule used to exempt decks wholesale (item 111), which meant two of these files
     // could not fail the walk however they were written. The slide-deck engine was cut on
@@ -166,8 +164,8 @@ fn every_book_in_the_repo_emits_a_contiguous_outline() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut pages = 0usize;
     let mut bad: Vec<String> = Vec::new();
-    for book in ["corpus/tarn"] {
-        let dir = root.join(book);
+    for project in ["corpus/tech-blog"] {
+        let dir = root.join(project);
         let mut stack = vec![dir.clone()];
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
@@ -181,7 +179,6 @@ fn every_book_in_the_repo_emits_a_contiguous_outline() {
                     let doc = taliesin_core::render_document_scoped_with_site(
                         &src,
                         p.parent().unwrap_or(&dir),
-                        None,
                         None,
                     );
                     pages += 1;
@@ -199,14 +196,14 @@ fn every_book_in_the_repo_emits_a_contiguous_outline() {
     }
     // An anti-vacuity guard against a broken walk, not a content floor: it exists so a
     // `read_dir` that silently returns nothing cannot make the real assertion below it pass
-    // forever. The walk finds 14 tarn pages (2026-10-25, after the two docs books went).
+    // forever.
     assert!(
         pages >= 10,
-        "the book walk found only {pages} pages the heading rule applies to"
+        "the walk found only {pages} pages the heading rule applies to"
     );
     assert!(
         bad.is_empty(),
-        "{} of {pages} book pages skip a heading level:\n  {}",
+        "{} of {pages} pages skip a heading level:\n  {}",
         bad.len(),
         bad.join("\n  ")
     );

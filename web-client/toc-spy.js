@@ -17,10 +17,8 @@
 
   // The activation line sits exactly where a clicked TOC link lands, which the browser
   // decides from the heading's own `scroll-margin-top`. Read that, rather than measuring
-  // a navbar: `.tali-site-nav` is the WEBSITE chrome and a book emits `.tali-book-topbar`
-  // instead, so querying the navbar returned 0 on every book page and the highlight
-  // lagged a whole section behind the reader. `scroll-margin-top` is already
-  // `--tali-nav-h + 1rem` under both chromes, and 1rem on a standalone page.
+  // a navbar, which a standalone page does not have. `scroll-margin-top` is
+  // `--tali-nav-h + 1rem` under the site chrome, and 1rem on a standalone page.
   var lineOffset = 16;
   // Sampled here, once per (re)init, not in `update()` — that runs every rAF while
   // scrolling and `getComputedStyle` forces a style flush.

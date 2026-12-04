@@ -159,9 +159,9 @@
        screenful on a laptop: enough that ordinary output is never boxed at all, small enough
        that a runaway cell cannot take the page's scrollbar hostage. Lifted in print. */
     --tali-output-max: 32rem;
-    /* One "dim behind an overlay" scrim for every modal/drawer/sheet backdrop, so the dimming
-       is set once instead of drifting per surface (it was .38/.42/.55 across site/base/deck
-       before those surfaces were folded down to site.css's book drawer).
+    /* One "dim behind an overlay" scrim for every modal/sheet backdrop, so the dimming is set
+       once instead of drifting per surface (it was .38/.42/.55 across site/base/deck). The
+       preview client's error overlay is the one reader left.
        A pure black alpha, theme-independent like the literals it replaces (a black scrim reads
        as "content is behind this" in light and dark alike). */
     --tali-scrim: rgba(0, 0, 0, .42);

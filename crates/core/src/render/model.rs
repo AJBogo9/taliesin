@@ -81,9 +81,7 @@ pub struct CellFigure {
     /// `#fig-…` anchor (when labelled), so `@fig-x` cross-references resolve.
     pub anchor: Option<String>,
     pub caption: Option<String>,
-    /// The number as displayed: chapter-scoped ("2.3") in a numbered book chapter, else
-    /// a flat count ("3"). Rendered verbatim, so the scoping decision stays with the
-    /// renderer that knows the chapter.
+    /// The number as displayed, a flat count ("3"), rendered verbatim.
     pub number: String,
 }
 
@@ -94,8 +92,8 @@ pub struct CellTable {
     pub anchor: Option<String>,
     pub caption: Option<String>,
     /// Assigned in document order (alongside Markdown tables) so the "Table N" the
-    /// caption shows matches what `@tbl-x` resolves to. Chapter-scoped ("2.3") in a
-    /// numbered book chapter, else a flat count ("3"); rendered verbatim.
+    /// caption shows matches what `@tbl-x` resolves to. A flat count ("3"), rendered
+    /// verbatim.
     pub number: String,
 }
 
@@ -148,7 +146,7 @@ pub struct Block {
     ///
     /// **Empty is a value, not a gap — read this before writing a new producer.** Nine
     /// call sites construct a `Block` that no line of `.tmd` produced (the References
-    /// section, the footnotes section, a book's generated TOC, "cite this"),
+    /// section, the footnotes section, "cite this"),
     /// and every one of them writes `String::new()` on purpose. It means "my content is
     /// gathered from lines scattered all over the document, so no single range is
     /// honest" — which is a different claim from "I forgot to thread the position
@@ -381,8 +379,8 @@ pub struct RenderedDoc {
     /// surface in the dev menu. Front-matter typo warnings are separate (the
     /// `frontmatter` linter runs off the source).
     pub warnings: Vec<Warning>,
-    /// Cross-reference anchor → its rendered number (`fig-x`→"3", a book `sec-x`→"2.1",
-    /// `tbl-x`, `eq-x`, `lst-x`). Only the RENDER knows figure/equation numbers (they're
+    /// Cross-reference anchor → its rendered number (`fig-x`→"3", `sec-x`, `tbl-x`, `eq-x`,
+    /// `lst-x`). Only the RENDER knows figure/equation numbers (they're
     /// assigned during emission), so a site build harvests this map per page to give
     /// CROSS-PAGE `@ref`s their number — the source-scan xref pass can't.
     pub xref_numbers: std::collections::HashMap<String, String>,

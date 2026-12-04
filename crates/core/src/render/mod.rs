@@ -134,7 +134,6 @@ pub fn render_document(src: &str) -> RenderedDoc {
         None,
         None,
         None,
-        None,
         false,
     )
 }
@@ -380,7 +379,7 @@ fn render_budget() -> Option<std::time::Duration> {
 /// channel as a broken ref, so the preview shows it, `check` exits non-zero, and a site
 /// build loses one page instead of the whole run.
 fn refused_render(warning: Warning) -> RenderedDoc {
-    let mut doc = render_internal_impl("", None, None, None, None, None, false);
+    let mut doc = render_internal_impl("", None, None, None, None, false);
     doc.warnings.push(warning);
     doc
 }
@@ -2209,7 +2208,6 @@ pub(crate) fn js_cell_head() -> String {
 // list stays complete + in load order (no separators — the fragments tile exactly).
 const CODE_ENHANCE_JS: &str = concat!(
     include_str!("../../assets/js/code-enhance/01-registry.js"),
-    include_str!("../../assets/js/code-enhance/04-focus-trap.js"),
     include_str!("../../assets/js/code-enhance/06-skip-link.js"),
     include_str!("../../assets/js/code-enhance/08-copy-buttons.js"),
     include_str!("../../assets/js/code-enhance/09-register.js"),
@@ -2270,7 +2268,7 @@ pub fn base_css() -> &'static str {
     BASE_CSS
 }
 
-/// The site-chrome stylesheet (nav, book chrome, listings, TOC), for tests that need
+/// The site-chrome stylesheet (nav, listings, TOC), for tests that need
 /// to assert a retired feature's CSS is gone without reaching into a full page render.
 pub fn site_css() -> &'static str {
     SITE_CSS
@@ -2911,8 +2909,8 @@ fn parse_table_caption(p_html: &str) -> Option<(String, Option<String>)> {
 /// (whose sections start at `<h2>`) still surfaces three levels instead of two.
 ///
 /// The candidates are the headings the render's walk emitted as blocks, which carry a
-/// `data-block-id`: a block that is one, and one folded into a `:::` div, which a book
-/// numbers as a section too. A heading in a quote or list item, a callout's title and a
+/// `data-block-id`: a block that is one, and one folded into a `:::` div. A heading in a
+/// quote or list item, a callout's title and a
 /// heading in cell output are none of them.
 fn toc_items(blocks: &[Block]) -> Vec<(u8, String, String)> {
     let all: Vec<(u8, String, String)> = blocks

@@ -36,7 +36,7 @@ pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
     // Images / social
     Term::new("image", "Social-card and listing thumbnail image path."),
     Term::new("image-alt", "Alt text for `image`."),
-    // Drafts: `draft: true` holds a page (or book chapter) out of the published build
+    // Drafts: `draft: true` holds a page out of the published build
     // (output, nav, listings); the live preview still shows it, badged.
     Term::new(
         "draft",
@@ -107,8 +107,7 @@ pub(crate) const HERO_KEYS: Vocab = Vocab(&[
 ]);
 
 /// The keys of one `hero.actions:` entry (`{ text, href, primary }`). A typo here used to
-/// be silent — the item parses, the button renders with no label or no link — which is the
-/// same failure shape the `chapters:` validator exists to prevent, so it warns.
+/// be silent — the item parses, the button renders with no label or no link — so it warns.
 pub(crate) const HERO_ACTION_KEYS: Vocab = Vocab(&[
     Term::new("text", "The button's visible label."),
     Term::new("href", "Where the button links."),
@@ -435,8 +434,7 @@ fn validate_listing_values(m: &serde_yaml::Mapping, block: &str, out: &mut Vec<W
 ///
 /// This vocabulary was unvalidated until 2026-08-02, and unlike a top-level key its typo
 /// is *silent and visible*: `hef:` renders a button that goes nowhere, `txt:` renders one
-/// with no label, and `check` stays green. That is the same failure shape as a typo'd
-/// chapter entry (`site::book`), and it earns the same diagnostic.
+/// with no label, and `check` stays green, so it earns a diagnostic.
 ///
 /// Located at the misspelled key, in a flow-style entry (`- { txt: Go }`, the form every
 /// real page uses) as in a block-style one; falls back to the `hero:` key when the key

@@ -18,8 +18,8 @@ pub(super) fn tmd_to_html(rel: &str) -> String {
 /// per level): the url is the page's file name, so it is percent-encoded
 /// ([`super::feed::percent_encode_path`]) before it is escaped, or a `#`, `?`, `%` or space
 /// in the name would end the path (`posts/p#1.html` links to `posts/p`). The one builder of
-/// a link to a page by its url: the brand, a listing card, the back link, a cross-page
-/// reference and the book drawer and pager all call it.
+/// a link to a page by its url: the brand, a listing card, the back link and a cross-page
+/// reference all call it.
 pub(super) fn page_href(up: &str, url: &str) -> String {
     format!("{up}{}", esc(&super::feed::percent_encode_path(url)))
 }
@@ -219,7 +219,7 @@ pub(super) fn join_rel(from_rel: &str, target: &str) -> String {
 /// Like [`join_rel`] but returns `None` when `target` climbs *above* the file's directory
 /// (`../` past the site root). A root-escaping link points at a sibling project the
 /// single-site registry can't see, so the cross-page link checker skips it rather than
-/// false-flag a legitimate cross-book link.
+/// false-flag a legitimate cross-project link.
 pub(super) fn join_rel_in_root(from_rel: &str, target: &str) -> Option<String> {
     if target.starts_with('/') {
         return Some(target.trim_start_matches('/').to_string());
@@ -463,8 +463,8 @@ mod tests {
             join_rel_in_root("index.html", "/abs.html").as_deref(),
             Some("abs.html")
         );
-        // A link climbing ABOVE the site root (a sibling book) is rejected, so the
-        // cross-page checker skips it rather than false-flag a legitimate cross-book link.
+        // A link climbing ABOVE the site root (a sibling project) is rejected, so the
+        // cross-page checker skips it rather than false-flag a legitimate cross-project link.
         assert_eq!(
             join_rel_in_root("index.html", "../internals/index.html"),
             None

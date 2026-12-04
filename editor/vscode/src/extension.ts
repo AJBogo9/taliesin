@@ -156,8 +156,8 @@ async function openPreview(context: vscode.ExtensionContext, resource?: vscode.U
 
   const binary = vscode.workspace.getConfiguration("taliesin").get<string>("path", "taliesin");
 
-  // Where the document is served inside its project. The server owns this: `.tmd`→`.html`,
-  // book chapter numbering and `index` handling all live in Rust, and a second implementation
+  // Where the document is served inside its project. The server owns this: `.tmd`→`.html`
+  // and `index` handling live in Rust, and a second implementation
   // here is what the LSP rewrite existed to delete. Anything that leaves us without a URL —
   // `taliesin/siteMap` unanswerable, or a document the project does not publish (a draft) —
   // falls back to the single-file preview rather than losing it.

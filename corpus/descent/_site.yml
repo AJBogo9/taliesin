@@ -1,4 +1,4 @@
-# A single-page website (no `chapters:`) — one long, interactive explainer.
+# A single-page website: one long, interactive explainer.
 # `url:` is deliberately omitted so the standalone build stays offline-clean (no
 # canonical/OG self-URL, avoiding the OFF-1 observation on a self-contained exhibit).
 title: "Gradient descent, by hand"

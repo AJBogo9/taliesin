@@ -468,21 +468,29 @@ fn folding_ranges_cover_heading_div_fence_and_front_matter() {
 ///
 /// A Wave 2 re-homing: the companion used to spawn `taliesin map --format json` for this
 /// answer, and that verb went with the machine-facing cut. The capability did not — it is
-/// what decides which chapter the preview opens at — so it moved onto the wire the companion
+/// what decides which page the preview opens at — so it moved onto the wire the companion
 /// already holds open. This is what is left of `map_cli.rs`'s coverage, kept because the
 /// answer is load-bearing for the preview and TypeScript must never re-derive it. It shared
 /// this session with `taliesin/mathCommands` until the symbol picker went on 2026-08-09.
 ///
-/// `corpus/demo-book` pins both halves in one list: `chapters:` fixes the order (the
-/// `.tmd`→`.html` mapping and book numbering that live in Rust), and `appendix.tmd` is
-/// `draft: true`, so a map that leaked it would open the preview at a page no build writes.
+/// The fixture pins both halves in one list: the `.tmd`→`.html` mapping that lives in
+/// Rust, and `appendix.tmd` is `draft: true`, so a map that leaked it would open the
+/// preview at a page no build writes.
 #[test]
 fn site_map_answers_over_the_wire() {
-    let root = std::fs::canonicalize(format!(
-        "{}/../../corpus/demo-book",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .expect("the demo-book fixture exists");
+    let dir = std::env::temp_dir().join(format!("tali-lsp-sitemap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("posts")).unwrap();
+    std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
+    for (file, front) in [
+        ("index.tmd", "title: Home"),
+        ("appendix.tmd", "title: Appendix\ndraft: true"),
+        ("methods.tmd", "title: Methods"),
+        ("posts/first.tmd", "title: First"),
+    ] {
+        std::fs::write(dir.join(file), format!("---\n{front}\n---\n\nText.\n")).unwrap();
+    }
+    let root = std::fs::canonicalize(&dir).unwrap();
     let uri = format!("file://{}", root.display());
     let input = format!(
         "{}{}{}{}{}",
@@ -510,14 +518,8 @@ fn site_map_answers_over_the_wire() {
     let urls: Vec<&str> = pages.iter().filter_map(|p| p["url"].as_str()).collect();
     assert_eq!(
         urls,
-        [
-            "index.html",
-            "intro.html",
-            "methods.html",
-            "results.html",
-            "summary.html"
-        ],
-        "pages follow `chapters:`, and the `draft: true` appendix is not one: {map}"
+        ["index.html", "methods.html", "posts/first.html"],
+        "every page in path order, and the `draft: true` appendix is not one: {map}"
     );
     // The companion looks its own document up by `rel`, so the pairing is the whole answer.
     assert_eq!(
@@ -526,6 +528,7 @@ fn site_map_answers_over_the_wire() {
             .find(|p| p["rel"] == "methods.tmd")
             .map(|p| p["url"].clone()),
         Some(serde_json::json!("methods.html")),
-        "a chapter's source path must resolve to its url: {map}"
+        "a page's source path must resolve to its url: {map}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
 }

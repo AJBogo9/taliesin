@@ -17,7 +17,7 @@ pub(crate) struct FrontInfo {
     pub(crate) listings: Vec<ListingSpec>,
     pub(crate) hero: Option<HeroSpec>,
     /// `draft: true`: held out of the published view (`DraftMode::Exclude`: `build` and
-    /// `--check-only`): no output, nav, listing or book-chapter entry, and the build reports
+    /// `--check-only`): no output, nav or listing entry, and the build reports
     /// it as "not published". The live preview (`DraftMode::Include`) keeps it, badged.
     pub(crate) draft: bool,
 }

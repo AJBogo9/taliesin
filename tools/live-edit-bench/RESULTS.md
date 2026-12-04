@@ -18,7 +18,9 @@
 > published per-save figure had no instrument for the watcher's debounce, rediscovery, the
 > edited page's own build, the search index a moved anchor rebuilds, the language server,
 > or a project large enough to show the per-page slope (audit 2026-09-24, F5). The
-> synthetic books (`write_synthetic_book`, 100 and 500 pages) give it that size.
+> synthetic books (100 and 500 pages) give it that size. The rows below were measured on
+> them; since books were cut on 2026-12-04 the bench writes a synthetic site of the same
+> shape (`write_synthetic_site`).
 >
 > **Best-of-twelve is the binary's job, not the reader's**, for the first table: `BEST_OF`
 > is a constant in `main.rs`. The cold-render row is deliberately exempt: only the first

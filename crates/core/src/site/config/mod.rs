@@ -23,7 +23,7 @@
 //! unknown config key.
 
 use super::*;
-use crate::suggest::{closest, hint};
+use crate::suggest::closest;
 
 /// The resolved project config — the single internal model every downstream
 /// consumer reads.
@@ -999,5 +999,4 @@ mod config_tests {
         let w: Vec<String> = w.iter().map(located).collect();
         assert!(w.is_empty(), "{w:?}");
     }
-
 }

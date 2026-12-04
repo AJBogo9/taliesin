@@ -20,14 +20,13 @@ __pycache__/
 
 # Built multi-page sites (taliesin build <dir> default output)
 _site/
-_book/
 
 # Persistent execution cache (rendered cell outputs, keyed by cumulative content
 # hash); regenerated on demand, like the build output above.
 _freeze/
 
 # Single-file `taliesin build <file>` output (and the extension resources it copies)
-# that lands beside its source — the `_site/`/`_book/` rules above only cover the
+# that lands beside its source — the `_site/` rule above only covers the
 # directory build. These are regenerable artifacts, not source; the `.tmd` and the
 # tracked `_extensions/` copies are the sources of truth.
 corpus/liquid-glass-slides/example.html

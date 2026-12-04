@@ -1,5 +1,5 @@
-//! The native flat `_site.yml` schema: parsing, `chapters:`-implies-book
-//! inference, the `icon:` shorthand, and typo validation.
+//! The native flat `_site.yml` schema: parsing, the `icon:` shorthand, and typo
+//! validation.
 
 use taliesin_core::Site;
 
@@ -23,7 +23,6 @@ fn native_flat_config_parses_nav_footer_and_icon() {
          footer:\n  left: \"© 2026\"\n  right:\n    - { icon: github, href: \"https://github.com/x\" }\n",
     );
     let site = Site::discover(&d.0);
-    assert!(!site.is_book(), "a config without chapters is a website");
     assert_eq!(site.config.title.as_deref(), Some("My Site"));
     assert_eq!(site.config.nav.left.len(), 1, "nav list -> left side");
     assert!(
@@ -112,17 +111,6 @@ fn the_retired_raw_injection_slots_are_inert_and_diagnosed() {
 }
 
 #[test]
-fn chapters_present_infers_a_book() {
-    let d = site("title: \"Bk\"\nchapters:\n  - index.tmd\n");
-    let site = Site::discover(&d.0);
-    assert!(
-        site.is_book(),
-        "chapters: present ⇒ a book, no type: needed"
-    );
-    assert_eq!(site.output_dir(), "_book");
-}
-
-#[test]
 fn unknown_native_key_is_warned_with_a_suggestion() {
     // `favicn` is a typo of `favicon`
     let d = site("title: \"S\"\nfavicn: x.svg\n");
@@ -169,7 +157,6 @@ fn legacy_shaped_config_is_no_longer_parsed_and_warns() {
         "project:\n  type: website\nwebsite:\n  title: \"Old\"\n  navbar:\n    left:\n      - { text: Home, href: index.tmd }\n",
     );
     let site = Site::discover(&d.0);
-    assert!(!site.is_book());
     assert_eq!(
         site.config.title, None,
         "a nested `website.title` must not be parsed by the native schema"

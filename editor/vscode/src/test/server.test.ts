@@ -67,7 +67,7 @@ test("a preview that spawns but never answers is killed, not abandoned", async (
 // Item 150 §1. A site preview serves a PROJECT while the author is editing a file inside it,
 // so the thing to serve and the directory to serve it from are no longer the same path with
 // `dirname` applied. `start` used to derive the cwd from the target, which is only right for
-// a single file; a book chapter must spawn `preview <root>` while the cwd stays the root too,
+// a single file; a page of a site must spawn `preview <root>` while the cwd stays the root too,
 // and a caller that gets those two confused would serve the wrong tree.
 test("start serves the target it is handed, from the cwd it is handed", async (t) => {
   if (process.platform === "win32") {

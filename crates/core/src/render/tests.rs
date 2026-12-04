@@ -315,7 +315,7 @@ fn title_block_in_site_by_ada(src: &str) -> String {
         authors: vec![crate::author::Author::named("Ada Lovelace")],
         ..SiteDefaults::default()
     };
-    let doc = render_document_scoped_with_site(src, &std::env::temp_dir(), None, Some(&site));
+    let doc = render_document_scoped_with_site(src, &std::env::temp_dir(), Some(&site));
     doc.blocks
         .iter()
         .find(|b| b.id == "tali-title-block")
@@ -2589,16 +2589,6 @@ fn the_dev_menu_toggle_is_wired_in_the_preview_client_not_the_head_script() {
 }
 
 #[test]
-fn assembled_page_ships_focus_trap() {
-    let page = render_html_page("# Title\n\n![alt](x.png)\n", "doc");
-    // The shared modal focus-trap utility (lightbox / reader menu / Cmd-K) ships in the page.
-    assert!(
-        page.contains("taliFocusTrap"),
-        "modal focus-trap utility not shipped in the assembled page"
-    );
-}
-
-#[test]
 fn toc_page_lists_headings_with_anchor_links() {
     // Top-level `toc:` — the form the guide teaches. (This fixture used the Quarto
     // `format: html: toc:` shape, which only worked because `detect_toc` trimmed before
@@ -2644,7 +2634,6 @@ fn missing_bibliography_file_warns() {
     let doc = render_document_scoped_with_site(
         "---\ntitle: X\nbibliography: nope.bib\n---\n\nSee [@k].\n",
         std::path::Path::new("/taliesin-nonexistent-dir"),
-        None,
         None,
     );
     assert!(
@@ -2954,7 +2943,6 @@ fn input_slider_shortcode_emits_reactive_control() {
         "{{< input name=\"k\" type=\"slider\" min=\"1\" max=\"10\" value=\"3\" label=\"k\" >}}\n",
         std::path::Path::new("."),
         None,
-        None,
     );
     let h = doc.body_html();
     assert!(h.contains("class=\"tali-input\""), "wrapper: {h}");
@@ -2979,14 +2967,10 @@ fn tali_input_block_id(h: &str) -> String {
 fn input_control_id_is_position_independent() {
     let p = std::path::Path::new(".");
     let input = "{{< input name=\"rate\" type=\"slider\" min=\"0\" max=\"20\" value=\"8\" >}}\n";
-    let top = render_document_scoped_with_site(input, p, None, None).body_html();
-    let shifted = render_document_scoped_with_site(
-        &format!("A leading paragraph.\n\n{input}"),
-        p,
-        None,
-        None,
-    )
-    .body_html();
+    let top = render_document_scoped_with_site(input, p, None).body_html();
+    let shifted =
+        render_document_scoped_with_site(&format!("A leading paragraph.\n\n{input}"), p, None)
+            .body_html();
     // The control id is derived from the reactive name, not the source line, so it is the
     // same whether the input sits at the top or is shifted down by an edit above.
     assert!(
@@ -3011,7 +2995,7 @@ fn duplicate_input_names_get_deduped_control_ids() {
     let p = std::path::Path::new(".");
     let h = render_document_scoped_with_site(
         "{{< input name=\"rate\" type=\"slider\" >}}\n\n{{< input name=\"rate\" type=\"slider\" >}}\n",
-        p, None, None,
+        p, None,
     )
     .body_html();
     // Two controls can bind the same reactive name (e.g. the same control on two slides);
@@ -3030,7 +3014,6 @@ fn input_shortcode_other_types_emit_their_native_control() {
         "{{< input name=\"n\" type=\"number\" step=\"0.1\" >}}\n",
         p,
         None,
-        None,
     )
     .body_html();
     assert!(num.contains("type=\"number\"") && num.contains("step=\"0.1\""));
@@ -3043,7 +3026,6 @@ fn input_shortcode_other_types_emit_their_native_control() {
         "{{< input name=\"on\" type=\"checkbox\" value=\"true\" >}}\n",
         p,
         None,
-        None,
     )
     .body_html();
     assert!(
@@ -3055,7 +3037,6 @@ fn input_shortcode_other_types_emit_their_native_control() {
         "{{< input name=\"q\" type=\"text\" value=\"hi\" >}}\n",
         p,
         None,
-        None,
     )
     .body_html();
     assert!(tx.contains("type=\"text\"") && tx.contains("value=\"hi\""));
@@ -3063,7 +3044,6 @@ fn input_shortcode_other_types_emit_their_native_control() {
     let sel = render_document_scoped_with_site(
         "{{< input name=\"c\" type=\"select\" options=\"a,b,c\" value=\"b\" >}}\n",
         p,
-        None,
         None,
     )
     .body_html();
@@ -3557,98 +3537,6 @@ fn sepia_is_gone_from_every_theme_surface() {
     );
 }
 
-/// Floats (figures/tables/equations/listings) scope their numbers to a numbered book
-/// chapter automatically: "Figure 2.1" is chapter 2's first figure, so a cross-chapter
-/// `@fig-` ref is unambiguous. There is no knob to set, and theorems follow the same
-/// rule via the same helper.
-#[test]
-fn book_chapter_scopes_figure_numbers() {
-    let doc = render_document_scoped_with_site(
-        "![A fit.](fit.png){#fig-fit}\n\n![A second.](b.png){#fig-two}\n\nSee @fig-fit.\n",
-        std::path::Path::new("."),
-        Some(2),
-        None,
-    );
-    let body = doc.body_html();
-    assert!(
-        body.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;2.1</span>: A fit.</figcaption>"),
-        "the first figure in chapter 2 numbers as 2.1: {body}"
-    );
-    assert!(
-        body.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;2.2</span>: A second.</figcaption>"),
-        "the second as 2.2: {body}"
-    );
-    assert!(
-        body.contains("<a href=\"#fig-fit\" class=\"tali-xref\">Figure&nbsp;2.1</a>"),
-        "the in-page ref agrees with the chapter-scoped number: {body}"
-    );
-}
-
-/// The other three float kinds scope to the chapter too, each off its own counter: a
-/// chapter's first equation/listing/table reads "2.1", never a flat "1".
-#[test]
-fn book_chapter_scopes_equation_listing_and_table_numbers() {
-    let doc = render_document_scoped_with_site(
-        "$$ x = 1 $$ {#eq-one}\n\n\
-         ```{python}\n#| label: lst-demo\n#| lst-cap: My listing\nx = 1\n```\n\n\
-         | a | b |\n|---|---|\n| 1 | 2 |\n\n: My caption {#tbl-data}\n\n\
-         See @eq-one, @lst-demo and @tbl-data.\n",
-        std::path::Path::new("."),
-        Some(2),
-        None,
-    );
-    let body = doc.body_html();
-    assert!(
-        body.contains("<span class=\"tali-eqn-number\">(2.1)</span>"),
-        "the chapter's first equation numbers as (2.1): {body}"
-    );
-    assert!(
-        body.contains("Listing&nbsp;2.1</span>: My listing"),
-        "the chapter's first listing numbers as 2.1: {body}"
-    );
-    assert!(
-        body.contains("<caption><span class=\"tali-caption-label\">Table&nbsp;2.1</span>: My caption</caption>"),
-        "the chapter's first table numbers as 2.1: {body}"
-    );
-    for (anchor, label) in [
-        ("eq-one", "Equation&nbsp;2.1"),
-        ("lst-demo", "Listing&nbsp;2.1"),
-        ("tbl-data", "Table&nbsp;2.1"),
-    ] {
-        assert!(
-            body.contains(&format!(
-                "<a href=\"#{anchor}\" class=\"tali-xref\">{label}</a>"
-            )),
-            "the @{anchor} ref agrees with the chapter-scoped number: {body}"
-        );
-    }
-}
-
-/// Outside a numbered book chapter (a blog post, a standalone page) there is no chapter
-/// to scope to, so floats keep flat numbering: "Figure 1" never becomes "Figure .1".
-#[test]
-fn floats_stay_flat_outside_a_book_chapter() {
-    let doc = render_document_scoped_with_site(
-        "![A fit.](fit.png){#fig-fit}\n\n$$ x = 1 $$ {#eq-one}\n\nSee @fig-fit and @eq-one.\n",
-        std::path::Path::new("."),
-        None,
-        None,
-    );
-    let body = doc.body_html();
-    assert!(
-        body.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;1</span>: A fit.</figcaption>"),
-        "no chapter context keeps flat figure numbering: {body}"
-    );
-    assert!(
-        body.contains("<span class=\"tali-eqn-number\">(1)</span>"),
-        "no chapter context keeps flat equation numbering: {body}"
-    );
-    assert!(
-        body.contains("<a href=\"#fig-fit\" class=\"tali-xref\">Figure&nbsp;1</a>"),
-        "the flat ref agrees: {body}"
-    );
-}
-
 #[test]
 fn strip_tags_is_quote_aware() {
     // A `>` inside a quoted attribute value must not end the tag early, else the
@@ -4119,13 +4007,13 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
     // status literals were banned here outright even while they were exempt above; now that
     // the exemption is gone they are simply on BANNED and this reads it directly.
     //
-    // `_site/` and `_book/` are skipped: committed build output carries the OLD palette by
+    // `_site/` is skipped: committed build output carries the OLD palette by
     // design and is not edited by hand.
     let mut tmd = Vec::new();
     collect_tmd(&root.join("corpus"), &mut tmd);
     tmd.sort();
     assert!(
-        tmd.len() > 60,
+        tmd.len() > 40,
         "only {} `.tmd` files found — the document sweep broke, and an empty gate passes \
          forever",
         tmd.len()
@@ -4304,16 +4192,14 @@ fn the_chrome_margins_are_on_the_spacing_scale_too() {
             "`calc({expr})` uses {factor}U, which is not on the scale {SCALE:?}"
         );
     }
-    // A hover that sets a colour the element already has is a rule that does nothing. Both of
-    // these set `--tali-link` on an element already at `--tali-fg`, and the two tokens hold
-    // the same value in BOTH palettes — so they were silent no-ops in every theme.
-    for sel in [".tali-nav-brand:hover", ".tali-book-brand:hover"] {
-        assert!(
-            !SITE_CSS.contains(sel),
-            "`{sel}` sets --tali-link on an element already at --tali-fg, and the two tokens \
-             are the same value in both palettes: it changes nothing"
-        );
-    }
+    // A hover that sets a colour the element already has is a rule that does nothing. This
+    // one set `--tali-link` on an element already at `--tali-fg`, and the two tokens hold the
+    // same value in BOTH palettes — so it was a silent no-op in every theme.
+    assert!(
+        !SITE_CSS.contains(".tali-nav-brand:hover"),
+        "`.tali-nav-brand:hover` sets --tali-link on an element already at --tali-fg, and the \
+         two tokens are the same value in both palettes: it changes nothing"
+    );
 }
 
 /// Spec §15.2: the landing page is an editorial masthead and prose. The masthead form already
@@ -4384,83 +4270,6 @@ fn the_landing_page_is_a_masthead_and_prose() {
             "`.hero-eyebrow` still carries `{banned}` on text the author wrote"
         );
     }
-}
-
-/// The book drawer stops carrying its own type scale and its own clock.
-///
-/// `.tali-book-part` was `.76rem/700/.04em/uppercase` and `.tali-book-part-nested` a variation
-/// on it, tracked caps in a theme that tracks nothing. And they hold `parts:` names, which the
-/// author wrote, so the answer is the serif.
-#[test]
-fn the_drawer_speaks_in_the_themes_two_voices_and_one_clock() {
-    // One duration. `.16s` was a second clock on the one surface that animates.
-    let durations: std::collections::BTreeSet<&str> = SITE_CSS
-        .split("animation:")
-        .skip(1)
-        .filter_map(|s| s.split(';').next())
-        .flat_map(|s| s.split_whitespace())
-        .filter(|w| {
-            w.ends_with('s')
-                && w.chars()
-                    .next()
-                    .is_some_and(|c| c.is_ascii_digit() || c == '.')
-        })
-        .collect();
-    assert!(
-        durations.is_empty(),
-        "site.css animates for {durations:?}; the one duration is var(--tali-dur)"
-    );
-    // A `parts:` name is the author's word, so it is the serif.
-    let rule_of = |sel: &str| -> String {
-        SITE_CSS
-            .split_once(sel)
-            .unwrap_or_else(|| panic!("{sel} exists"))
-            .1
-            .split_once('}')
-            .expect("the rule is closed")
-            .0
-            .to_string()
-    };
-    let part = rule_of(".tali-book-part {");
-    for banned in ["text-transform", "letter-spacing"] {
-        assert!(
-            !part.contains(banned),
-            "`.tali-book-part` still carries `{banned}`, on a label the AUTHOR wrote (`parts:`)"
-        );
-    }
-    // The nested variant keeps its rule — `chrome.rs` emits the class, so deleting the rule
-    // would render a nested part flat — but it may only INDENT. Depth is an indent; a second
-    // size and weight for it was the sixth voice.
-    let nested = rule_of(".tali-book-part-nested {");
-    for banned in [
-        "font-size",
-        "font-weight",
-        "text-transform",
-        "letter-spacing",
-    ] {
-        assert!(
-            !nested.contains(banned),
-            "`.tali-book-part-nested` sets `{banned}`: a nested part is a part, indented"
-        );
-    }
-
-    // A part heads the chapters under it, so it may not be SMALLER than them. Found in a
-    // render, not by reading the rules: dropping the old `.76rem` bold-uppercase label into
-    // the serif at `.92rem` put a part at 14.72px above chapters at 15.2px, which is the
-    // hierarchy upside down. Nothing static said so, because each rule was individually
-    // fine — this compares the PAIR, which is the only way to see it.
-    let part_px = rem_px(
-        declaration_in(SITE_CSS, ".tali-book-part {", "font-size").expect("a part has a size"),
-    );
-    let chapter_px = rem_px(
-        declaration_in(SITE_CSS, ".tali-book-chapter {", "font-size")
-            .expect("a chapter row has a size"),
-    );
-    assert!(
-        part_px >= chapter_px,
-        "a part heading is {part_px}px against chapters at {chapter_px}px: a part heads the \
-         chapters under it and cannot read as a level below them"
-    );
 }
 
 /// A listing is a ruled list. A "card" in this theme is a box with radius 0, no ground and no
@@ -4541,46 +4350,20 @@ fn a_listing_is_a_ruled_list_and_cut_12_landed() {
     }
 }
 
-/// The website navbar and the book topbar are ONE bar with two garnishes.
-///
-/// They were two byte-identical rules whose inner boxes differed by one padding value, and
-/// they had already drifted: the book bar is 3px shorter than the website bar for no recorded
-/// reason, while `--tali-nav-h` — the offset every `[data-block-id]` scroll-margin and the
-/// sticky TOC read — was declared 3.25rem on one body and 3rem on the other, so a jumped-to
-/// heading cleared the bar by a different amount in a book than on a site.
+/// The sticky bar has one height, `--tali-nav-h`: the offset every `[data-block-id]`
+/// scroll-margin and the sticky TOC read.
 ///
 /// And the bar is OPAQUE. `color-mix(… 88%, transparent)` is the residue of a glassmorphic bar
 /// after Plan 1 deleted its backdrop-filter; without the blur it is not a translucency effect,
 /// it is body text scrolling visibly through the chrome.
 #[test]
-fn the_two_sticky_bars_are_one_rule_and_the_bar_is_opaque() {
+fn the_sticky_bar_is_opaque_and_has_one_height() {
     assert!(
         !SITE_CSS.contains("88%, transparent"),
         "a sticky bar over scrolling prose is opaque: the blur that made translucency \
          legible was deleted in Plan 1 and only the transparency was left behind"
     );
-    assert!(
-        SITE_CSS.contains(":is(.tali-site-nav, .tali-book-topbar)"),
-        "the two bars share one rule"
-    );
-    assert!(
-        SITE_CSS.contains(":is(.tali-nav-inner, .tali-book-topbar-inner)"),
-        "the two inner boxes share one rule"
-    );
-    // Neither may re-declare the shared properties on its own afterwards. Matched as a
-    // SOLITARY selector opening a rule, not as a bare substring: the `forced-colors: active`
-    // block names both classes in one selector list, which is the two bars agreeing rather
-    // than a second definition of either, and a substring needle called that a violation.
-    for sel in [".tali-site-nav", ".tali-book-topbar"] {
-        let solitary = format!("{sel} {{");
-        for line in SITE_CSS.lines() {
-            assert!(
-                !line.trim_start().starts_with(&solitary),
-                "`{solitary}` is a second definition of a bar that now has one: {line}"
-            );
-        }
-    }
-    // One bar, one height. The token both `scroll-margin-top` rules read must agree.
+    // One bar, one height.
     let heights: std::collections::BTreeSet<&str> = SITE_CSS
         .split("--tali-nav-h:")
         .skip(1)
@@ -4859,7 +4642,7 @@ fn the_dev_menu_lost_the_five_panels_spec_8_deletes() {
     );
 }
 
-/// Every `.tmd` under `dir`, skipping committed build output (`_site/`, `_book/`) and the
+/// Every `.tmd` under `dir`, skipping committed build output (`_site/`) and the
 /// freeze cache.
 #[cfg(test)]
 fn collect_tmd(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -4874,7 +4657,7 @@ fn collect_tmd(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             .to_string_lossy()
             .to_string();
         if p.is_dir() {
-            if !matches!(name.as_str(), "_site" | "_book" | "_freeze" | ".git") {
+            if !matches!(name.as_str(), "_site" | "_freeze" | ".git") {
                 collect_tmd(&p, out);
             }
         } else if name.ends_with(".tmd") {
@@ -4987,18 +4770,15 @@ fn the_geometry_scale_is_one_radius_no_shadows_one_duration() {
 /// **base.css dropped out of the per-sheet loop 2026-08-03**, visual minimalism pass: its only
 /// two dimmed-overlay surfaces, the lightbox and the mobile TOC sheet, were both deleted (the
 /// second in the same pass that added this note), and nothing else in base.css is a full-screen
-/// modal backdrop. The deck's share modal left with the deck engine on 2026-08-08, so
-/// site.css's book drawer is the last backdrop the token single-sources.
+/// modal backdrop. The deck's share modal left with the deck engine on 2026-08-08, and
+/// site.css's book drawer with books on 2026-12-04, so the preview client's error overlay
+/// is the one reader left.
 #[test]
 fn overlay_backdrops_share_the_scrim_token() {
     assert_eq!(
         TOKENS_CSS.matches("--tali-scrim:").count(),
         1,
         "--tali-scrim must be defined exactly once, in tokens.css :root"
-    );
-    assert!(
-        SITE_CSS.contains("var(--tali-scrim)"),
-        "site.css's overlay backdrop must reference var(--tali-scrim)"
     );
     assert!(
         !SITE_CSS.contains("rgba(0, 0, 0, .38)"),
@@ -5283,27 +5063,6 @@ fn listing_card_gets_a_focus_visible_affordance() {
 }
 
 #[test]
-fn same_page_sec_ref_uses_hierarchical_number_in_a_chapter() {
-    // Batch 4: inside a book chapter, a SAME-PAGE `@sec-` must show the same
-    // hierarchical number its target heading visibly shows (e.g. "2.2"), not the
-    // flat sequential `sec_count` ("1") that contradicts it.
-    use std::path::Path;
-    let src =
-        "See @sec-y.\n\n## First\n\n## Second {#sec-y}\n\n### Deep {#sec-z}\n\nAlso @sec-z.\n";
-    let doc = render_document_scoped_with_site(src, Path::new("."), Some(2), None);
-    let body = doc.body_html();
-    // `## Second` is the 2nd h2 of chapter 2 -> 2.2; `### Deep` is its first h3 -> 2.2.1.
-    assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;2.2</a>"),
-        "same-page @sec-y should be 2.2, got: {body}"
-    );
-    assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;2.2.1</a>"),
-        "same-page @sec-z should be 2.2.1, got: {body}"
-    );
-}
-
-#[test]
 fn unterminated_fence_warns_located() {
     // Batch 5: a `:::` open with no matching close silently dropped its wrapper. It
     // must raise a click-to-source warning at the open line, and still render the
@@ -5370,17 +5129,16 @@ fn heading_consumed_as_callout_title_keeps_its_anchor_id() {
 }
 
 #[test]
-fn same_page_sec_ref_stays_flat_without_a_chapter() {
-    // A chapterless doc (single doc / website page) keeps the flat sequential
-    // numbering — it has no hierarchical chapter to scope to.
+fn same_page_sec_refs_number_flat() {
+    // A same-page `@sec-` reads the flat sequential number of its labelled heading.
     use std::path::Path;
     let src = "See @sec-a and @sec-b.\n\n## One {#sec-a}\n\n## Two {#sec-b}\n";
-    let doc = render_document_scoped_with_site(src, Path::new("."), None, None);
+    let doc = render_document_scoped_with_site(src, Path::new("."), None);
     let body = doc.body_html();
     assert!(
         body.contains("class=\"tali-xref\">Section&nbsp;1</a>")
             && body.contains("class=\"tali-xref\">Section&nbsp;2</a>"),
-        "chapterless @sec- refs stay flat 1,2, got: {body}"
+        "same-page @sec- refs number flat 1,2, got: {body}"
     );
 }
 
@@ -5444,18 +5202,6 @@ fn leading_h1_text_reads_only_a_first_level_one_heading() {
     assert_eq!(h1("## Hello\n"), None);
     assert_eq!(h1("Prose\n\n# Hello\n"), None);
     assert_eq!(h1(""), None);
-    // A book chapter built alone is numbered as its book numbers it, so its heading opens
-    // with the number span; the page title is still the heading's text, as in the book
-    // build (`<title>1 Chapter One</title>` before the fix).
-    let mut blocks = super::render_document("# Chapter One\n").blocks;
-    let at = blocks[0].html.find('>').unwrap() + 1;
-    blocks[0]
-        .html
-        .insert_str(at, &crate::site::section_number_span("1"));
-    assert_eq!(
-        super::leading_h1_text(&blocks).as_deref(),
-        Some("Chapter One")
-    );
 }
 
 #[test]
@@ -5484,7 +5230,7 @@ fn h5_and_h6_are_not_dimmer_than_body_text() {
 #[test]
 fn print_un_collapses_the_nested_toc_lists() {
     // SKIM-1: on screen `#TOC ul ul` is hidden and the scrollspy expands only the active
-    // branch. On paper there is no scrollspy and no active section, so a printed chapter
+    // branch. On paper there is no scrollspy and no active section, so a printed page
     // showed 2 of 8 entries and silently dropped the rest.
     // base.css has several `@media print` blocks; the rule may live in any of them.
     assert!(
@@ -5498,10 +5244,9 @@ fn print_un_collapses_the_nested_toc_lists() {
 
 #[test]
 fn the_scrollspy_derives_its_line_from_scroll_margin_not_the_website_navbar() {
-    // SKIM-1: `line()` measured `.tali-site-nav`, which is the WEBSITE chrome — a book
-    // emits `.tali-book-topbar` instead, so the query returned 0 on every book page and
-    // the highlight lagged a whole section. `scroll-margin-top` is already correct under
-    // both chromes (and on a standalone page).
+    // SKIM-1: `line()` measured `.tali-site-nav`, so the query returned 0 on any page
+    // without that navbar and the highlight lagged a whole section. `scroll-margin-top` is
+    // correct under the site chrome and on a standalone page.
     // Match the CODE, not the word: the explanatory comment names the old selector.
     assert!(
         !TOC_SPY_JS.contains("querySelector(\".tali-site-nav\")"),
@@ -5513,7 +5258,7 @@ fn the_scrollspy_derives_its_line_from_scroll_margin_not_the_website_navbar() {
     );
 }
 
-/// A heading inside a `:::` div is a section (a book numbers it), so the TOC lists it too.
+/// A heading inside a `:::` div is a section, so the TOC lists it too.
 /// The TOC read each block's LEADING tag only, and a div is one block whose html holds its
 /// headings, so a `## Inside` wrapped in `.column-page` was missing from a website page's
 /// TOC (audit 2026-09-24, WP13 leftover). The candidates are the headings the render's walk
@@ -5827,7 +5572,7 @@ fn every_katex_face_swaps_in_rather_than_hiding_the_math() {
 
 // Marker literals below are each confirmed present via grep before use (see the Task 1
 // report): base.css -> ".tali-title-block", dark.css -> the dark-theme syntax comment
-// selector, site.css -> ".tali-book-topbar" (site-only chrome), the code-enhance bundle
+// selector, site.css -> ".tali-site-nav" (site-only chrome), the code-enhance bundle
 // -> "function taliCopyText" (defined in 01-registry.js), mermaid.min.js -> the esbuild
 // wrapper var, d3.min.js -> its source-map comment header, plot.umd.min.js -> its own header
 // comment.
@@ -5840,7 +5585,7 @@ fn shared_site_css_bundles_the_framework_sheets() {
         css.contains("html[data-theme=\"dark\"] .tali-hl-comment"),
         "dark.css missing"
     );
-    assert!(css.contains(".tali-book-topbar"), "site.css missing");
+    assert!(css.contains(".tali-site-nav"), "site.css missing");
 }
 
 #[test]
@@ -6303,59 +6048,6 @@ fn hover_revealed_copy_controls_stay_reachable_without_a_hover() {
 }
 
 #[test]
-fn book_topbar_title_truncates_instead_of_wrapping_the_sticky_bar_taller() {
-    // MOB-8: `.tali-book-brand` is `display: block` with no `min-width: 0`, so as a flex item
-    // its default `min-width: auto` refuses to shrink below content and the title WRAPS —
-    // measured 3 lines / 77px (13% of the viewport) at 240px, on a bar that is sticky, so the
-    // cost is subtracted from every screen of reading.
-    //
-    // Scoped to the topbar on purpose: `.tali-book-brand` is emitted TWICE (chrome.rs:245 in
-    // the topbar, :291 in the drawer's sidebar head), and the drawer heading has room to wrap.
-    let rule = SITE_CSS
-        .split(".tali-book-topbar .tali-book-brand")
-        .nth(1)
-        .and_then(|r| r.split('}').next())
-        .expect("no topbar-scoped .tali-book-brand rule");
-    for prop in [
-        "min-width: 0",
-        "white-space: nowrap",
-        "text-overflow: ellipsis",
-    ] {
-        assert!(
-            rule.contains(prop),
-            "topbar title is missing `{prop}`, so it wraps instead of truncating:\n{rule}"
-        );
-    }
-}
-
-#[test]
-fn book_drawer_close_button_clears_the_wcag_tap_target_floor() {
-    // MOB-5(c): measured 26x22px — under the 24px WCAG 2.5.8 AA floor on the height axis.
-    // Severity is bounded (backdrop tap and Escape both dismiss, verified in the audit), but
-    // it is the only dismiss control a reader can see and aim at.
-    let rule = SITE_CSS
-        .split(".tali-book-drawer-close {")
-        .nth(1)
-        .and_then(|r| r.split('}').next())
-        .expect("no .tali-book-drawer-close rule");
-    assert!(
-        rule.contains("min-width: 24px") && rule.contains("min-height: 24px"),
-        "close control is under the 24px AA floor:\n{rule}"
-    );
-    // MOB-5(a), the other half of the scroll lock: `overscroll-behavior: auto` let a scroll
-    // INSIDE the panel chain to the page once the list hit either end.
-    let panel = SITE_CSS
-        .split(".tali-book-drawer-panel {")
-        .nth(1)
-        .and_then(|r| r.split('}').next())
-        .expect("no .tali-book-drawer-panel rule");
-    assert!(
-        panel.contains("overscroll-behavior: contain"),
-        "panel scroll still chains to the page:\n{panel}"
-    );
-}
-
-#[test]
 fn touch_nav_tap_target_grows_without_growing_the_sticky_bar() {
     // MOB-7. The obvious fix is `min-height: 44px` on `.tali-nav-link`, and it is wrong:
     // browser-measured at 844x390 touch, it took the STICKY navbar from 52px to 75px —
@@ -6466,7 +6158,7 @@ fn a_warning_after_an_include_carries_the_authors_own_line_not_the_buffer_line()
         Some("## Dup {#same}"),
         "line 9 is the duplicate"
     );
-    let doc = render_document_scoped_with_site(src, &d, None, None);
+    let doc = render_document_scoped_with_site(src, &d, None);
     let dup = doc
         .warnings
         .iter()
@@ -6485,7 +6177,7 @@ fn a_warning_after_an_include_carries_the_authors_own_line_not_the_buffer_line()
     let part = "Partial one.\n\n## Dup {#same}\n\n## Dup {#same}\n";
     std::fs::write(d2.join("part.tmd"), part).unwrap();
     let src2 = "---\ntitle: X\n---\n\nlead\n\nmore\n\nmore\n\nmore\n\n{{< include part.tmd >}}\n";
-    let doc2 = render_document_scoped_with_site(src2, &d2, None, None);
+    let doc2 = render_document_scoped_with_site(src2, &d2, None);
     let dup2 = doc2
         .warnings
         .iter()
@@ -6526,7 +6218,7 @@ fn a_shortcode_warning_after_an_include_carries_the_authors_own_line() {
         Some("{{< sidebar x >}}"),
         "line 7 is the typo'd shortcode"
     );
-    let doc = render_document_scoped_with_site(src, &d, None, None);
+    let doc = render_document_scoped_with_site(src, &d, None);
     let w = doc
         .warnings
         .iter()
@@ -6545,7 +6237,7 @@ fn a_shortcode_warning_after_an_include_carries_the_authors_own_line() {
     let part = "Partial one.\n\n{{< sidebar x >}}\n";
     std::fs::write(d2.join("part.tmd"), part).unwrap();
     let src2 = "---\ntitle: X\n---\n\nlead\n\nmore\n\nmore\n\nmore\n\n{{< include part.tmd >}}\n";
-    let doc2 = render_document_scoped_with_site(src2, &d2, None, None);
+    let doc2 = render_document_scoped_with_site(src2, &d2, None);
     let w2 = doc2
         .warnings
         .iter()
@@ -6562,7 +6254,7 @@ fn a_shortcode_warning_after_an_include_carries_the_authors_own_line() {
     let d3 = source_map_tmpdir("shortcode-input");
     std::fs::write(d3.join("part.tmd"), "one\n\ntwo\n\nthree\n").unwrap();
     let src3 = "---\ntitle: X\n---\n\n{{< include part.tmd >}}\n\n{{< input type=\"nope\" name=\"k\" >}}\n";
-    let doc3 = render_document_scoped_with_site(src3, &d3, None, None);
+    let doc3 = render_document_scoped_with_site(src3, &d3, None);
     for w in doc3.warnings.iter().filter(|w| w.file.is_none()) {
         assert!(
             w.line.is_none_or(|l| l <= src3.lines().count() as u32),
@@ -6593,7 +6285,6 @@ fn a_block_straddling_an_include_boundary_stays_inside_one_files_line_numbering(
     let doc = render_document_scoped_with_site(
         "---\ntitle: X\n---\n\n{{< include part.tmd >}}\nparent tail line\n",
         &d,
-        None,
         None,
     );
     let straddler = doc
@@ -6654,7 +6345,6 @@ fn a_repeated_explicit_id_is_deduped_and_reported_wherever_it_is_written() {
          ::: {#dup-div}\nbody two\n:::\n",
         std::path::Path::new("."),
         None,
-        None,
     );
     let ids: Vec<&str> = doc
         .blocks
@@ -6695,7 +6385,6 @@ fn a_repeated_explicit_id_is_deduped_and_reported_wherever_it_is_written() {
          ![A](a.png){#fig-plot-1}\n\n![B](a.png){#fig-plot}\n\n![C](a.png){#fig-plot}\n",
         std::path::Path::new("."),
         None,
-        None,
     );
     let clash_ids: Vec<&str> = clash
         .blocks
@@ -6713,7 +6402,6 @@ fn a_repeated_explicit_id_is_deduped_and_reported_wherever_it_is_written() {
     let clean = render_document_scoped_with_site(
         "---\ntitle: X\n---\n\n## One {#sec-one}\n\n![Cap](a.png){#fig-one}\n\n::: {#note}\nbody\n:::\n",
         std::path::Path::new("."),
-        None,
         None,
     );
     assert!(
@@ -6758,11 +6446,11 @@ const LITERATA_MEAN_ADVANCE_EM: f64 = 0.4775;
 /// the comprehension-optimal band.
 ///
 /// This scores the token, which is the **widest** surface it produces: `body` is content-box,
-/// so a standalone page's text column is the full 32em. A site page (`.tali-site-main`) and a
-/// book chapter (`.tali-book-main`) are `box-sizing: border-box` with `padding: 2rem 1rem`, so
-/// the same token yields a 608px column there — about 63.7 characters, three-and-a-bit
-/// narrower and still inside the band. The band, not the single number, is what this pins:
-/// both surfaces have to fit in it, so the assertion is written against the wider one.
+/// so a standalone page's text column is the full 32em. A site page (`.tali-site-main`) is
+/// `box-sizing: border-box` with `padding: 2rem 1rem`, so the same token yields a 608px column
+/// there — about 63.7 characters, three-and-a-bit narrower and still inside the band. The band, not
+/// the single number, is what this pins: both surfaces have to fit in it, so the assertion is
+/// written against the wider one.
 #[test]
 fn the_measure_is_sixty_to_seventy_characters() {
     let em: f64 = {
@@ -6776,14 +6464,11 @@ fn the_measure_is_sixty_to_seventy_characters() {
             .unwrap_or_else(|_| panic!("--tali-measure must be in `em`, got `{v}`"))
     };
     let chars = em / LITERATA_MEAN_ADVANCE_EM;
-    // The padded site/book column is the same token minus `2 x 1rem` at a 20px body.
+    // The padded site column is the same token minus `2 x 1rem` at a 20px body.
     let padded = (em - 2.0 * 16.0 / 20.0) / LITERATA_MEAN_ADVANCE_EM;
     for (surface, c) in [
         ("a standalone page (content-box `body`)", chars),
-        (
-            "a site page / book chapter (border-box, `padding: 2rem 1rem`)",
-            padded,
-        ),
+        ("a site page (border-box, `padding: 2rem 1rem`)", padded),
     ] {
         assert!(
             (62.0..=72.0).contains(&c),
@@ -6896,11 +6581,7 @@ fn the_tools_labels_are_the_reading_face_set_small() {
         ("base.css", BASE_CSS, "details.tali-code-fold > summary {"),
         ("base.css", BASE_CSS, ".tali-affiliations {"),
         ("base.css", BASE_CSS, "#TOC {"),
-        (
-            "site.css",
-            SITE_CSS,
-            ":is(.tali-nav-inner, .tali-book-topbar-inner) {",
-        ),
+        ("site.css", SITE_CSS, ".tali-nav-inner {"),
         ("site.css", SITE_CSS, ".tali-foot-inner {"),
         ("site.css", SITE_CSS, ".tali-card-date {"),
     ] {
@@ -7839,7 +7520,6 @@ fn an_html_comment_is_one_token_whatever_it_contains() {
         "---\nbibliography: refs.bib\n---\n\nBefore <!-- don't --> after [@key].\n",
         &dir,
         None,
-        None,
     );
     let para = &doc.blocks[0].html;
     assert!(
@@ -7870,18 +7550,16 @@ fn the_tag_walker_terminates_on_unclosed_markup() {
 /// `a_page_previews_inside_the_chrome_it_builds_inside` (in the dev server) pins that the
 /// build and the preview call THIS function rather than two hand-aligned twins; by
 /// construction it cannot notice a change made inside the shell, because such a change
-/// moves both sides at once. So the shell's own answers are pinned here: which wrapper a
-/// book gets, which a website gets, and the one conditional class left on the website's
-/// content column (`has-toc`). There were two until 2026-08-20: `tali-wide`, from
-/// `page-layout: full`, went with that key -- no CSS rule had targeted it since the card
-/// grid was removed on 2026-08-15, so the three pages that set it rendered identically
-/// without it.
+/// moves both sides at once. So the shell's own answers are pinned here: the wrapper a
+/// website gets, and the one conditional class left on its content column (`has-toc`). There were
+/// two until 2026-08-20: `tali-wide`, from `page-layout: full`, went with that key -- no CSS rule
+/// had targeted it since the card grid was removed on 2026-08-15, so the three pages that set it
+/// rendered identically without it.
 #[test]
-fn the_site_shell_wraps_a_book_and_a_website_differently() {
+fn the_site_shell_wraps_a_website_page() {
     let website = SiteCtx {
         navbar_html: "<nav id=\"bar\"></nav>".into(),
         footer_html: "<footer></footer>".into(),
-        post_nav_html: "<nav id=\"post\"></nav>".into(),
         ..SiteCtx::default()
     };
     let (class, html) = website.layout("<main>C</main>\n", false);
@@ -7891,8 +7569,8 @@ fn the_site_shell_wraps_a_book_and_a_website_differently() {
         "navbar, then the content column: {html}"
     );
     assert!(
-        html.ends_with("<nav id=\"post\"></nav></div>\n<footer></footer>\n"),
-        "prev/next inside the column, footer outside it: {html}"
+        html.ends_with("<main>C</main>\n</div>\n<footer></footer>\n"),
+        "the footer outside the column: {html}"
     );
 
     // The TOC rail reserves its column through `has-toc`, the only conditional class left.
@@ -7906,23 +7584,6 @@ fn the_site_shell_wraps_a_book_and_a_website_differently() {
     assert!(
         !plain.contains("tali-wide"),
         "`tali-wide` was withdrawn with `page-layout:`: {plain}"
-    );
-
-    // A book: topbar + drawer chrome, a centred column, and NO navbar/rail wrapper at all.
-    let book = SiteCtx {
-        book_chrome: Some("<div id=\"topbar\"></div>".into()),
-        footer_html: "<footer></footer>".into(),
-        ..website.clone()
-    };
-    let (class, html) = book.layout("<main>C</main>\n", false);
-    assert_eq!(class, " class=\"tali-book-body\"");
-    assert!(
-        html.starts_with("<div id=\"topbar\"></div>\n<div class=\"tali-book-main\">"),
-        "{html}"
-    );
-    assert!(
-        !html.contains("tali-site-main") && !html.contains("id=\"bar\""),
-        "a book must not paint the website's navbar or content column: {html}"
     );
 }
 
@@ -8221,7 +7882,7 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
     let mut failures = Vec::new();
     for (name, inert, body) in cases {
         let src = format!("{body}{AFTER}");
-        let doc = render_document_scoped_with_site(&src, &d, None, None);
+        let doc = render_document_scoped_with_site(&src, &d, None);
         let html = doc.body_html();
         let (expanded, _) = crate::includes::resolve(&src, &d);
         let anchors: Vec<String> = crate::site::scan_page_anchors(&expanded)
@@ -8349,7 +8010,7 @@ fn a_sample_in_a_four_space_list_item_is_not_rewritten() {
     let d = source_map_tmpdir("list4");
     let src = "1.  Add a control:\n\n    ```markdown\n    {{< input name=\"k\" type=\"slider\" >}}\n\n    \
 ::: {.callout-note}\n    Note.\n    :::\n    ```\n";
-    let doc = render_document_scoped_with_site(src, &d, None, None);
+    let doc = render_document_scoped_with_site(src, &d, None);
     let _ = std::fs::remove_dir_all(&d);
     let text = strip_tags(&doc.body_html());
     assert!(text.contains("::: {.callout-note}"), "{text}");
@@ -8367,7 +8028,7 @@ fn a_shortcode_in_the_front_matter_is_left_as_written() {
     std::fs::write(d.join("_x.md"), "INJECTED\n").unwrap();
     let src = "---\ntitle: \"How {{< input name=k >}} works\"\ndescription: |\n  \
 {{< include _x.md >}}\n---\n\nBody.\n";
-    let doc = render_document_scoped_with_site(src, &d, None, None);
+    let doc = render_document_scoped_with_site(src, &d, None);
     let (expanded, _) = crate::includes::resolve(src, &d);
     let _ = std::fs::remove_dir_all(&d);
     assert_eq!(doc.title.as_deref(), Some("How {{< input name=k >}} works"));
@@ -8467,7 +8128,7 @@ fn every_block_in_every_real_document_has_exactly_one_root() {
     for f in &files {
         let label = f.strip_prefix(&repo).unwrap_or(f).display().to_string();
         let src = std::fs::read_to_string(f).unwrap();
-        let doc = render_document_scoped_with_site(&src, f.parent().unwrap(), None, None);
+        let doc = render_document_scoped_with_site(&src, f.parent().unwrap(), None);
         for b in &doc.blocks {
             let n = super::emit::top_level(&b.html).roots;
             let where_ = format!(
@@ -8515,8 +8176,7 @@ fn a_multi_root_construct_round_trips_through_a_live_swap() {
     // `render_document` leaves shortcodes literal — expansion is part of the
     // includes pass, so this must go through `render_document_scoped_with_site`.
     use crate::{BlockOp, diff_blocks};
-    let render =
-        |src: &str| render_document_scoped_with_site(src, std::path::Path::new("."), None, None);
+    let render = |src: &str| render_document_scoped_with_site(src, std::path::Path::new("."), None);
 
     // Three consecutive `{{< input >}}` controls are one HTML block in the source
     // (this is the shape shipped in `corpus/descent/index.tmd`). Editing one of

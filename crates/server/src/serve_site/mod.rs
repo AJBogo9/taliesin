@@ -75,13 +75,13 @@ struct Project {
     /// What discovery read of each source file the preview has asked it about, as of the
     /// discovery in force: a page's input maps to its
     /// [`discovery_digest`](taliesin_core::site::discovery_digest) (its front-matter block
-    /// and its leading `# H1`), and a source file discovery found is no page (a partial, a
-    /// book file `chapters:` does not list) maps to `None`.
+    /// and its leading `# H1`), and a source file discovery found is no page (a partial)
+    /// maps to `None`.
     ///
     /// Front matter and the H1 are discovery input, not only render input. They are parsed
-    /// once into [`Site::pages`] and the book's chapters, and every OTHER page renders its
-    /// listing cards, nav labels, prev/next, drawer and chapter numbers out of that copy, so
-    /// a save that only re-renders the edited page leaves all of them stale.
+    /// once into [`Site::pages`], and every OTHER page renders its listing cards, nav
+    /// labels and prev/next out of that copy, so a save that only re-renders the edited
+    /// page leaves all of them stale.
     ///
     /// This is what classifies a save, by what it changed rather than by how the editor
     /// wrote it ([`Project::what_moved`]): a page whose digest held is an edit in place
@@ -274,7 +274,7 @@ impl Project {
                 (Some(Some(_)), None) => moved.page_set = true,
                 (Some(Some(recorded)), Some(d)) => moved.records |= d != *recorded,
                 // Discovery found this is no page, and no content can make it one: that is
-                // decided by where the file is and by `chapters:`.
+                // decided by where the file is.
                 (Some(None), _) => {}
                 // A source file discovery has never classified may be a new page.
                 (None, digest) => moved.page_set |= digest.is_some(),
@@ -287,7 +287,7 @@ impl Project {
     /// takes the digest `fresh` read before the discovery, or keeps the one it has; a page
     /// new to the record is read now; a changed source file that is no page is recorded as
     /// none. `forget_non_pages` drops every recorded "no page", for a `_site.yml` change,
-    /// whose `chapters:` can make any file a page.
+    /// after which every file is classified afresh.
     fn adopt(&self, site: Site, fresh: &HashMap<PathBuf, u64>, forget_non_pages: bool) {
         let pages: HashSet<PathBuf> = site.pages.iter().map(|p| record_key(&p.input)).collect();
         *self.site.lock() = site;
@@ -648,7 +648,7 @@ impl Resolved {
     }
 
     /// The warning for a document target its project does not publish, or `None`. Such a
-    /// document (a partial, or a book chapter `chapters:` leaves out) has no page, so the
+    /// document (a partial) has no page, so the
     /// preview opens the project's home page instead. It did that silently, leaving the
     /// author to find the document's own URL answering 404.
     fn unpublished_doc_warning(&self) -> Option<String> {
@@ -658,8 +658,8 @@ impl Resolved {
         }
         let shown = doc.strip_prefix(&self.root).unwrap_or(doc);
         Some(format!(
-            "{} is not a page of this project (a partial, or a chapter `chapters:` does not \
-             list), so the preview opens at the home page",
+            "{} is not a page of this project (a partial), so the preview opens at the home \
+             page",
             shown.display()
         ))
     }
@@ -715,7 +715,7 @@ async fn serve(target: Target, port: u16, open: bool) -> std::io::Result<()> {
         doc,
     } = resolved;
     // Where to point the browser: a document target opens at its own page rather than at
-    // the project's home, so `preview chapter-7.tmd` shows chapter 7.
+    // the project's home, so `preview posts/b.tmd` shows that post.
     let focus = doc.as_deref().and_then(|f| focus_url(&site, f));
     // Printed after the banner, below: the banner opens with a screen clear.
     let startup: Vec<taliesin_core::render::Warning> = site.warnings.clone();
@@ -1033,7 +1033,7 @@ struct LivePage {
 }
 
 /// A digest of what a tab on `page` shows outside its `#tali-root`: the `<body>` of the live
-/// page with its blocks and its generation left out (navbar, book drawer, pager, footer, the
+/// page with its blocks and its generation left out (navbar, pager, footer, the
 /// draft banner, the dev menu's drafts row). That reaches an open tab only by a reload; the
 /// blocks reach it as ops and the title as a `title` message.
 ///
@@ -1104,11 +1104,11 @@ fn live_page_html(frame: &SiteFrame, dir: &Path, page: &Page, live: &LivePage) -
         taliesin_core::favicon_link(&chrome.favicon)
     };
 
-    // The chrome around the page — book topbar + drawer, or navbar on top — comes from the
-    // SAME shell the build calls (`SiteCtx::layout`), so the preview cannot paint a layout
-    // the build does not. All this path decides is what goes INSIDE: the live `#tali-root`
-    // mount the websocket client drives, and the empty `<nav id="TOC">` it fills. A book has
-    // no right rail (item 76), so `toc` is false there and `toc_nav` is empty.
+    // The chrome around the page (navbar on top, footer below) comes from the SAME shell
+    // the build calls (`SiteCtx::layout`), so the preview cannot paint a layout the build
+    // does not. All this path decides is what goes INSIDE: the live `#tali-root` mount the
+    // websocket client drives, and the empty `<nav id="TOC">` it fills. A page without a
+    // rail has `toc` false and an empty `toc_nav`.
     let (body_class, layout) = chrome.layout(
         &format!("<main id=\"tali-root\">{body}</main>\n{toc_nav}\n"),
         toc,
@@ -1704,7 +1704,7 @@ async fn build_page(
     // the lock released before the render; the cells run with no lock held.
     let render = {
         let site = project.site.lock();
-        crate::lint::PageRender::of(&site, &page)
+        crate::lint::PageRender::of(&site)
     };
     let mut pass = crate::lint::PagePass::begin(&render, &page, src, &label);
 
@@ -2053,11 +2053,10 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
     // unlinks and recreates it, saved an existing page like any other editor.
     //
     // A page's front matter or leading `# H1` moved, so the project's view of that page
-    // did: its listing card, its nav label, the prev/next either side of it, a book's
-    // drawer label and every later chapter's number are all rendered by OTHER pages out of
-    // `Site::pages`, which only discovery writes. Re-discovering rebuilds the
-    // cross-reference registry as a side effect, so the `refresh_xrefs` below is skipped
-    // then.
+    // did: its listing card, its nav label and the prev/next either side of it are all
+    // rendered by OTHER pages out of `Site::pages`, which only discovery writes. Re-discovering
+    // rebuilds the cross-reference registry as a side effect, so the `refresh_xrefs` below is
+    // skipped then.
     //
     // A re-discovery (this, or a page added, renamed or deleted) reloads the tabs whose
     // chrome it moved and rebuilds every other open page. Discovery first, then the swap:
@@ -2071,8 +2070,8 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
         let new = project.rediscover();
         project.adopt(new, &moved.digests, false);
         // The chrome is outside `#tali-root`, where no block op reaches, so a tab whose
-        // chrome moved (a book's drawer and pager naming a retitled chapter, a pager next
-        // to a page added or removed) reloads, and so does a tab whose page is gone. Every
+        // chrome moved (a pager naming a retitled page, a pager next to a page added or
+        // removed) reloads, and so does a tab whose page is gone. Every
         // other tab keeps its DOM and its live state (an open `<details>`, a playing video,
         // a `{js}` widget) and takes what moved in its body as ops below. Reloading every
         // tab instead was correct but threw that state away, and rebuilding every tab alone
@@ -2532,7 +2531,7 @@ mod protocol_contract {
         // overwrites the `<title>` the server already rendered. It used to carry the raw
         // front-matter title, which quietly downgraded the tab two ways. Nobody caught it
         // by eye because a page with code cells self-heals (the exec pass's
-        // `build-state: idle` restores baseTitle); the quiet prose chapters do not.
+        // `build-state: idle` restores baseTitle); the quiet prose pages do not.
         let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
 
         // 1. An inner page with a front-matter `title:` keeps the " · {site}" suffix that
@@ -2549,23 +2548,24 @@ mod protocol_contract {
         // 2. A titleless page takes its leading `# H1` — the same fallback `Page.title`
         //    already resolves. The wire used to carry the front-matter title verbatim, so
         //    this was null and the client's `msg.title || "Taliesin"` literally tabbed the
-        //    tool's name over the chapter's: 5 of corpus/demo-book's 6 chapters.
-        let site = Site::discover(&corpus.join("demo-book"));
-        let page = site
-            .page("intro.tmd")
-            .expect("corpus/demo-book/intro.tmd")
-            .clone();
+        //    tool's name over the page's.
+        let dir = std::env::temp_dir().join(format!("tali-fr-title-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("_site.yml"), "title: A Small Site\n").unwrap();
+        std::fs::write(dir.join("index.tmd"), "---\ntitle: Welcome\n---\n\nHome.\n").unwrap();
+        std::fs::write(dir.join("intro.tmd"), "# Introduction\n\nText.\n").unwrap();
+        let site = Site::discover(&dir);
+        let page = site.page("intro.tmd").expect("intro.tmd").clone();
         let fr = parse(full_render_json(&render_markdown_only(&site, &page)));
-        assert_eq!(fr["title"], "Introduction · A Short Demo Book");
+        assert_eq!(fr["title"], "Introduction · A Small Site");
 
         // 3. The home page stays bare (no "Name · Name"), i.e. the suffix policy is
         //    applied by `title_with_site_suffix`, not re-decided here.
-        let page = site
-            .page("index.tmd")
-            .expect("corpus/demo-book/index.tmd")
-            .clone();
+        let page = site.page("index.tmd").expect("index.tmd").clone();
         let fr = parse(full_render_json(&render_markdown_only(&site, &page)));
-        assert_eq!(fr["title"], "Preface");
+        assert_eq!(fr["title"], "Welcome");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3000,7 +3000,7 @@ mod project_tests {
             "a body edit must not cost a re-discovery"
         );
 
-        // The `title:` a listing card renders, and the heading a chapter is named by.
+        // The `title:` a listing card renders, and the heading an untitled page is named by.
         std::fs::write(&post, "---\ntitle: Renamed\n---\n\n# First\n\nRewritten.\n").unwrap();
         assert_eq!(moved(&project, &changed), (false, true), "title: moved");
         std::fs::write(&post, "---\ntitle: First\n---\n\n# Second\n\nRewritten.\n").unwrap();
@@ -3087,17 +3087,17 @@ mod project_tests {
     // harness (a known bin-crate gap, backlog item 10), so it was browser-verified instead.
     #[test]
     fn only_a_resolvable_page_key_gets_a_page_state() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/tarn");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/analyst");
         let project = Project::new(dir.clone(), taliesin_core::site::Site::discover(&dir), None).0;
 
         // A real page resolves, by source rel and by output url alike.
         assert_eq!(
-            resolve_page_rel(&project, "install.tmd").as_deref(),
-            Some("install.tmd")
+            resolve_page_rel(&project, "methods.tmd").as_deref(),
+            Some("methods.tmd")
         );
         assert_eq!(
-            resolve_page_rel(&project, "install.html").as_deref(),
-            Some("install.tmd"),
+            resolve_page_rel(&project, "methods.html").as_deref(),
+            Some("methods.tmd"),
             "a url key normalises to the source rel"
         );
 
@@ -3107,8 +3107,8 @@ mod project_tests {
             "nope.tmd",
             "nope.html",
             "../../etc/passwd",
-            "install.tmd/extra",
-            "INSTALL.TMD",
+            "methods.tmd/extra",
+            "METHODS.TMD",
             "a-fresh-key-every-reconnect-0001",
         ] {
             assert_eq!(
@@ -3132,7 +3132,7 @@ mod project_tests {
         // a cell-free page's prose edit landed in 0.11 s alone and 12.15 s (110x) when an
         // unrelated page was 1.2 s into a 12 s `{python}` cell.
         let render = |src: &str| {
-            taliesin_core::render_document_scoped_with_site(src, Path::new("."), None, None).blocks
+            taliesin_core::render_document_scoped_with_site(src, Path::new("."), None).blocks
         };
         assert!(is_cell_free(&render("---\ntitle: T\n---\n\nJust prose.\n")));
         assert!(!is_cell_free(&render(
@@ -3267,7 +3267,6 @@ mod project_tests {
         let mut doc = taliesin_core::render_document_scoped_with_site(
             &src,
             base,
-            None,
             Some(&site.render_defaults()),
         );
         let mut warnings = Vec::new();
@@ -3281,24 +3280,6 @@ mod project_tests {
             font_preload: "",
         };
         site.page_html_external(page, &doc, assets)
-    }
-
-    #[test]
-    fn a_book_chapter_preview_gets_no_toc_rail() {
-        // A book chapter has no rail at all (item 76), however long it is — the preview's
-        // own assembler, not just the static build's, must honor that.
-        let chapter = corpus_preview_page("tarn", "install.tmd");
-        // The exact emitted mount, not `id="TOC"`: `client.js` is inlined verbatim and its
-        // own source comments name the element, so the short needle matches on a page that
-        // mounts nothing.
-        assert!(
-            !chapter.contains("<nav id=\"TOC\" aria-label=\"Table of contents\"></nav>"),
-            "book chapter still ships a rail nav in the preview: {chapter}"
-        );
-        assert!(
-            !chapter.contains("window.TALIESIN_TOC = true;"),
-            "…and the client is not told to hydrate one: {chapter}"
-        );
     }
 
     /// The chrome skeleton of a page: the `<body>` class, then every wrapper element's
@@ -3341,14 +3322,9 @@ mod project_tests {
     /// mounts an empty `#tali-root` its websocket client drives.
     #[test]
     fn a_page_previews_inside_the_chrome_it_builds_inside() {
-        // A book chapter (topbar + drawer + centred column, no rail), a website page
-        // (navbar on top), and a page WITH a TOC rail, whose `has-toc` column class is the
-        // conditional the two paths computed separately.
-        for (project, rel) in [
-            ("tarn", "install.tmd"),
-            ("tech-blog", "index.tmd"),
-            ("analyst", "methods.tmd"),
-        ] {
+        // A website page (navbar on top), and a page WITH a TOC rail, whose `has-toc`
+        // column class is the conditional the two paths computed separately.
+        for (project, rel) in [("tech-blog", "index.tmd"), ("analyst", "methods.tmd")] {
             let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../corpus")
                 .join(project);
@@ -3828,75 +3804,65 @@ mod project_tests {
     }
 
     /// Audit 2026-09-24 C2. Discovery reads a page's leading `# H1` as well as its front
-    /// matter: the H1 names a book chapter in the drawer and the pager (before `title:`),
-    /// its `.unnumbered` decides every later chapter's number, and it titles a website page
-    /// that has no `title:`. The record hashed only the `---` block, so an in-place edit of
-    /// the H1 never re-discovered, and every chapter's section, figure and equation numbers
-    /// stayed wrong, in open tabs and on fresh GETs.
+    /// matter: the H1 titles a page that has no `title:`, and a listing card shows that
+    /// title. The record hashed only the `---` block, so an in-place edit of the H1 never
+    /// re-discovered, and the listing kept the old title, in open tabs and on fresh GETs.
     #[test]
-    fn an_in_place_edit_of_a_chapter_heading_rediscovers_the_book() {
+    fn an_in_place_edit_of_an_untitled_pages_heading_rediscovers_the_site() {
         let dir = scratch("h1-edit");
+        std::fs::create_dir_all(dir.join("posts")).unwrap();
+        std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
-            dir.join("_site.yml"),
-            "title: T\nchapters:\n  - intro.tmd\n  - methods.tmd\n",
+            dir.join("index.tmd"),
+            "---\ntitle: Home\nlisting:\n  contents: posts\n---\n\nPosts.\n",
         )
         .unwrap();
-        let intro = dir.join("intro.tmd");
-        std::fs::write(&intro, "# Introduction\n\nText.\n").unwrap();
-        std::fs::write(dir.join("methods.tmd"), "# Methods\n\nText.\n").unwrap();
+        let post = dir.join("posts/a.tmd");
+        std::fs::write(&post, "# Old\n\nBody.\n").unwrap();
 
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
-        let mut tab = watch(&project, "methods.tmd");
-        let chapter = |project: &Project| {
+        let _tab = watch(&project, "index.tmd");
+        let title = |project: &Project| {
             let site = project.site.lock();
-            site.chapter_for(site.page("methods.tmd").unwrap())
+            site.page("posts/a.tmd").unwrap().title.clone()
         };
-        assert_eq!(chapter(&project), Some(2));
+        assert_eq!(title(&project).as_deref(), Some("Old"));
 
-        std::fs::write(&intro, "# Introduction {.unnumbered}\n\nText.\n").unwrap();
-        rebuild_project(&project, &std::iter::once(intro).collect());
+        std::fs::write(&post, "# New\n\nBody.\n").unwrap();
+        rebuild_project(&project, &std::iter::once(post).collect());
 
+        assert_eq!(title(&project).as_deref(), Some("New"));
         assert_eq!(
-            chapter(&project),
-            Some(1),
-            "the chapter after an unnumbered one is chapter 1"
+            queued(&mut build_rx, &mut fast_rx),
+            vec!["index.tmd".to_string()],
+            "the listing shows the title the H1 gives, so it must be rebuilt"
         );
-        assert_eq!(
-            tab.try_recv().as_deref().unwrap_or(""),
-            protocol::reload(),
-            "its numbers and its drawer moved, so the open chapter reloads"
-        );
-        assert!(queued(&mut build_rx, &mut fast_rx).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Audit 2026-09-24 C5. A book's drawer and pager are chrome: they sit outside
-    /// `#tali-root`, where no block op reaches. Retitling a chapter re-discovered the book
-    /// and rebuilt every open chapter, whose bodies had not changed, so every tab kept the
-    /// old label with nothing sent at all, while a comment claimed the tabs took the change
-    /// as ops. After a re-discovery a tab whose chrome moved reloads, and one whose chrome
-    /// held takes the change as ops, keeping its live state.
+    /// Audit 2026-09-24 C5. Chrome sits outside `#tali-root`, where no block op reaches.
+    /// A re-discovery rebuilt every open page, whose bodies had not changed, so a tab whose
+    /// chrome moved kept the old chrome with nothing sent at all, while a comment claimed
+    /// the tabs took the change as ops. After a re-discovery a tab whose chrome moved
+    /// reloads, and one whose chrome held takes the change as ops, keeping its live state.
     #[test]
     fn a_rediscovery_reloads_exactly_the_tabs_whose_chrome_moved() {
-        let dir = scratch("chrome-book");
-        std::fs::write(
-            dir.join("_site.yml"),
-            "title: T\nchapters:\n  - intro.tmd\n  - methods.tmd\n",
-        )
-        .unwrap();
-        let intro = dir.join("intro.tmd");
-        std::fs::write(&intro, "# Introduction\n\nText.\n").unwrap();
-        std::fs::write(dir.join("methods.tmd"), "# Methods\n\nText.\n").unwrap();
+        // Marking a page `draft: true` puts the draft banner on it, which is chrome.
+        let dir = scratch("chrome-draft");
+        std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
+        std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
+        let page = dir.join("notes.tmd");
+        std::fs::write(&page, "---\ntitle: Notes\n---\n\nText.\n").unwrap();
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
-        let mut tab = watch(&project, "methods.tmd");
+        let mut tab = watch(&project, "notes.tmd");
 
-        std::fs::write(&intro, "# Opening\n\nText.\n").unwrap();
-        rebuild_project(&project, &std::iter::once(intro).collect());
+        std::fs::write(&page, "---\ntitle: Notes\ndraft: true\n---\n\nText.\n").unwrap();
+        rebuild_project(&project, &std::iter::once(page).collect());
 
         assert_eq!(
             tab.try_recv().as_deref().unwrap_or(""),
             protocol::reload(),
-            "the drawer and the pager on this chapter name the retitled one"
+            "the page now carries the draft banner"
         );
         assert!(
             project.pages.lock().is_empty(),
@@ -5043,22 +5009,22 @@ mod session_key_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A document inside a project keys on the *project*, so every page of a book shares
-    /// one session (one kernel set, one `_freeze/` writer) rather than one per chapter.
+    /// A document inside a project keys on the *project*, so every page of a site shares
+    /// one session (one kernel set, one `_freeze/` writer) rather than one per page.
     #[test]
     fn a_document_inside_a_project_keys_on_the_project_on_both_sides() {
         let dir = tmp("project");
-        std::fs::create_dir_all(dir.join("chapters")).unwrap();
-        std::fs::write(dir.join("_site.yml"), "title: Book\n").unwrap();
+        std::fs::create_dir_all(dir.join("posts")).unwrap();
+        std::fs::write(dir.join("_site.yml"), "title: Site\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
-        let ch = dir.join("chapters/ch9.tmd");
+        let ch = dir.join("posts/p9.tmd");
         std::fs::write(&ch, "---\ntitle: Nine\n---\n\nProse.\n").unwrap();
 
         let served = resolve_target(Target::at(ch.clone())).unwrap();
         assert_eq!(served.session_key(), dir, "a page keys on its project root");
 
         // And the project's own front door lands on that same key, so `preview <dir>` and
-        // `preview <dir>/chapters/ch9.tmd` are one server, not two.
+        // `preview <dir>/posts/p9.tmd` are one server, not two.
         let whole = resolve_target(Target::at(dir.clone())).unwrap();
         assert_eq!(whole.session_key(), dir);
         let _ = std::fs::remove_dir_all(&dir);
@@ -5098,21 +5064,17 @@ mod session_key_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A document the project does not publish (a partial, or a book chapter `chapters:`
-    /// leaves out) has no page to open, so the preview opens the project's home page. It did
-    /// that without a word, and the document's own URL answered 404 (audit 2026-09-24,
-    /// config-seam #16); the preview now names the document it could not open.
+    /// A document the project does not publish (a partial) has no page to open, so the preview
+    /// opens the project's home page. It did that without a word, and the document's own URL
+    /// answered 404 (audit 2026-09-24, config-seam #16); the preview now names the document it
+    /// could not open.
     #[test]
     fn a_document_the_project_does_not_publish_is_named() {
         let dir = tmp("unpublished");
         std::fs::create_dir_all(dir.join("ch")).unwrap();
         std::fs::create_dir_all(dir.join("_parts")).unwrap();
-        std::fs::write(
-            dir.join("_site.yml"),
-            "title: B\nchapters:\n  - index.tmd\n  - ch/a.tmd\n",
-        )
-        .unwrap();
-        for (file, title) in [("index.tmd", "Home"), ("ch/a.tmd", "A"), ("ch/b.tmd", "B")] {
+        std::fs::write(dir.join("_site.yml"), "title: B\n").unwrap();
+        for (file, title) in [("index.tmd", "Home"), ("ch/a.tmd", "A")] {
             std::fs::write(
                 dir.join(file),
                 format!("---\ntitle: {title}\n---\n\nProse.\n"),
@@ -5121,14 +5083,15 @@ mod session_key_tests {
         }
         std::fs::write(dir.join("_parts/p.tmd"), "A partial.\n").unwrap();
 
-        for doc in ["ch/b.tmd", "_parts/p.tmd"] {
-            let served = resolve_target(Target::at(dir.join(doc))).unwrap();
-            let warning = served
-                .unpublished_doc_warning()
-                .unwrap_or_else(|| panic!("{doc} is not a page, and the preview must say so"));
-            assert!(warning.contains(doc), "names the document: {warning}");
-        }
-        // A listed chapter, and the project itself, open where they should.
+        let served = resolve_target(Target::at(dir.join("_parts/p.tmd"))).unwrap();
+        let warning = served
+            .unpublished_doc_warning()
+            .expect("a partial is not a page, and the preview must say so");
+        assert!(
+            warning.contains("_parts/p.tmd"),
+            "names the document: {warning}"
+        );
+        // A page, and the project itself, open where they should.
         let listed = resolve_target(Target::at(dir.join("ch/a.tmd"))).unwrap();
         assert_eq!(listed.unpublished_doc_warning(), None);
         let whole = resolve_target(Target::at(dir.clone())).unwrap();

@@ -1,13 +1,13 @@
 //! Project-wide cross-reference registry: scan each page's source for `{#sec-}`/
 //! `{#fig-}`/… anchors (the site's render-harvest then numbers them) and rewrite
-//! `data-tali-xref`-marked links to the right page. `use super::*` reaches Page,
-//! Book, Block.
+//! `data-tali-xref`-marked links to the right page. `use super::*` reaches Page and
+//! Block.
 
 use super::*;
 use crate::render::parse_attrs;
 
 /// Where a cross-referenceable anchor (`sec-x`, `fig-x`, …) lives in the project:
-/// its page url and, for a numbered section, its number ("2.1"; empty otherwise).
+/// its page url and, for a numbered float, its number ("3"; empty otherwise).
 /// `PartialEq` so the dev server can ask whether a refresh actually MOVED anything —
 /// a cross-page ref is a dependency the file-level walk cannot see, so "did a target
 /// move" is what tells it which open pages to re-render. `title` is part of that
@@ -177,7 +177,6 @@ pub(super) fn heading_titles(blocks: &[Block]) -> HashMap<String, String> {
                 .find(&format!("</{}", tag.name))
                 .map_or(b.html.len(), |n| from + n);
             let inner = &b.html[from..to];
-            let inner = super::strip_section_number(inner);
             out.insert(id.into_owned(), crate::render::indexable_text(inner));
         }
     }
@@ -197,7 +196,7 @@ pub struct ScannedAnchor {
 
 /// The `{#prefix-id}` cross-ref anchors in one page's source. It numbers and names
 /// nothing: a number or a title is what the page SHOWS, which only its render knows
-/// (`number_sections`, `heading_titles`), and reading them off source lines here
+/// (`heading_titles`), and reading them off source lines here
 /// disagreed with it on setext headings, `##\t`, entities and a heading a callout took
 /// for its title.
 ///
@@ -385,24 +384,14 @@ fn rewrite_one_xref(
     // "broken cross-reference" warning. A marker only exists when cite could NOT resolve
     // it locally, so resolving one now is never double work.
     let same_page = target.url == current_url;
-    // A `@sec-` to a chapter (a whole-number section number, no dot) reads "Chapter
-    // N"; a subsection keeps cite's "Section" label.
-    let label = if anchor.starts_with("sec-")
-        && !target.number.is_empty()
-        && !target.number.contains('.')
-    {
-        "Chapter"
-    } else {
-        link[tag.text.len()..]
-            .strip_suffix("</a>")
-            .unwrap_or_default()
-    };
-    // What qualifies the kind word. A number when the project has one — but a website
+    let label = link[tag.text.len()..]
+        .strip_suffix("</a>")
+        .unwrap_or_default();
+    // What qualifies the kind word. A number when the target has one — but a website
     // has no section numbering, so a cross-page `@sec-` there had nothing to add and
     // rendered as the bare word "Section", a sentence-breaking dead end ("…as set out
     // in Section."). Name the target instead: the heading's own text says which section
-    // it is, which is what the number would have said. Numbers still win where they
-    // exist, so a book is untouched.
+    // it is, which is what the number would have said.
     let qualifier = if !target.number.is_empty() {
         format!("&nbsp;{}", target.number)
     } else if !target.title.is_empty() {
@@ -712,26 +701,6 @@ mod tests {
         assert_eq!(rewrite_one_xref(link, &targets, "index.html", ""), link);
     }
 
-    /// A number, where the project has one, still wins: a book is untouched by the
-    /// title fallback above.
-    #[test]
-    fn a_numbered_cross_page_sec_still_renders_its_number_not_its_title() {
-        let targets = HashMap::from([(
-            "sec-setup".to_string(),
-            XrefTarget {
-                url: "methods.html".to_string(),
-                number: "2.1".to_string(),
-                title: "Setting up".to_string(),
-            },
-        )]);
-        let link =
-            r##"<a href="#sec-setup" class="tali-xref" data-tali-xref="sec-setup">Section</a>"##;
-        assert_eq!(
-            rewrite_one_xref(link, &targets, "intro.html", ""),
-            "<a href=\"methods.html#sec-setup\" class=\"tali-xref\">Section&nbsp;2.1</a>"
-        );
-    }
-
     /// The title is plain text (the heading's decoded text), so it is escaped on the way
     /// into the referring page — a heading may legitimately contain `&` or `<`.
     #[test]
@@ -788,7 +757,7 @@ mod tests {
             block(r##"<a href="#tbl-local" class="tali-xref">Table&nbsp;1</a>"##),
             // Cross-page resolved (the site-level rewrite prefixed the page).
             block(
-                r#"<p>see <a href="../methods.html#sec-methods" class="tali-xref">Chapter&nbsp;2</a></p>"#,
+                r#"<p>see <a href="../methods.html#sec-methods" class="tali-xref">Section</a></p>"#,
             ),
             // Still unresolved (cite's own marker survives — the anchor is not yet known).
             block(

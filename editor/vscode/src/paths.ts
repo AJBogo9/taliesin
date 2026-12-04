@@ -126,8 +126,7 @@ export function sitePages(answer: unknown): SitePage[] | null {
  * Where a document is served inside its project, or `null` when the project does not publish
  * it — a draft, or a file outside the root entirely.
  *
- * The lookup is deliberately a *lookup*: `.tmd`→`.html`, book chapter numbering and `index`
- * handling all live in Rust, and deriving the URL here would be the second implementation the
+ * The lookup is deliberately a *lookup*: `.tmd`→`.html` and `index` handling live in Rust, and deriving the URL here would be the second implementation the
  * LSP rewrite existed to delete.
  */
 export function pageUrlFor(pages: SitePage[], root: string, docPath: string): string | null {

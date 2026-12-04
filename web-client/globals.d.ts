@@ -50,8 +50,4 @@ interface Window {
   };
   /** (Re)collects `#TOC` links and runs the scrollspy (shared toc-spy.js). */
   taliInitTocSpy?: () => void;
-
-  /** Focus-trap helper (code-enhance/04-focus-trap.js): traps focus inside
-   *  `container`, focuses `initial`, and returns a release function. */
-  taliFocusTrap?: (container: Element, initial?: Element | null) => () => void;
 }

@@ -201,7 +201,6 @@ fn js_reactive_graph_input_shortcode_define_clears_dangling() {
          ```{js}\n//| input: k\nreturn k;\n```\n",
         &dir.0,
         None,
-        None,
     );
     let m = msgs(&validate_js_reactive_graph(&doc.blocks));
     assert!(m.is_empty(), "shortcode-defined input must resolve: {m:?}");
@@ -655,7 +654,6 @@ fn the_asset_check_reads_tags_not_a_substring_scan() {
         ),
         &dir.0,
         None,
-        None,
     );
     let m = msgs(&validate_local_assets(&doc.blocks, &dir.0));
     assert_eq!(m.len(), 3, "exactly the three real broken images: {m:?}");
@@ -695,7 +693,6 @@ fn the_asset_check_percent_decodes_a_ref_before_resolving_it() {
             "![gone](still%20missing.png)\n",
         ),
         &dir.0,
-        None,
         None,
     );
     let m = msgs(&validate_local_assets(&doc.blocks, &dir.0));
@@ -747,7 +744,6 @@ fn the_asset_check_refuses_what_the_build_cannot_publish() {
         ),
         &page,
         None,
-        None,
     );
     let ws = validate_local_assets(&doc.blocks, &page);
     let m = msgs(&ws);
@@ -780,7 +776,6 @@ fn the_asset_check_reads_every_srcset_candidate() {
             "<img src=\"fig.png\" alt=\"B.\"></picture>\n",
         ),
         &dir.0,
-        None,
         None,
     );
     let m = msgs(&validate_local_assets(&doc.blocks, &dir.0));
@@ -859,7 +854,6 @@ fn the_asset_and_link_checks_resolve_an_ampersand_in_a_file_name() {
         ),
         &dir.0,
         None,
-        None,
     );
     let assets = msgs(&validate_local_assets(&doc.blocks, &dir.0));
     assert_eq!(assets.len(), 1, "only the truly missing image: {assets:?}");
@@ -885,7 +879,6 @@ fn the_link_and_anchor_checks_percent_decode_like_a_browser() {
         ),
         &dir.0,
         None,
-        None,
     );
     let links = msgs(&validate_local_links(&doc.blocks, &dir.0));
     assert_eq!(links.len(), 1, "only the missing file: {links:?}");
@@ -906,7 +899,6 @@ fn the_link_and_alt_checks_read_tags_not_a_substring_scan() {
             "<a href='gone.tmd'>single-quoted</a>\n",
         ),
         &dir.0,
-        None,
         None,
     );
     let m = msgs(&validate_local_links(&doc.blocks, &dir.0));

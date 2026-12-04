@@ -10,7 +10,7 @@
 use live_edit_bench::e2e::{SaveToOp, measure_preview, release_binary};
 use live_edit_bench::{
     e2e_markdown_report, markdown_report, measure_live_edit, measure_project_passes,
-    project_markdown_report, write_synthetic_book,
+    project_markdown_report, write_synthetic_site,
 };
 use std::path::{Path, PathBuf};
 
@@ -70,12 +70,12 @@ fn main() {
 
     // The second question: what one save costs a whole PROJECT. The doc-level rows above
     // measure one document's seam, but a site preview also runs whole-project passes on
-    // every save, so a book-sized save is not the warm-edit figure. The synthetic books give
-    // the per-page slope a size the real projects here do not reach.
+    // every save, so a save in a large project is not the warm-edit figure. The synthetic
+    // sites give the per-page slope a size the real projects here do not reach.
     let scratch = std::env::temp_dir().join(format!("live-edit-bench-{}", std::process::id()));
-    let book = |pages: usize| -> PathBuf {
-        let root = scratch.join(format!("book{pages}"));
-        write_synthetic_book(&root, pages).expect("write the synthetic book");
+    let synthetic = |pages: usize| -> PathBuf {
+        let root = scratch.join(format!("site{pages}"));
+        write_synthetic_site(&root, pages).expect("write the synthetic site");
         root
     };
     let projects: Vec<(String, PathBuf, &str)> = vec![
@@ -84,8 +84,8 @@ fn main() {
             repo.join("corpus/tech-blog"),
             "posts/em-algorithm/index.tmd",
         ),
-        ("synthetic book".into(), book(100), "chapters/ch050.tmd"),
-        ("synthetic book".into(), book(500), "chapters/ch250.tmd"),
+        ("synthetic site".into(), synthetic(100), "pages/ch050.tmd"),
+        ("synthetic site".into(), synthetic(500), "pages/ch250.tmd"),
     ];
     let passes: Vec<_> = projects
         .iter()

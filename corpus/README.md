@@ -30,9 +30,8 @@ iterate over whatever exists.
 rather than swept, because 19 near-identical posts do not each earn an eyeball. It is
 human-facing but deliberately not deployed, so no script can derive it; its row says so.
 
-Nothing else is deployed anywhere. `tarn/`, `descent/` and `analyst/` are here purely as
-goldens: their pins (`tarn.rs`, `descent.rs`, `analyst.rs`) are what a defect in them
-breaks.
+Nothing else is deployed anywhere. `descent/` and `analyst/` are here purely as goldens:
+their pins (`descent.rs`, `analyst.rs`) are what a defect in them breaks.
 
 Everything else is checked by machine, and looking at it is wasted effort rather than diligence:
 the diagnostics documents produce a warnings list and not a page, and `native-tmd.tmd`
@@ -42,7 +41,7 @@ exercises the walker. The `Pass` column below answers this per document.
 walks every corpus entry and asserts it is `machine` unless it is `tech-blog/`, so a new corpus
 project with no row here fails the test rather than sitting unclassified.
 
-This thins nothing. All 80 documents still render under the sweeps above, and the two that get
+This thins nothing. All 60 documents still render under the sweeps above, and the two that get
 stronger with every document added are untouched. The column governs a person's attention, not
 the regression net.
 
@@ -51,8 +50,6 @@ the regression net.
 | Path | Pass | What it is |
 |---|---|---|
 | `tech-blog/` | eye | The author's real deployed blog (19 docs): `_site.yml`, navbar/footer, listings, the `hero:` homepage header, `.tmd`→`.html` link rewriting, a `logo:` brand image, a draft post, and the three heavy posts (`em-algorithm` math, `pca-geometry` `{js}`+Three.js, `fourier-transform` Python→`{js}` bridge + raw `{=html}` audio). The only realistic multi-page workload in the suite. |
-| `demo-book/` | machine | The book format, purpose-built and small: `chapters:` with a `part:` and `{ file:, text: }` label overrides, chapter and section numbering, prev/next, a draft appendix, a brand logo in both book slots, and chapter-scoped numbering for **two** float kinds (figures and display equations) with cross-page refs to each. |
-| `tarn/` | machine | A larger book: Guide + API **Reference** parts including a nested one, deep install subsections, and cross-page guide→reference links that number by chapter. Pinned by `tarn.rs`. |
 | `analyst/` | machine | A two-page computational report that **executes**: `{python}` cleans and charts one committed CSV, and one table counter is shared by the authored `: caption {#tbl-}` path and the executed `#\| label: tbl-` path in document order, with cross-page refs to cell-produced floats. |
 | `descent/` | machine | A single-page explorable explanation: `{{< input >}}` sliders driving a draggable `{js}` graphic, a select-driven scene walk, a reactive Observable Plot chart, math, and two numbered theme-adaptive SVG figures. |
 | `single-page-report/` | machine | One page assembled from seven `subsections/` includes, with cross-refs, a bibliography, `toc: true`, and document-order figure numbering across both cell figures and labelled image figures. |

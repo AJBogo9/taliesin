@@ -87,13 +87,10 @@ pub(super) fn website_page(root: &Path, input: PathBuf, warnings: &mut Vec<Warni
     let src = crate::includes::read_source(&input).unwrap_or_default();
     let fm = parse_front_matter(&src, &rel, warnings);
     let card_image = card_image(&rel, fm.image);
-    // A page with no front-matter `title:` takes its leading `# H1` (as a book
-    // chapter does), so <title>, og:title, listing cards and nav (all of
-    // which read `Page.title`) agree instead of falling back to the site name /
-    // rel-path. Front matter still wins when present.
-    let title = fm
-        .title
-        .or_else(|| crate::render::leading_h1(&src).map(|(text, _)| text));
+    // A page with no front-matter `title:` takes its leading `# H1`, so <title>,
+    // og:title, listing cards and nav (all of which read `Page.title`) agree instead of
+    // falling back to the site name / rel-path. Front matter still wins when present.
+    let title = fm.title.or_else(|| crate::render::leading_h1(&src));
     Page {
         input,
         rel,
@@ -112,14 +109,12 @@ pub(super) fn website_page(root: &Path, input: PathBuf, warnings: &mut Vec<Warni
 }
 
 /// A digest of everything discovery reads of one page's source: its front-matter block and
-/// its leading `# H1`, the text that heading shows and whether it is `.unnumbered`. The H1
-/// names a book chapter before its `title:` does (`book::push_chapter`), numbers or skips
-/// it, and titles a website page that has no `title:` ([`website_page`]).
+/// the text its leading `# H1` shows, which titles a page that has no `title:`
+/// ([`website_page`]).
 ///
 /// Two sources with one digest discover to the same page, which is what lets the preview
 /// re-discover a project only when a save moves this. A digest of the front-matter block
-/// alone missed an edit of the heading: a chapter retitled or made `.unnumbered` in place
-/// left the drawer, the pager and every later chapter's numbers stale (audit 2026-09-24 C2).
+/// alone missed an edit of the heading (audit 2026-09-24 C2).
 pub fn discovery_digest(src: &str) -> u64 {
     let src = crate::includes::normalize_line_endings(src);
     let mut read = crate::frontmatter::front_matter_block(&src)
@@ -128,9 +123,8 @@ pub fn discovery_digest(src: &str) -> u64 {
     // A separator no front matter can end with, so no block and heading pair collides
     // with another split of the same text.
     read.push('\0');
-    if let Some((text, unnumbered)) = crate::render::leading_h1(&src) {
+    if let Some(text) = crate::render::leading_h1(&src) {
         read.push_str(&text);
-        read.push(if unnumbered { '\u{1}' } else { '\u{2}' });
     }
     crate::hash::fnv1a(&read)
 }
@@ -150,8 +144,7 @@ pub fn discovery_digests(paths: &[PathBuf]) -> Vec<u64> {
 /// page and the `og:image` can link it (it is written relative to the page's own
 /// directory). An absolute/external URL (og:image social card, CDN-hosted thumb) is left
 /// untouched: `join_rel` would otherwise fold its scheme into a broken relative path
-/// (`posts/https:/cdn.example.com/card.png`). Shared by website pages and book chapters,
-/// which read the same front matter.
+/// (`posts/https:/cdn.example.com/card.png`).
 pub(super) fn card_image(rel: &str, image: Option<String>) -> Option<String> {
     image.map(|img| {
         if is_external_or_special(&img) {
@@ -238,7 +231,7 @@ mod tests {
     use super::discovery_digest;
 
     /// The digest moves with everything discovery reads of a page and with nothing else, so
-    /// the preview neither misses a retitled chapter nor re-discovers on a body edit.
+    /// the preview neither misses a retitled page nor re-discovers on a body edit.
     #[test]
     fn the_discovery_digest_moves_with_what_discovery_reads_and_nothing_else() {
         let base = discovery_digest("---\ntitle: A\n---\n\n# Intro\n\nBody.\n");
@@ -256,14 +249,10 @@ mod tests {
             "the heading's text"
         );
         assert!(
-            !same("---\ntitle: A\n---\n\n# Intro {.unnumbered}\n\nBody.\n"),
-            "the heading's `.unnumbered`"
-        );
-        assert!(
             !same("---\ntitle: A\n---\n\nBody.\n"),
             "the heading removed"
         );
-        // What the heading SHOWS is what names the chapter, so markup around the same
+        // What the heading SHOWS is what titles the page, so markup around the same
         // text changes nothing discovery keeps.
         assert!(same("---\ntitle: A\n---\n\n# *Intro*\n\nBody.\n"));
     }
