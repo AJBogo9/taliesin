@@ -196,3 +196,23 @@ pub(super) fn parse_js_opts(literal: &str, lang: &str) -> JsOpts {
             .unwrap_or_default(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yaml_11_boolean_words_coerce_on_cell_flags() {
+        // `#| echo: no` is a STRING in YAML 1.2; without
+        // coercion they read as truthy and the cell echoes anyway (a silent no-op).
+        assert!(!cell_flag_or("#| echo: no\n1", "echo", true));
+        assert!(!cell_flag_or("#| echo: off\n1", "echo", true));
+        assert!(!cell_flag_or("#| echo: false\n1", "echo", true));
+        assert!(cell_flag_or("#| echo: yes\n1", "echo", false));
+        // A non-boolean value (`echo: fenced`) still counts as "shown".
+        assert!(cell_flag_or("#| echo: fenced\n1", "echo", false));
+        // Unset falls back to the default.
+        assert!(cell_flag_or("1 + 1", "echo", true));
+        assert!(!cell_flag_or("1 + 1", "echo", false));
+    }
+}

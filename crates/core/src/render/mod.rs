@@ -1784,7 +1784,7 @@ pub(crate) fn js_cell_head() -> String {
 // define `window.taliEnhancers` before the registration block (`09`) runs, and every
 // built-in's `function` declaration is hoisted within this single concatenated
 // script, so `09` can forward-reference features defined in later fragments. The
-// `code_enhance_bundle_matches_fragments_in_order` test (tests.rs) guards that this
+// `code_enhance_bundle_matches_fragments_in_order` test (tests/bundled_assets.rs) guards that this
 // list stays complete + in load order (no separators — the fragments tile exactly).
 const CODE_ENHANCE_JS: &str = concat!(
     include_str!("../../assets/js/code-enhance/01-registry.js"),

@@ -376,7 +376,7 @@ fn emit_cells<'a>(row: &'a AstNode<'a>, aligns: &[TableAlignment], tag: &str, ou
 /// content), and `remove` strands roots 2..N in the page forever. That would make
 /// the preview disagree with what `build` publishes, which is the one thing the
 /// block model exists to prevent. `every_block_in_every_real_document_has_exactly_one_root`
-/// (`render/tests.rs`) asserts it for every document in the corpus.
+/// (`render/tests/block_model.rs`) asserts it for every document in the corpus.
 fn emit_html_block(literal: &str, attrs: &str, out: &mut String) {
     let lead = literal.trim_start();
     let injectable = !attrs.is_empty()
@@ -568,6 +568,48 @@ fn collect_text<'a>(node: &'a AstNode<'a>, out: &mut String) {
         };
         if recurse {
             collect_text(c, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn top_level_counts_what_the_client_would_mount() {
+        // What `emit::top_level` counts is what the client would mount: it stops at 2, which is
+        // all a block needs to know. A probe whose every row is negative is a broken probe:
+        // these are the known-positive rows. Each pair is (html, roots the client would see).
+        let cases: &[(&str, usize)] = &[
+            ("<p>one</p>", 1),
+            ("<p>one</p>\n<p>two</p>", 2),
+            ("<div><p>nested</p><p>still one root</p></div>", 1),
+            ("<img src=\"a.png\">", 1),
+            ("<img src=\"a.png\"><img src=\"b.png\">", 2),
+            ("<div class=\"a\"><img alt=\"a > b\" src=\"x\"></div>", 1),
+            // raw text: the `<` in the script body is not a tag
+            ("<div><script>if (a < b) { x(); }</script></div>", 1),
+            ("<script>a < b</script><p>after</p>", 2),
+            // the shape of a `{js}` figure cell: a sibling AFTER a raw-text element,
+            // inside a wrapper. Counting this as 2 is the scanner bug that made 15
+            // correct corpus figures look like defects.
+            (
+                "<figure><script>a < b</script><figcaption>c</figcaption></figure>",
+                1,
+            ),
+            (
+                "<div><style>p > a { color: red }</style><p>after</p></div>",
+                1,
+            ),
+            // a top-level text node is dropped by firstElementChild just as surely
+            ("text before<div>x</div>", 2),
+            ("<!-- comment --><div>x</div>", 1),
+            ("<svg viewBox=\"0 0 1 1\"><path d=\"M0 0 L1 1\"/></svg>", 1),
+            ("  <div>x</div>\n  ", 1),
+        ];
+        for (html, want) in cases {
+            assert_eq!(top_level(html).roots, *want, "top_level({html:?})");
         }
     }
 }

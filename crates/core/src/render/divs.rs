@@ -714,7 +714,7 @@ fn build_container(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_attrs;
+    use super::{div_lines, parse_attrs};
 
     #[test]
     fn escaped_quotes_inside_a_value_do_not_truncate_or_leak_backslash() {
@@ -746,5 +746,13 @@ mod tests {
         assert_eq!(a.id.as_deref(), Some("anchor"));
         assert_eq!(a.get("key"), Some("a b"));
         assert_eq!(a.get("bare"), Some("v"));
+    }
+
+    /// The divs the editor folds are the divs the render pairs: nested ones, one never closed,
+    /// and no `:::` shown in a code sample or written in a list item, where it is text.
+    #[test]
+    fn div_lines_are_the_divs_the_render_pairs() {
+        let src = "::: {.a}\n::: {.b}\nx\n:::\n:::\n\n```\n:::\n```\n\n- item\n\n  ::: {.c}\n\n::: {.d}\ny\n";
+        assert_eq!(div_lines(src), vec![(0, Some(4)), (1, Some(3)), (14, None)]);
     }
 }

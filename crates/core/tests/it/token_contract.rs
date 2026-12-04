@@ -81,7 +81,7 @@ const BROWSER_SELECTED_DATA_ATTRS: &[&str] = &[
     // theirs `dataset.navWired` / `data-drawer-wired`. It briefly survived this list on a
     // COMMENT in site/chrome.rs alone (the census scans every Rust file holding `<script`,
     // prose included), which is the same vacuous-match trap the note above the theme
-    // assertions in render/tests.rs describes. The client's own `querySelector` guard
+    // assertions in render/tests/ describes. The client's own `querySelector` guard
     // replaced it: the button is created once or not at all.
 ];
 
@@ -381,7 +381,9 @@ fn runtime_sources() -> String {
     rs.sort();
     for p in rs {
         let name = p.file_name().unwrap_or_default().to_string_lossy();
-        if name == "tests.rs" || name.ends_with("_tests.rs") {
+        let rel = p.strip_prefix(&root).unwrap_or(&p);
+        let in_tests_dir = rel.components().any(|c| c.as_os_str() == "tests");
+        if name == "tests.rs" || name.ends_with("_tests.rs") || in_tests_dir {
             continue;
         }
         let text = std::fs::read_to_string(&p).unwrap_or_default();
@@ -393,7 +395,7 @@ fn runtime_sources() -> String {
 
 /// What of one Rust source file the browser runs: the bodies of the `<script>` and `<style>`
 /// elements it writes inline, outside comments and `#[cfg(test)]` modules. A test-only file
-/// (`tests.rs`, `*_tests.rs`) is skipped by its caller's name check.
+/// (`tests.rs`, `*_tests.rs`, anything under a `tests/` dir) is skipped by its caller.
 fn rust_browser_code(text: &str) -> String {
     let code = strip_comment_lines(&drop_test_modules(text));
     let mut out = String::new();

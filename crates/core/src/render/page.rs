@@ -620,7 +620,7 @@ pub(super) fn default_favicon() -> String {
 mod tests {
     use super::*;
 
-    // Same base.css marker literal Task 1 confirmed present (see render/tests.rs).
+    // Same base.css marker literal Task 1 confirmed present (see render/tests/bundled_assets.rs).
     const MARKER_BASE: &str = ".tali-title-block";
     // A literal unique to tali-js.js (the `{js}`-cell runtime); its presence in the page
     // proves the runtime shipped INLINE (in External mode all other framework JS is a
@@ -844,5 +844,90 @@ mod tests {
             ..PageParts::defaults()
         });
         assert!(speculation_rules(&preview).is_empty(), "live preview");
+    }
+
+    /// `title_with_site_suffix` goes bare on FOUR independent conditions, and two of them are
+    /// easy to confuse: `is_home`, and "this page is already titled exactly the site name".
+    /// A home page satisfies both at once, so it can only ever witness the first: `is_home`
+    /// short-circuits before `title == name` is ever evaluated.
+    ///
+    /// The second branch was pinned by exactly one thing, `corpus/tech-blog/cv.tmd`, whose
+    /// title was the author's own name and therefore the site's. That document was deleted on
+    /// 2026-09-11 to follow the live blog, and CLAUDE.md's ordering rule says the witness moves
+    /// in the SAME commit rather than after it. This is that move: the branch now has a test
+    /// that cannot be deleted by editing a corpus document. Verified load-bearing by mutation
+    /// (dropping `|| title == name` from the guard fails the second case and nothing else).
+    #[test]
+    fn a_page_titled_exactly_the_site_name_stays_bare_even_when_it_is_not_the_home_page() {
+        let site = "Andreas Bogossian";
+        // The branch a home page can never reach: NOT home, but identically titled.
+        assert_eq!(
+            title_with_site_suffix(site, site, false),
+            site,
+            "an inner page titled exactly the site name must not render `Name · Name`"
+        );
+        // Home is bare for its own reason, and would pass with the branch above deleted.
+        assert_eq!(
+            title_with_site_suffix(site, site, true),
+            site,
+            "home is bare"
+        );
+        assert_eq!(
+            title_with_site_suffix("Blog", site, false),
+            format!("Blog · {site}"),
+            "a distinct inner page names page + site"
+        );
+        // The two degenerate inputs, so a missing `title:` or an unnamed site cannot emit a
+        // dangling separator.
+        assert_eq!(title_with_site_suffix("", site, false), "", "empty title");
+        assert_eq!(
+            title_with_site_suffix("Blog", "", false),
+            "Blog",
+            "unnamed site adds nothing"
+        );
+    }
+
+    /// FA16: the one site shell, tested where it lives.
+    ///
+    /// `a_page_previews_inside_the_chrome_it_builds_inside` (in the dev server) pins that the
+    /// build and the preview call THIS function rather than two hand-aligned twins; by
+    /// construction it cannot notice a change made inside the shell, because such a change
+    /// moves both sides at once. So the shell's own answers are pinned here: the wrapper a
+    /// website gets, and the one conditional class left on its content column (`has-toc`).
+    /// There were two until 2026-08-20: `tali-wide`, from `page-layout: full`, went with that
+    /// key -- no CSS rule had targeted it since the card grid was removed on 2026-08-15, so the
+    /// three pages that set it rendered identically without it.
+    #[test]
+    fn the_site_shell_wraps_a_website_page() {
+        let website = SiteCtx {
+            navbar_html: "<nav id=\"bar\"></nav>".into(),
+            footer_html: "<footer></footer>".into(),
+            ..SiteCtx::default()
+        };
+        let (class, html) = website.layout("<main>C</main>\n", false);
+        assert_eq!(class, " class=\"tali-site\"");
+        assert!(
+            html.starts_with(
+                "<nav id=\"bar\"></nav>\n<div class=\"tali-site-main\">\n<main>C</main>"
+            ),
+            "navbar, then the content column: {html}"
+        );
+        assert!(
+            html.ends_with("<main>C</main>\n</div>\n<footer></footer>\n"),
+            "the footer outside the column: {html}"
+        );
+
+        // The TOC rail reserves its column through `has-toc`, the only conditional class left.
+        let (_, plain) = website.layout("<main>C</main>\n", true);
+        assert!(
+            plain.contains("class=\"tali-site-main has-toc\""),
+            "{plain}"
+        );
+        // The parser-side half of the `page-layout: full` cut: the shell can no longer be asked
+        // for the class at all, so no front matter can put it back.
+        assert!(
+            !plain.contains("tali-wide"),
+            "`tali-wide` was withdrawn with `page-layout:`: {plain}"
+        );
     }
 }

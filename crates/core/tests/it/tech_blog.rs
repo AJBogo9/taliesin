@@ -6,7 +6,7 @@
 //! actually exercise in the edit-preview loop (math, callouts, citations,
 //! `{js}`-as-live-output, listings, the about page, includes, leak-free whole-doc
 //! rendering), all asserted against the *real* blog documents. Synthetic-input
-//! unit tests for the same features live in the render module's `tests.rs`.
+//! unit tests for the same features live in the render module's `tests/`.
 //!
 //! History: this file used to also carry `#[ignore]`d tests marking known
 //! feature gaps; every one of those gaps has since been closed, so only the
@@ -818,7 +818,7 @@ fn page_titles_carry_the_site_name_suffix() {
     // by `cv.tmd`, which was deleted on 2026-09-11 to follow the live blog. That branch is
     // unreachable from a home page, because `is_home` short-circuits before `title == name`
     // is evaluated, so it did NOT survive in the line below. It moved, in the same commit,
-    // to `render::tests::a_page_titled_exactly_the_site_name_stays_bare_even_when_it_is_not_the_home_page`,
+    // to `render::page::tests::a_page_titled_exactly_the_site_name_stays_bare_even_when_it_is_not_the_home_page`,
     // which holds it against a unit call instead of a corpus document.
     assert_eq!(title_of("index.tmd"), site_name, "home bare");
     // Distinct inner pages name page + site.
