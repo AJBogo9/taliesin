@@ -89,10 +89,8 @@ pub struct CellTable {
     pub number: String,
 }
 
-/// A folded code listing's disclosure state (`#| code-fold:`).
+/// A folded code listing's disclosure state (`#| code-fold: true`): it always starts closed.
 pub(crate) struct CodeFold {
-    /// `code-fold: show` starts the `<details>` open; `true` starts it closed.
-    pub(crate) open: bool,
     /// The disclosure label: the author's `#| code-summary:`, else "Code". Already
     /// unescaped (the emitters escape it).
     pub(crate) summary: String,
@@ -116,7 +114,7 @@ pub(crate) enum CellRole {
         caption: Option<String>,
     },
     /// `label: lst-x` / `lst-cap` -> a numbered listing (the cell's source);
-    /// `fold` carries `code-fold` (start-open, summary, authored) so a folded listing works.
+    /// `fold` carries `code-fold` (its summary) so a folded listing works.
     Listing {
         anchor: Option<String>,
         caption: Option<String>,

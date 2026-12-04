@@ -63,9 +63,8 @@ pub(super) fn emit<'a>(node: &'a AstNode<'a>, attrs: &str, out: &mut String) {
             // attrs move to the <details> so click-to-source still keys off it.
             let highlighted = crate::highlight::highlight(&literal, lang.as_deref());
             if let Some(f) = &fold {
-                let open_attr = if f.open { " open" } else { "" };
                 out.push_str(&format!(
-                    "<details{attrs} class=\"tali-code-fold\"{open_attr}>{}<pre><code{class}>{highlighted}</code></pre></details>",
+                    "<details{attrs} class=\"tali-code-fold\">{}<pre><code{class}>{highlighted}</code></pre></details>",
                     f.summary_html()
                 ));
             } else {

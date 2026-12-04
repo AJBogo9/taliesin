@@ -192,8 +192,7 @@ pub(super) fn emit_code_listing(
     // `code-fold` collapses the listing's source behind its summary.
     let code_html = match fold {
         Some(f) => format!(
-            "<details class=\"tali-code-fold\"{}>{}<pre><code{class}>{code_html}</code></pre></details>",
-            if f.open { " open" } else { "" },
+            "<details class=\"tali-code-fold\">{}<pre><code{class}>{code_html}</code></pre></details>",
             f.summary_html(),
         ),
         None => format!("<pre><code{class}>{code_html}</code></pre>"),

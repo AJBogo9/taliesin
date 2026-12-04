@@ -30,10 +30,9 @@ pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
     Term::new("fig-cap", "Figure caption."),
     Term::new("lst-cap", "Listing (code) caption."),
     Term::new("tbl-cap", "Table caption."),
-    Term::new("code-fold", "Collapse the code block (`true` or `show`).").with_values(&[
+    Term::new("code-fold", "Collapse the code block (`true`).").with_values(&[
         ("true", "Start collapsed."),
         ("false", "Never collapse."),
-        ("show", "Collapsible, but start expanded."),
     ]),
     Term::new("code-summary", "Summary label for a folded code block."),
     // {js}

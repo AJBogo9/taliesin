@@ -87,17 +87,14 @@ pub(super) fn hidden_cell(attrs: &str) -> String {
     format!("<div{attrs} class=\"tali-cell-hidden\" hidden></div>")
 }
 
-/// If a cell sets `code-fold`, return its disclosure state. `true` folds (starts closed),
-/// `show` folds but starts open; `code-summary` overrides the "Code" label — and whether it
-/// did is carried through, because an authored label is the author's voice and the fallback
-/// is the tool's.
+/// If a cell sets `code-fold: true`, return its disclosure state: a closed `<details>`
+/// whose `code-summary` overrides the "Code" label. Any other value leaves the listing
+/// unfolded (`show`, fold-but-start-open, was cut on 2026-12-04 at zero use).
 pub(super) fn code_fold(literal: &str) -> Option<CodeFold> {
-    let v = cell_option(literal, "code-fold")?;
-    if v != "true" && v != "show" {
+    if cell_option(literal, "code-fold")? != "true" {
         return None;
     }
     Some(CodeFold {
-        open: v == "show",
         summary: cell_option(literal, "code-summary")
             .unwrap_or("Code")
             .to_string(),

@@ -6005,6 +6005,14 @@ fn a_code_fold_summary_is_one_plain_element() {
     );
 }
 
+/// `code-fold: show` (fold, but start open) was cut on 2026-12-04 at zero use: `true` is the
+/// one value that folds, and `show` leaves the listing unfolded like any other value.
+#[test]
+fn code_fold_show_does_not_fold() {
+    let h = &render_document("```{python}\n#| code-fold: show\nx = 1\n```\n").blocks[0].html;
+    assert!(!h.contains("<details"), "{h}");
+}
+
 /// The reading scale is derived against the 1.25rem (20px) body, and the re-derivation that
 /// fixed `h1`-`h6` stopped short of the selector beside them: `.tali-title-block .title` was
 /// 2.1rem against `h1`'s 2.25rem, so a document's own title rendered smaller than a body `#`

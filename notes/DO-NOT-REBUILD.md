@@ -185,8 +185,13 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 `execute:` with `#| cache` (cut 2026-12-04), nav `right:`, footer `center:` and four social
 icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
 `warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04),
-`{layout-ncol=N}` (cut 2026-12-04), the `number` and `text` inputs (cut 2026-12-04) and figure
-`width=`, `height=` and `dark=` (cut 2026-12-04).
+`{layout-ncol=N}` (cut 2026-12-04), the `number` and `text` inputs (cut 2026-12-04), figure
+`width=`, `height=` and `dark=` (cut 2026-12-04) and `code-fold: show` (cut 2026-12-04).
+
+- **2026-12-04 `code-fold: show` was cut** (owner ruling 2026-12-04: build the smallest
+  product; every folded cell on the blog uses `code-fold: true`). `true` is the one value that
+  folds, into a `<details>` that starts closed; `show` now leaves the listing unfolded, as any
+  other value always did. **Do not re-add a start-open fold.**
 
 - **2026-12-04 figure `width=`, `height=` and `dark=` were cut** (owner ruling 2026-12-04:
   build the smallest product; no figure on any blog branch sets one). None is read: a figure is
