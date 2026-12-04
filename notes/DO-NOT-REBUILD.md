@@ -180,7 +180,16 @@ them:** `lsp_refs.rs` and `lsp_select.rs` (cut wave 10, 2026-08-09), the MCP ser
 resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `features_cli.rs` (cut
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
 2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04), cross-page references
-(cut 2026-12-04) and Mermaid diagrams (cut 2026-12-04).
+(cut 2026-12-04), Mermaid diagrams (cut 2026-12-04) and subtitles and page authors (cut
+2026-12-04).
+
+- **2026-12-04 subtitles and page-level authors were cut** (owner ruling 2026-12-04: build the
+  smallest product; no branch of the blog sets `subtitle:` or a page `author:`). Both are
+  unknown front-matter keys now. The byline, the Scholar `citation_author` tag and the feed's
+  `<author>` take the one trimmed name in `_site.yml`'s `author:`. Gone with them: `author.rs`
+  and its structured spelling (`name`, `affiliation`, `url`, `equal`, `contribution`), the list
+  spelling, the affiliation line, the equal-contribution note, the Author Contributions
+  appendix and their CSS. **Do not re-add per-page authors or an author schema.**
 
 - **2026-12-04 Mermaid diagrams were cut** (owner ruling 2026-12-04: build the smallest product;
   no branch of the blog draws one). A `{mermaid}` cell or a ```` ```mermaid ```` fence is now a
