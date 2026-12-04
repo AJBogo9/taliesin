@@ -3356,8 +3356,8 @@ mod tests {
             "#| ",
             "```",
             "",
-            "```{mermaid}",
-            "%%| ",
+            "```{bash}",
+            "#| ",
             "```",
         ];
         let text = format!("{}\n", lines.join("\n"));
@@ -3414,12 +3414,12 @@ mod tests {
         );
         assert!(repeated.iter().any(|l| l == "include"), "{repeated:?}");
         // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
-        let mermaid = offered(19);
+        let bash = offered(19);
         assert!(
-            !mermaid.iter().any(|l| l == "cache"),
-            "cache on {{mermaid}}: {mermaid:?}"
+            !bash.iter().any(|l| l == "cache"),
+            "cache on {{bash}}: {bash:?}"
         );
-        assert!(mermaid.iter().any(|l| l == "echo"), "{mermaid:?}");
+        assert!(bash.iter().any(|l| l == "echo"), "{bash:?}");
     }
 
     // Stepless math completion. The author who knows the symbol is called "alpha" should not

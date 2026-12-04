@@ -49,37 +49,29 @@ pub(super) fn emit<'a>(node: &'a AstNode<'a>, attrs: &str, out: &mut String) {
             } else {
                 cb.literal.clone()
             };
-            if lang.as_deref() == Some("mermaid") {
-                // Diagram source for client-side mermaid.js. No <code> element,
-                // so it skips syntax highlighting and the copy button.
-                out.push_str(&format!("<pre{attrs} class=\"mermaid\">"));
-                escape_html(&literal, out);
-                out.push_str("</pre>");
+            // Escaped, like every other author-controlled attribute value here.
+            // `code_lang` applies no character filter — it splits the info string on
+            // comma/space/tab and hands back the raw token — so a fence opening
+            // ```` ```x"onclick=… ```` used to close this attribute and have the rest
+            // parsed as markup. Same trust boundary `safe_url` guards one attribute over,
+            // and reached the same way: an included third-party markdown file.
+            let class = match &lang {
+                Some(l) => format!(" class=\"language-{}\"", escape_attr(l)),
+                None => String::new(),
+            };
+            // `code-fold` wraps the listing in a <details>; the block data
+            // attrs move to the <details> so click-to-source still keys off it.
+            let highlighted = crate::highlight::highlight(&literal, lang.as_deref());
+            if let Some(f) = &fold {
+                let open_attr = if f.open { " open" } else { "" };
+                out.push_str(&format!(
+                    "<details{attrs} class=\"tali-code-fold\"{open_attr}>{}<pre><code{class}>{highlighted}</code></pre></details>",
+                    f.summary_html()
+                ));
             } else {
-                // Escaped, like every other author-controlled attribute value here.
-                // `code_lang` applies no character filter — it splits the info string on
-                // comma/space/tab and hands back the raw token — so a fence opening
-                // ```` ```x"onclick=… ```` used to close this attribute and have the rest
-                // parsed as markup. Same trust boundary `safe_url` guards one attribute over,
-                // and reached the same way: an included third-party markdown file.
-                let class = match &lang {
-                    Some(l) => format!(" class=\"language-{}\"", escape_attr(l)),
-                    None => String::new(),
-                };
-                // `code-fold` wraps the listing in a <details>; the block data
-                // attrs move to the <details> so click-to-source still keys off it.
-                let highlighted = crate::highlight::highlight(&literal, lang.as_deref());
-                if let Some(f) = &fold {
-                    let open_attr = if f.open { " open" } else { "" };
-                    out.push_str(&format!(
-                        "<details{attrs} class=\"tali-code-fold\"{open_attr}>{}<pre><code{class}>{highlighted}</code></pre></details>",
-                        f.summary_html()
-                    ));
-                } else {
-                    out.push_str(&format!(
-                        "<pre{attrs}><code{class}>{highlighted}</code></pre>"
-                    ));
-                }
+                out.push_str(&format!(
+                    "<pre{attrs}><code{class}>{highlighted}</code></pre>"
+                ));
             }
         }
         // Raw HTML in the body is passed through verbatim (not escaped): the

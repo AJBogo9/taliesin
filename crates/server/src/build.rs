@@ -382,19 +382,13 @@ pub(crate) fn cmd_build(args: &[String]) -> ExitCode {
     // sees it. Outer `Result` = panic; inner = runtime-start I/O failure.
     // `path` as the user typed it is the diagnostic prefix: it round-trips back into their
     // shell and into an editor's "open at line". `stem` stays the freeze key + page title.
-    //
-    // `--out <dir>` is the one spelling of `build <file.tmd>` whose output is a FOLDER, so
-    // the vendored mermaid library goes beside the page there instead of inside it. The
-    // single-file spellings (`build doc.tmd`, `build doc.tmd out.html`, `--stdout`) keep
-    // inlining: each is one file, and one file that renders a diagram offline is the point.
-    let mermaid_src = if out_dir.is_some() { MERMAID_FILE } else { "" };
     let executed = crate::serve::guarded(|| {
         // The project this document belongs to, discovered for this one document: the same
         // `Site` its preview finishes the page through, so the two agree on its `hero:`, its
         // `listing:`, its numbering and its table of contents (audit 2026-09-24,
         // config-seam #4), and on the project `_freeze/` entry and `python:` it runs with.
         let site = taliesin_core::Site::discover_document(p);
-        build_page_executing(&site, src, stem, path, mermaid_src)
+        build_page_executing(&site, src, stem, path)
     });
     let (html, mut problems, unparseable, mut diagnostics, kernel_failure) = match executed {
         Ok(Ok(BuiltPage {
@@ -789,15 +783,11 @@ struct BuiltPage {
 /// diagnostic is prefixed with and so must be a path an editor can open (the path as the
 /// user typed it). They used to be one `fallback` argument carrying `file_stem()`, which made
 /// every single-doc diagnostic read `pca-geometry:12:`, a name no tool resolves.
-///
-/// `mermaid_src` is [`MERMAID_FILE`] on the `--out <dir>` path and `""` everywhere else; see
-/// [`build_dir`], which writes the file this names.
 fn build_page_executing(
     site: &taliesin_core::Site,
     src: String,
     stem: &str,
     label: &str,
-    mermaid_src: &str,
 ) -> std::io::Result<BuiltPage> {
     let page = site
         .pages
@@ -853,7 +843,7 @@ fn build_page_executing(
         diagnostics.append(&mut pass.diags);
         diagnostics.extend(cells);
         BuiltPage {
-            html: single_doc_page(&pass.doc, stem, mermaid_src),
+            html: single_doc_page(&pass.doc, stem),
             problems,
             unparseable,
             diagnostics,
@@ -865,16 +855,10 @@ fn build_page_executing(
     }))
 }
 
-/// The one page `build <file>` writes, from its finished document: self-contained, the
-/// mermaid library inline unless `mermaid_src` names the sibling file a `--out` folder
-/// carries, and its `.tmd` links written as the `.html` URLs the preview writes.
-fn single_doc_page(doc: &taliesin_core::RenderedDoc, stem: &str, mermaid_src: &str) -> String {
-    let html = taliesin_core::render_doc_to_page(
-        doc,
-        stem,
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src },
-    );
+/// The one page `build <file>` writes, from its finished document: self-contained, and its
+/// `.tmd` links written as the `.html` URLs the preview writes.
+fn single_doc_page(doc: &taliesin_core::RenderedDoc, stem: &str) -> String {
+    let html = taliesin_core::render_doc_to_page(doc, stem, None, taliesin_core::AssetMode::Inline);
     taliesin_core::site::rewrite_tmd_links(&html)
 }
 
@@ -913,7 +897,6 @@ mod single_doc_toc_tests {
             src.to_string(),
             stem,
             file.to_str().expect("utf-8 path"),
-            "",
         )
         .expect("runtime")
         .html
@@ -963,11 +946,6 @@ mod single_doc_toc_tests {
     }
 }
 
-/// The sibling copy of the vendored mermaid library a `--out <dir>` build writes for a page
-/// with a diagram. One name for both halves (the href handed to the renderer and the file
-/// written here), so the page cannot point at something that was never written.
-const MERMAID_FILE: &str = "mermaid.min.js";
-
 /// Write `<dir>/index.html` and copy each referenced local asset (an `src=`/
 /// `href=` value pointing to an existing file under `base`) to the same relative
 /// path under `dir`, leaving the HTML's paths untouched so the folder is portable.
@@ -979,22 +957,7 @@ fn build_dir(html: &str, base: &Path, dir: &Path) -> Option<(PathBuf, Bundled)> 
         log::error(&format!("cannot create {}: {e}", dir.display()));
         return None;
     }
-    let mut bundled = copy_local_assets(html, base, dir);
-    // The mermaid library, for a page that has a diagram. Not reachable through
-    // `copy_local_assets`: its href is a string inside the loader script, not an `src=`
-    // attribute, and it comes from the binary rather than from `base`. Content-gated exactly
-    // as the inline path was, so a prose page gains nothing.
-    if taliesin_core::has_mermaid(html) {
-        let to = dir.join(MERMAID_FILE);
-        match std::fs::write(&to, taliesin_core::mermaid_min_js()) {
-            Ok(()) => bundled.copied += 1,
-            Err(e) => {
-                // Not fatal: the page is still written and the loader shows its
-                // `[data-mermaid-error]` banner over the diagram source rather than a blank.
-                log::warn(&format!("cannot write {}: {e}", to.display()));
-            }
-        }
-    }
+    let bundled = copy_local_assets(html, base, dir);
     let index = dir.join("index.html");
     if let Err(e) = std::fs::write(&index, html) {
         log::error(&format!("cannot write {}: {e}", index.display()));
@@ -1580,14 +1543,12 @@ async fn build_one_page(
     let app_css = asset_href(&page.url, &bundle.app_css);
     let katex_css = asset_href(&page.url, &bundle.katex_css);
     let app_js = asset_href(&page.url, &bundle.app_js);
-    let mermaid_js = asset_href(&page.url, &bundle.mermaid_js);
     let jslibs_js = asset_href(&page.url, &bundle.jslibs_js);
     let font_preload = asset_href(&page.url, &bundle.font_preload);
     let ext = taliesin_core::ExternalAssets {
         app_css: &app_css,
         katex_css: &katex_css,
         app_js: &app_js,
-        mermaid_js: &mermaid_js,
         jslibs_js: &jslibs_js,
         font_preload: &font_preload,
     };
@@ -1650,7 +1611,6 @@ struct AssetBundle {
     /// references them as siblings), written only with the sheet (item 137).
     katex_fonts: Vec<(String, &'static [u8])>,
     app_js: String,
-    mermaid_js: String,
     jslibs_js: String,
     /// The roman body face, root-relative, for each page's `preload` (item 150).
     font_preload: String,
@@ -1663,15 +1623,14 @@ fn file_of(root_rel: &str) -> &str {
     root_rel.rsplit('/').next().unwrap_or(root_rel)
 }
 
-/// Which of the three conditional blobs a built page actually links.
+/// Which of the two conditional blobs a built page actually links.
 ///
-/// Item 137: `katex.css`, `mermaid.js` and `jslibs.js` are ~85-92% of a site build's
+/// Item 137: `katex.css` and `jslibs.js` are most of a site build's
 /// `_assets/` bytes, and on a prose-only project **no page references any of them**. They
 /// are named up front (a page needs the href to link) but written only once something has.
 #[derive(Clone, Copy, Default)]
 struct AssetUse {
     katex: bool,
-    mermaid: bool,
     jslibs: bool,
 }
 
@@ -1680,7 +1639,6 @@ impl AssetUse {
     /// `--jobs N` build reaches the same set as the sequential one.
     fn merge(&mut self, other: AssetUse) {
         self.katex |= other.katex;
-        self.mermaid |= other.mermaid;
         self.jslibs |= other.jslibs;
     }
 }
@@ -1700,7 +1658,6 @@ impl AssetBundle {
         };
         AssetUse {
             katex: links(&self.katex_css),
-            mermaid: links(&self.mermaid_js),
             jslibs: links(&self.jslibs_js),
         }
     }
@@ -1724,9 +1681,6 @@ impl AssetBundle {
             }
         }
         // Vendored libs are already minified: write as-is (do not re-minify).
-        if used.mermaid {
-            put(&self.mermaid_js, &taliesin_core::mermaid_bundle_js())?;
-        }
         if used.jslibs {
             put(&self.jslibs_js, &taliesin_core::js_cell_libs_js())?;
         }
@@ -1806,7 +1760,6 @@ fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
     let katex_css_text =
         taliesin_core::minify_css(&taliesin_core::katex_css_linked_fonts(&katex_font_hrefs));
     let katex_css = hashed("katex", "css", &katex_css_text);
-    let mermaid_js = hashed("mermaid", "js", &taliesin_core::mermaid_bundle_js());
     let jslibs_js = hashed("jslibs", "js", &taliesin_core::js_cell_libs_js());
     Ok(AssetBundle {
         app_css,
@@ -1814,7 +1767,6 @@ fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
         katex_css_text,
         katex_fonts,
         app_js,
-        mermaid_js,
         jslibs_js,
         font_preload,
     })
@@ -2178,14 +2130,12 @@ async fn build_site_async(
         // directory the reader landed in. Same reasoning as the page's own `/` home link.
         let abs = |root_rel: &str| format!("/{root_rel}");
         let (app_css, katex_css) = (abs(&bundle.app_css), abs(&bundle.katex_css));
-        let (app_js, mermaid_js) = (abs(&bundle.app_js), abs(&bundle.mermaid_js));
-        let jslibs_js = abs(&bundle.jslibs_js);
+        let (app_js, jslibs_js) = (abs(&bundle.app_js), abs(&bundle.jslibs_js));
         let font_preload = abs(&bundle.font_preload);
         let ext = taliesin_core::ExternalAssets {
             app_css: &app_css,
             katex_css: &katex_css,
             app_js: &app_js,
-            mermaid_js: &mermaid_js,
             jslibs_js: &jslibs_js,
             font_preload: &font_preload,
         };
@@ -3167,10 +3117,9 @@ mod mirror_tests {
         );
     }
 
-    /// The other half of the same rule: a `<script>` body is raw text, not markup. Every
-    /// built page inlines mermaid and the `{js}` vendor bundles, whose source really does
-    /// build HTML out of string fragments (`<a href="'+e+'"`, `<img src="${e}"`), so a scan
-    /// with no notion of raw text harvests JS syntax as if it were a file.
+    /// The other half of the same rule: a `<script>` body is raw text, not markup. An inlined
+    /// script can build HTML out of string fragments (`<a href="'+e+'"`, `<img src="${e}"`),
+    /// so a scan with no notion of raw text harvests JS syntax as if it were a file.
     #[test]
     fn local_refs_ignores_html_built_inside_an_inlined_script() {
         let refs = local_urls(
@@ -4081,19 +4030,14 @@ mod asset_bundle_tests {
                 &dir,
                 AssetUse {
                     katex: true,
-                    mermaid: true,
                     jslibs: true,
                 },
             )
             .expect("write conditional");
 
         let read = |rel: &str| std::fs::read_to_string(dir.join(rel)).expect("read asset");
-        // `assert_eq!` on two megabyte bundles prints BOTH on failure (~3.5MB of minified
+        // `assert_eq!` on the vendor bundle prints BOTH on failure (hundreds of KB of minified
         // vendor code), burying the one line that says what broke. Compare, then report short.
-        assert!(
-            read(&bundle.mermaid_js) == taliesin_core::mermaid_bundle_js(),
-            "mermaid was rewritten on the way to disk"
-        );
         assert!(
             read(&bundle.jslibs_js) == taliesin_core::js_cell_libs_js(),
             "the {{js}}-cell libs were rewritten on the way to disk"

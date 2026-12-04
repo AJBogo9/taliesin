@@ -168,7 +168,7 @@ test("Phase 1: #| cell options get a directive scope, not a plain comment", asyn
   const toks = await tokenizeTmd("```{python}\n#| echo: false\nprint(1)\n```\n");
   assert.ok(hasScope(toks, "#|", "keyword.control.directive.tmd"), "the #| marker is a directive keyword");
   assert.ok(hasScope(toks, "echo", "entity.name.tag.tmd"), "the option key is scoped like a tag/key");
-  // the space-before-pipe form + the //| (js) and %%| (mermaid) forms:
+  // the space-before-pipe form + the //| (js) form:
   const spaced = await tokenizeTmd("```{python}\n# | echo: false\n```\n");
   assert.ok(hasScope(spaced, "# |", "keyword.control.directive.tmd"), "'# |' (space) is tolerated");
   const jsopt = await tokenizeTmd("```{js}\n//| input: scene\n```\n");

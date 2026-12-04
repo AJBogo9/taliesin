@@ -19,7 +19,7 @@
 //! executor. These tests hold the figure and table arms to the listing's rule:
 //! register from what will exist, not from what was declared.
 //!
-//! mermaid/`{js}` figures are emitted at RENDER time, so their anchor is real
+//! `{js}` figures are emitted at RENDER time, so their anchor is real
 //! whatever `include` says; they must keep registering (pinned below, so the fix
 //! cannot over-reach into them).
 
@@ -210,33 +210,12 @@ fn an_echo_false_figure_cell_still_registers_its_anchor() {
     );
 }
 
-// Both names in the `matches!(lang, "mermaid" | "js")` exemption need their own pin.
-// With only the mermaid one, deleting `| "js"` passed the ENTIRE core suite (measured),
-// which would hide a real `{js}` figure's anchor and burn its number.
+// A `{js}` figure is emitted at render time, so `include: false` cannot hide its anchor.
 //
-// NOTE these two pin CURRENT behavior that contradicts the documented contract: `include:
-// false` is specified as "hides source AND output" with no lang carve-out, yet mermaid and
-// `{js}` figures render fully visible under it. This fix does not change that (it is the
-// reason their anchors are real), but if the contract is ever enforced for these langs,
-// these two tests must be DELETED, not repaired — the exemption disappears with the bug.
-#[test]
-fn an_include_false_mermaid_figure_stays_referenceable() {
-    let src = "---\ntitle: T\n---\n\n\
-               ```{mermaid}\n%%| label: fig-graph\n%%| fig-cap: Rendered at render time\n\
-               %%| include: false\ngraph TD\n  A --> B\n```\n\n\
-               See @fig-graph.\n";
-    let body = doc(src).body_html();
-    assert!(
-        body.contains(r##"id="fig-graph""##),
-        "a mermaid figure is emitted at render time; the anchor must exist:\n{body}"
-    );
-    assert_eq!(
-        xref_link_text(&body, "fig-graph").as_deref(),
-        Some("Figure&nbsp;1"),
-        "a mermaid figure's anchor is real, so the ref must resolve; got:\n{body}"
-    );
-}
-
+// NOTE this pins CURRENT behavior that contradicts the documented contract: `include:
+// false` is specified as "hides source AND output" with no lang carve-out, yet a `{js}`
+// figure renders fully visible under it. If the contract is ever enforced for `{js}`, this
+// test must be DELETED, not repaired: the exemption disappears with the bug.
 #[test]
 fn an_include_false_js_figure_stays_referenceable() {
     let src = "---\ntitle: T\n---\n\n\

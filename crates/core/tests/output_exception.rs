@@ -123,7 +123,7 @@ fn no_first_party_asset_smuggles_a_licence_header_into_every_page() {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
             // Vendored bundles keep their upstream headers; that is a requirement of THEIR
             // licences, not ours.
-            if name.ends_with(".min.js") || name == "mermaid.js" || !is_asset(&p) {
+            if name.ends_with(".min.js") || !is_asset(&p) {
                 continue;
             }
             let text = std::fs::read_to_string(&p).unwrap_or_default();

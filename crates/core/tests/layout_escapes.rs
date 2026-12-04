@@ -126,7 +126,6 @@ fn every_wrapping_of_a_code_block_reaches_the_band() {
         ("figure.tali-listing", "a `#| lst-label:` listing"),
         (".tali-output", "a cell\'s output"),
         ("table", "a data table"),
-        ("pre.mermaid", "a generated diagram"),
     ] {
         assert!(
             rule.contains(name),

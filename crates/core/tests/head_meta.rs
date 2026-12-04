@@ -6,12 +6,7 @@
 /// The page `build <file.tmd>` writes for `src`.
 fn render_html_page(src: &str, fallback_title: &str) -> String {
     let doc = taliesin_core::render_document(src);
-    taliesin_core::render_doc_to_page(
-        &doc,
-        fallback_title,
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
-    )
+    taliesin_core::render_doc_to_page(&doc, fallback_title, None, taliesin_core::AssetMode::Inline)
 }
 
 #[test]

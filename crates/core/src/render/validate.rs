@@ -14,7 +14,7 @@ use crate::suggest::{closest, unknown_key};
 use crate::vocab::{Term, Vocab};
 use std::collections::HashMap;
 
-/// Cell options taliesin recognizes on a code cell's leading `#|` / `//|` / `%%|`
+/// Cell options taliesin recognizes on a code cell's leading `#|` / `//|`
 /// lines (the union across all cell languages; each is read in `cell_option` /
 /// `parse_js_opts` / `code_fold`), with the description and closed values completion offers.
 pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
@@ -129,7 +129,7 @@ pub(crate) const INPUT_TYPES: &[&str] = &["slider", "number", "checkbox", "text"
 
 /// Enumerate a cell's leading options, each as its key, its unquoted value (as
 /// `cell_option` reads it) and its 0-based line offset within `literal` (the fence body).
-/// Mirrors `cell_option`'s scan: only the contiguous leading `#|` / `//|` / `%%|` block,
+/// Mirrors `cell_option`'s scan: only the contiguous leading `#|` / `//|` block,
 /// stopping at the first code line.
 pub fn cell_option_keys(literal: &str) -> Vec<(String, &str, usize)> {
     let mut keys = Vec::new();
@@ -502,7 +502,7 @@ mod tests {
     /// language but `{js}`, kernel and display cells alike.
     #[test]
     fn reactive_options_on_a_non_client_cell_warn() {
-        for lang in ["python", "mermaid", "bash"] {
+        for lang in ["python", "bash"] {
             let w = validate_cell_options(
                 "#| name: n\n#| viewof: v\n#| input: a\n",
                 lang,
@@ -552,8 +552,8 @@ mod tests {
         assert_eq!(inert("js"), ["echo", "cache"]);
         assert_eq!(inert("python"), ["name", "viewof", "input"]);
         // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
-        assert_eq!(inert("mermaid"), ["cache", "name", "viewof", "input"]);
-        for lang in ["js", "python", "mermaid"] {
+        assert_eq!(inert("bash"), ["cache", "name", "viewof", "input"]);
+        for lang in ["js", "python", "bash"] {
             for key in CELL_OPTION_KEYS.names() {
                 let value = if key == "label" { "fig-a" } else { "x" };
                 assert_eq!(

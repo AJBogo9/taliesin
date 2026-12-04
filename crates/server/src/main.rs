@@ -331,8 +331,7 @@ fn extended_command(other: &str) -> Option<&'static str> {
 }
 
 /// The `ENV:` block of `usage()`. A const so `env_help_lists_every_runtime_env_var` can
-/// diff it against the variables the code actually reads: `TALIESIN_MERMAID_URL` shipped
-/// user-facing but undocumented because nothing tied the two together.
+/// diff it against the variables the code actually reads.
 const ENV_HELP: &str = "\
 ENV: TALIESIN_PYTHON (python kernel),
      TALIESIN_CELL_SILENCE (per-cell seconds with NO output; default 600, 0 disables),
@@ -340,8 +339,7 @@ ENV: TALIESIN_PYTHON (python kernel),
      TALIESIN_RENDER_TIMEOUT (per-render seconds; default 30, 0 disables),
      TALIESIN_NO_CLEAR,
      TALIESIN_NO_CACHE (skip the _freeze/ execution cache),
-     TALIESIN_NO_EXEC (=--no-exec, never run code cells),
-     TALIESIN_MERMAID_URL (override the url the live preview lazy-loads mermaid from)
+     TALIESIN_NO_EXEC (=--no-exec, never run code cells)
 ";
 
 /// Where a command's description starts, in columns. Chosen once so every entry lines up:
@@ -536,8 +534,7 @@ mod cli_microcopy_tests {
     use super::*;
 
     /// Every `TALIESIN_*` variable the code reads at runtime is documented in the `ENV:`
-    /// block, and every documented one is really read. `TALIESIN_MERMAID_URL` was
-    /// user-facing but absent from `usage()`; nothing connected the two.
+    /// block, and every documented one is really read.
     #[test]
     fn env_help_lists_every_runtime_env_var() {
         // Not runtime knobs, so not the CLI's business to document: `TALIESIN_GIT_SHA` is

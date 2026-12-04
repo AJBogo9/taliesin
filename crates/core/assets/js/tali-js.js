@@ -15,7 +15,7 @@
 //   (none)            -> one-shot: runs once; re-runs when a Python define lands.
 //
 // Cell scope: { get(n), set(n,v), value(n), defines, onInput(names,cb), container,
-// invalidation }. Registered through the same taliEnhancers registry as mermaid;
+// invalidation }. Registered through the taliEnhancers registry;
 // idempotent (a `data-tali-ran` guard) so it is safe to re-run after every mount.
 //
 // `publish` is deliberately absent from that list: it is a language-only hook, passed to a

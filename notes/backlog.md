@@ -58,7 +58,7 @@ and each problem was confirmed in the code on 2026-09-24:
   shadow, so `tali.` completes members. Today `tali` is a parameter typed `any`.
 - **Grammar:** map markdown-basics' embedded languages (Ctrl+/ in a ```` ```sh ```` fence gives
   `#`, not `<!--`), and remove the alias rot (`javascript|ojs` painted as a live `{js}` cell,
-  `dot` as mermaid, `\.?`) along with the dotted `{.lang}` read.
+  `\.?`) along with the dotted `{.lang}` read.
 - **`doctor`'s install line spells `uv pip install --python ...`** when the venv is a uv venv.
 - **Blog:** replace the six hand-built slider/select `viewof` cells with `{{< input >}}`, and
   add one line to the blog's CLAUDE.md so the pattern does not come back.

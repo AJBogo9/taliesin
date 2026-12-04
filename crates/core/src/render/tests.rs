@@ -5,12 +5,7 @@ use super::*;
 
 /// The page `build <file.tmd>` writes for a finished doc: standalone, everything inline.
 fn built_page(doc: &RenderedDoc, fallback_title: &str) -> String {
-    render_doc_to_page(
-        doc,
-        fallback_title,
-        None,
-        AssetMode::Inline { mermaid_src: "" },
-    )
+    render_doc_to_page(doc, fallback_title, None, AssetMode::Inline)
 }
 
 /// [`built_page`] for a source string.
@@ -985,58 +980,6 @@ fn toc_href_matches_an_explicit_heading_id_containing_an_entity() {
     );
 }
 
-#[test]
-fn mermaid_block_emits_pre_mermaid_without_code() {
-    // Both the executable cell form and a plain fence become a mermaid pre.
-    for src in [
-        "```{mermaid}\nflowchart LR\n  A --> B\n```\n",
-        "```mermaid\nflowchart LR\n  A --> B\n```\n",
-    ] {
-        let doc = render_document(src);
-        let h = &doc.blocks[0].html;
-        assert!(h.contains("<pre data-block-id"), "got: {h}");
-        assert!(h.contains("class=\"mermaid\""), "got: {h}");
-        assert!(
-            !h.contains("<code"),
-            "mermaid must not wrap a <code> element: {h}"
-        );
-        assert!(h.contains("flowchart LR"), "got: {h}");
-        assert!(
-            h.contains("A --&gt; B"),
-            "diagram source should be escaped: {h}"
-        );
-    }
-}
-
-#[test]
-fn mermaid_library_inlined_into_build_pages_only() {
-    // A static Build page WITH a diagram inlines the vendored mermaid library (it sets
-    // globalThis.mermaid, which the loader short-circuits on) so the diagram renders
-    // fully offline — no CDN fetch.
-    let body = "<pre class=\"mermaid\">flowchart LR\n A --&gt; B</pre>";
-    let build = code_scripts_for(body, OutputMode::Build);
-    assert!(
-        build.contains("__esbuild_esm_mermaid") && build.contains("globalThis.mermaid"),
-        "Build must inline the vendored mermaid library for a diagram page"
-    );
-    assert!(
-        build.contains("__taliMermaidLoading"),
-        "Build still ships the loader (uses the inlined global)"
-    );
-    // Content-gated: a Build page with NO diagram inlines nothing.
-    let build_plain = code_scripts_for("<p>no diagram</p>", OutputMode::Build);
-    assert!(
-        !build_plain.contains("__esbuild_esm_mermaid"),
-        "Build must NOT inline mermaid on a diagram-less page"
-    );
-    // Preview keeps the lean lazy loader (inlining 3,565,102 B on every save would bloat it).
-    let preview = code_scripts_for(body, OutputMode::Preview);
-    assert!(
-        !preview.contains("__esbuild_esm_mermaid") && preview.contains("__taliMermaidLoading"),
-        "Preview keeps only the lazy loader, not the inlined library"
-    );
-}
-
 /// A `{js}` cell's source rides inside a `<script>` element, where two sequences are
 /// markup whatever JS means by them, both matched case-insensitively by the parser:
 /// `</script` closes the element, and `<!--` followed by `<script` enters the state in
@@ -1078,15 +1021,14 @@ fn js_cell_source_can_neither_close_nor_swallow_its_script_element() {
 /// The page-assembly gates decide from MARKUP, never from text that merely shows it. Each
 /// read the finished body with a substring `contains`, so prose documenting the construct
 /// shipped its payload: `<span class="katex">` in inline code cost a math-free page 369 KB
-/// of KaTeX, `<pre class="mermaid">` cost 3.5 MB of mermaid, `<script
-/// type="application/tali-js">` cost d3, Plot and the cell runtime, and `<nav id="TOC">` on
+/// of KaTeX, `<script type="application/tali-js">` cost d3, Plot and the cell runtime, and `<nav id="TOC">` on
 /// a `toc: false` page drew a "Skip to table of contents" link to an anchor that is not
 /// there. The last document is the control: the real constructs still ship everything.
 #[test]
 fn page_payload_gates_read_markup_and_not_text_that_shows_it() {
     let shows = render_document(
         "---\ntitle: Docs\ntoc: false\n---\n\n\
-         KaTeX wraps math in `<span class=\"katex\">`, mermaid reads `<pre class=\"mermaid\">`, \
+         KaTeX wraps math in `<span class=\"katex\">`, \
          a cell ships as `<script type=\"application/tali-js\">`, and the rail is \
          `<nav id=\"TOC\">`.\n",
     );
@@ -1094,10 +1036,6 @@ fn page_payload_gates_read_markup_and_not_text_that_shows_it() {
     let skip_to_toc =
         |page: &str| tags(page).any(|t| attr_value(&t, "href").as_deref() == Some("#TOC"));
     assert!(!page.contains(&KATEX_CSS[..400]), "KaTeX shipped for text");
-    assert!(
-        !page.contains("__esbuild_esm_mermaid"),
-        "mermaid shipped for text"
-    );
     assert!(!page.contains("d3js.org"), "d3 shipped for text");
     assert!(
         !page.contains("tali-js cell error:"),
@@ -1110,89 +1048,14 @@ fn page_payload_gates_read_markup_and_not_text_that_shows_it() {
 
     let real = render_document(
         "---\ntitle: Real\ntoc: true\n---\n\n## One\n\n$x^2$\n\n## Two\n\n\
-         ```mermaid\nflowchart LR\n  A --> B\n```\n\n## Three\n\n\
+         ## Three\n\n\
          ```{js}\nconst x = 1;\n```\n",
     );
     let page = built_page(&real, "real");
     assert!(page.contains(&KATEX_CSS[..400]), "real math ships KaTeX");
-    assert!(page.contains("__esbuild_esm_mermaid"), "a real diagram");
     assert!(page.contains("d3js.org"), "a real cell ships d3");
     assert!(page.contains("tali-js cell error:"), "and its runtime");
     assert!(skip_to_toc(&page), "a real TOC keeps its skip link");
-}
-
-/// The third delivery, between the two above: a Build page whose caller has undertaken to
-/// write the library BESIDE it. `build <file.tmd> --out <dir>` produces a folder whose
-/// contract already permits sibling assets, so inlining there bought nothing and cost 16.5x
-/// the page. The caller owns the href form, exactly as `ExternalAssets` already does for the
-/// multi-page build.
-#[test]
-fn a_named_mermaid_file_is_linked_instead_of_inlined() {
-    let doc = render_document("```mermaid\nflowchart LR\n  A --> B\n```\n");
-    let inlined = built_page(&doc, "stem");
-    assert!(
-        inlined.contains("__esbuild_esm_mermaid"),
-        "the single-file build still inlines"
-    );
-
-    let linked = render_doc_to_page(
-        &doc,
-        "stem",
-        None,
-        AssetMode::Inline {
-            mermaid_src: "mermaid.min.js",
-        },
-    );
-    assert!(
-        !linked.contains("__esbuild_esm_mermaid"),
-        "a named sibling file must replace the inlined library, not accompany it"
-    );
-    assert!(
-        linked.contains("s.src = 'mermaid.min.js'"),
-        "the lazy loader must fetch the sibling the caller named"
-    );
-    assert!(
-        linked.contains("__taliMermaidLoading"),
-        "the loader itself still ships (it is what fetches the sibling)"
-    );
-    assert!(
-        linked.len() * 10 < inlined.len(),
-        "linked {} B vs inlined {} B: the library is still in the page",
-        linked.len(),
-        inlined.len()
-    );
-}
-
-#[test]
-fn labelled_mermaid_becomes_numbered_referenceable_figure() {
-    let doc = render_document(
-        "See @fig-flow.\n\n```{mermaid}\n%%| label: fig-flow\n%%| fig-cap: \"The pipeline\"\nflowchart LR\n  A --> B\n```\n",
-    );
-    let body = doc.body_html();
-    // the diagram is wrapped in a numbered figure with the #fig- anchor
-    assert!(
-        body.contains("id=\"fig-flow\""),
-        "figure anchor missing: {body}"
-    );
-    assert!(
-        body.contains("class=\"tali-figure"),
-        "mermaid not wrapped in a figure: {body}"
-    );
-    assert!(
-        body.contains("<pre class=\"mermaid\">"),
-        "diagram pre missing: {body}"
-    );
-    assert!(
-        body.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;1</span>: The pipeline</figcaption>"),
-        "got: {body}"
-    );
-    // the `%%|` option lines are stripped from the diagram source
-    assert!(!body.contains("%%|"), "mermaid cell options leaked: {body}");
-    // and `@fig-flow` resolves to the numbered link
-    assert!(
-        body.contains("<a href=\"#fig-flow\" class=\"tali-xref\">Figure&nbsp;1</a>"),
-        "cross-reference did not resolve: {body}"
-    );
 }
 
 #[test]
@@ -1217,10 +1080,10 @@ fn math_in_option_string_caption_renders_katex() {
     // `$...$` in a `fig-cap:`/`lst-cap:` option string must render as KaTeX, exactly
     // like an image-alt caption does — not survive as literal `$E=mc^2$` text.
     let doc = render_document(
-        "```{mermaid}\n%%| label: fig-e\n%%| fig-cap: \"Energy is $E=mc^2$ ok\"\nflowchart LR\n  A --> B\n```\n",
+        "```{python}\n#| label: lst-e\n#| lst-cap: \"Energy is $E=mc^2$ ok\"\nprint(1)\n```\n",
     );
     let body = doc.body_html();
-    let cap_start = body.find("<figcaption>").expect("no figcaption");
+    let cap_start = body.find("<figcaption").expect("no figcaption");
     let cap_end = body[cap_start..].find("</figcaption>").unwrap() + cap_start;
     let caption = &body[cap_start..cap_end];
     assert!(
@@ -1241,7 +1104,7 @@ fn math_in_option_string_caption_renders_katex() {
 #[test]
 fn spaced_option_directives_are_recognized() {
     // The parser tolerates whitespace between the comment marker and the pipe (`# |`,
-    // `// |`, `%% |`); taliesin must too, or the spaced lines leak into the displayed
+    // `// |`); taliesin must too, or the spaced lines leak into the displayed
     // source AND their options (echo/label/...) are silently ignored.
     // Regression: the tech blog's pca-geometry post once wrote `# | label:` / `# | echo: false`.
     // No corpus document uses the spaced form since the 2026-09-23 sync, so this test is its
@@ -1270,22 +1133,21 @@ fn spaced_option_directives_are_recognized() {
         b.html
     );
 
-    // 3. A spaced `%% |` label registers the figure + resolves its cross-reference
-    //    (mirrors the canonical-form mermaid test, exercised in the no-exec path).
-    let fig = render_document(
-        "See @fig-x.\n\n```{mermaid}\n%% | label: fig-x\n%% | fig-cap: \"Cap\"\nflowchart LR\n  A --> B\n```\n",
+    // 3. A spaced `# |` label registers the listing + resolves its cross-reference.
+    let lst = render_document(
+        "See @lst-x.\n\n```{python}\n# | label: lst-x\n# | lst-cap: \"Cap\"\nprint(1)\n```\n",
     );
-    let body = fig.body_html();
+    let body = lst.body_html();
     assert!(
-        body.contains("id=\"fig-x\""),
-        "spaced label did not register the figure anchor: {body}"
-    );
-    assert!(
-        !body.contains("%% |"),
-        "spaced mermaid options leaked: {body}"
+        body.contains("id=\"lst-x\""),
+        "spaced label did not register the listing anchor: {body}"
     );
     assert!(
-        body.contains("<a href=\"#fig-x\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        !strip_tags(&body).contains("lst-cap"),
+        "spaced options leaked: {body}"
+    );
+    assert!(
+        body.contains("<a href=\"#lst-x\" class=\"tali-xref\">Listing&nbsp;1</a>"),
         "spaced-label cross-reference did not resolve: {body}"
     );
 
@@ -1299,23 +1161,7 @@ fn spaced_option_directives_are_recognized() {
     assert!(!jh.contains("// |"), "spaced js option line leaked: {jh}");
 }
 
-#[test]
-fn unlabelled_mermaid_stays_a_bare_diagram() {
-    // No label/fig-cap -> not a figure, not numbered (stays a plain pre).
-    let doc = render_document("```{mermaid}\nflowchart LR\n  A --> B\n```\n");
-    let h = &doc.blocks[0].html;
-    assert!(h.contains("<pre data-block-id"), "got: {h}");
-    assert!(
-        !h.contains("tali-figure"),
-        "unlabelled mermaid should not be a figure: {h}"
-    );
-    assert!(
-        !h.contains("figcaption"),
-        "unlabelled mermaid should have no caption: {h}"
-    );
-}
-
-/// A `{bash}`/`{sql}`/`{julia}`/… cell is neither render-emitted (mermaid/`{js}`) nor
+/// A `{bash}`/`{sql}`/`{julia}`/… cell is neither render-emitted (`{js}`) nor
 /// kernel-executed, so a `label: fig-*` on one can never materialize a
 /// figure. It must NOT burn a figure number or register a phantom anchor that shifts
 /// every later figure down by one — the classic `@fig-x` resolving to a "Figure 1" no
@@ -3285,81 +3131,32 @@ fn captioned_code_listing_is_a_figure_not_a_bare_div() {
 #[test]
 fn build_mode_content_gates_separate_enhancers() {
     // Pure prose: a static build keeps code-enhance.js (the reader menu + a11y layer
-    // that every page benefits from) but drops the DOM-specific enhancers it can't use.
+    // that every page benefits from) but drops the `{js}` enhancer it can't use.
     let prose = code_scripts_for("<p>Just prose.</p>", OutputMode::Build);
     assert!(
         prose.contains("function taliCopyText"),
         "build keeps code-enhance.js"
     );
     assert!(
-        !prose.contains("self-contained enhancer module"),
-        "no mermaid.js on a prose page"
-    );
-    assert!(
         !prose.contains("a tiny enhancer that replaces the vendored"),
         "no tali-js.js on a prose page"
     );
-    // A page that actually carries the DOM gets that enhancer in a build (but still not
-    // the enhancers for constructs it lacks).
-    let diagram = code_scripts_for("<pre class=\"mermaid\">graph TD;</pre>", OutputMode::Build);
-    assert!(
-        diagram.contains("self-contained enhancer module"),
-        "a diagram on the page ships mermaid.js"
+    // A page that actually carries a `{js}` cell gets the enhancer in a build.
+    let cell = code_scripts_for(
+        "<script type=\"application/tali-js\">1</script>",
+        OutputMode::Build,
     );
     assert!(
-        !diagram.contains("a tiny enhancer that replaces the vendored"),
-        "still no tali-js.js"
+        cell.contains("a tiny enhancer that replaces the vendored"),
+        "a {{js}} cell ships tali-js.js"
     );
 
-    // Preview ships every enhancer regardless of body (a doc can gain any construct on
+    // Preview ships the enhancer regardless of body (a doc can gain any construct on
     // an edit — same reasoning as KaTeX/d3 always-on in preview). Gating is Build-only.
     let preview = code_scripts_for("<p>Just prose.</p>", OutputMode::Preview);
     assert!(
-        preview.contains("self-contained enhancer module"),
-        "preview ships mermaid.js unconditionally"
-    );
-    assert!(
         preview.contains("a tiny enhancer that replaces the vendored"),
         "preview ships tali-js.js unconditionally"
-    );
-}
-
-#[test]
-fn site_build_path_content_gates_enhancers() {
-    // A site page is assembled in `OutputMode::Build` like a single-doc build, linking the
-    // shared bundle, so the separate enhancers are content-gated (this pins the spec's "site
-    // builds get Phase-1 gating too" claim): mermaid's library is linked only where a diagram
-    // is. Needles are whole `src` attributes, so no mention in an inline script can pass them.
-    let page = |src: &str| {
-        let assets = ExternalAssets {
-            app_css: "app.css",
-            katex_css: "katex.css",
-            app_js: "app.js",
-            mermaid_js: "mermaid.js",
-            jslibs_js: "jslibs.js",
-            font_preload: "",
-        };
-        let doc = render_document(src);
-        render_doc_to_page(
-            &doc,
-            "chapter",
-            Some(&SiteCtx::default()),
-            AssetMode::External(assets),
-        )
-    };
-    let prose = page("# A chapter\n\nProse only, no diagram.\n");
-    assert!(
-        prose.contains("<script src=\"app.js\" defer>"),
-        "a site page links app.js (code-enhance.js: the copy buttons + a11y layer)"
-    );
-    assert!(
-        !prose.contains("src=\"mermaid.js\""),
-        "no mermaid on a prose site page"
-    );
-    let diagram = page("```{mermaid}\ngraph TD; A-->B\n```\n");
-    assert!(
-        diagram.contains("<script src=\"mermaid.js\" defer>"),
-        "a diagram page links mermaid"
     );
 }
 
@@ -3980,7 +3777,6 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
         "web-client/client.js",
         "web-client/favicon.svg",
         "editor/vscode/icons/tmd.svg",
-        "crates/core/assets/js/mermaid.js",
     ] {
         let p = root.join(rel);
         let text = std::fs::read_to_string(&p)
@@ -3994,7 +3790,7 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 10, "a file dropped out of the vendor-colour sweep");
+    assert_eq!(checked, 9, "a file dropped out of the vendor-colour sweep");
 
     // …and the authored documents, which spec §12.1 named in the widened scope ("`serve/mod.rs`,
     // `client.js`, both favicons, the VS Code icon, **and the demo `.tmd` sources**") and the
@@ -4034,23 +3830,6 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
 
     // The fourth instance of the mark is a raster and is unreachable from here; it has its
     // own gate below.
-}
-
-/// Diagrams draw in Mermaid's own `neutral`/`dark` themes, grey for the common kinds. They drew
-/// Mermaid's stock lavender (`#ECECFF` nodes, `#9370DB` borders) because the CSS-variable
-/// bridge they read had no definitions anywhere, left over from the cut `theme:` key.
-#[test]
-fn diagrams_use_mermaids_neutral_theme_with_no_dead_token_bridge() {
-    let js = std::fs::read_to_string(repo_root().join("crates/core/assets/js/mermaid.js"))
-        .expect("mermaid.js");
-    assert!(
-        js.contains("theme: dark ? 'dark' : 'neutral',"),
-        "diagrams use Mermaid's neutral and dark themes"
-    );
-    assert!(
-        !js.contains("--tali-mermaid"),
-        "the unread --tali-mermaid-* bridge is gone"
-    );
 }
 
 /// The mark's fourth instance, and the one a text sweep structurally cannot see.
@@ -4208,10 +3987,10 @@ fn the_chrome_margins_are_on_the_spacing_scale_too() {
 /// the three-card feature grid in one go.
 #[test]
 fn the_landing_page_is_a_masthead_and_prose() {
-    // Scoped to the masthead's OWN rules, not to the whole sheet: a centred mermaid diagram,
-    // an author's `.tali-figure-center`, a flex-centred copy button and the reading grid's
-    // own `justify-content` are all legitimate and unrelated. The first draft of this gate
-    // banned centring outright and called all four a violation.
+    // Scoped to the masthead's OWN rules, not to the whole sheet: an author's
+    // `.tali-figure-center`, a flex-centred copy button and the reading grid's own
+    // `justify-content` are all legitimate and unrelated. The first draft of this gate
+    // banned centring outright and called them all a violation.
     let masthead: String = BASE_CSS
         .lines()
         .skip_while(|l| !l.contains("THE MASTHEAD"))
@@ -4977,26 +4756,6 @@ fn printing_forces_the_light_theme_even_from_dark() {
 }
 
 #[test]
-fn printing_from_dark_prints_diagrams_light() {
-    // Mermaid bakes its colours into the SVG when it renders, and it renders asynchronously,
-    // so the print job's synchronous switch to light cannot re-render it in time (starting a
-    // re-render would put the diagram's SOURCE on paper). A diagram drawn in the dark theme
-    // printed as dark boxes with near-white edges on white paper, verified by printing to
-    // PDF. The head script marks a print that started from dark, and the print stylesheet
-    // turns those diagrams light with a filter, which is synchronous.
-    let head = theme_head();
-    assert!(
-        head.contains("classList.toggle(\"tali-print-from-dark\""),
-        "beforeprint must record that the page was dark"
-    );
-    let print_block = &BASE_CSS[BASE_CSS.rfind("@media print").expect("the print block")..];
-    assert!(
-        print_block.contains("html.tali-print-from-dark pre.mermaid svg"),
-        "the print stylesheet must lighten a diagram rendered dark"
-    );
-}
-
-#[test]
 fn syntax_comment_token_meets_wcag_aa() {
     // Batch 3b: the comment token was sub-AA (light 4.17) on its code background. Pin
     // >= 4.5:1 against the actual code-block backgrounds so a future palette edit can't
@@ -5573,9 +5332,8 @@ fn every_katex_face_swaps_in_rather_than_hiding_the_math() {
 // Marker literals below are each confirmed present via grep before use (see the Task 1
 // report): base.css -> ".tali-title-block", dark.css -> the dark-theme syntax comment
 // selector, site.css -> ".tali-site-nav" (site-only chrome), the code-enhance bundle
-// -> "function taliCopyText" (defined in 01-registry.js), mermaid.min.js -> the esbuild
-// wrapper var, d3.min.js -> its source-map comment header, plot.umd.min.js -> its own header
-// comment.
+// -> "function taliCopyText" (defined in 01-registry.js), d3.min.js -> its source-map
+// comment header, plot.umd.min.js -> its own header comment.
 
 #[test]
 fn shared_site_css_bundles_the_framework_sheets() {
@@ -5593,10 +5351,6 @@ fn core_enhance_js_has_our_scripts_not_the_big_libs() {
     let js = core_enhance_js();
     assert!(js.contains("function taliCopyText"), "code-enhance missing");
     // The big vendored libs must NOT be in the always-on core bundle.
-    assert!(
-        !js.contains("__esbuild_esm_mermaid"),
-        "mermaid lib leaked into core"
-    );
     assert!(!js.contains("d3js.org"), "d3 leaked into core");
     // The `{js}`-cell runtime must NOT be bundled into app.js either: it runs cells via
     // `new AsyncFunction`, whose `import()` resolves against the calling script, so folding
@@ -5758,27 +5512,12 @@ fn preview_ships_the_js_libs_before_the_page_has_a_js_cell() {
 }
 
 #[test]
-fn mermaid_and_jslibs_bundles_carry_their_libs() {
-    assert!(
-        mermaid_bundle_js().contains("__esbuild_esm_mermaid"),
-        "mermaid lib missing"
-    );
-    // The loader's CDN placeholder must be resolved, never left raw.
-    assert!(
-        !mermaid_bundle_js().contains("{{MERMAID}}"),
-        "loader placeholder unresolved"
-    );
+fn jslibs_bundle_carries_its_libs() {
     let libs = js_cell_libs_js();
     assert!(
         libs.contains("d3js.org") && libs.contains("@observablehq/plot"),
         "d3/plot missing"
     );
-}
-
-#[test]
-fn has_mermaid_detects_the_diagram_marker() {
-    assert!(has_mermaid("<pre class=\"mermaid\">graph TD</pre>"));
-    assert!(!has_mermaid("<p>no diagrams here</p>"));
 }
 
 // --- input-capability gating (the 2026-07-26 mobile audit's root cause) --------------

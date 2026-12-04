@@ -58,7 +58,7 @@ the AGPL, section 13 included. Running a modified Taliesin as a network service
 still obliges you to offer that service's users the corresponding source.
 
 Nor does it relicense vendored third-party material. Assets that Taliesin
-redistributes but did not author — KaTeX, D3, Observable Plot, Mermaid and others —
+redistributes but did not author — KaTeX, D3, Observable Plot and others —
 carry their own licences, which continue to apply to them on their own terms. See
 [`THIRD_PARTY.md`](THIRD_PARTY.md) and
 [`crates/core/assets/js/LICENSES.md`](crates/core/assets/js/LICENSES.md). Those

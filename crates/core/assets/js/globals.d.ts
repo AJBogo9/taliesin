@@ -1,6 +1,6 @@
 // Dev-only ambient types so `tsc --checkJs` can type-check the bundled browser
-// scripts under `assets/js/` (the code-enhance/ fragments, tali-js.js,
-// mermaid.js). NOT shipped or embedded — the server
+// scripts under `assets/js/` (the code-enhance/ fragments and
+// tali-js.js). NOT shipped or embedded — the server
 // `include_str!`s the .js sources verbatim; this file only teaches the checker
 // about the globals these scripts share with each other, with the web-client
 // (client.js) and with the server-injected inline head scripts.
@@ -21,12 +21,6 @@ interface Window {
   /** Vendored d3 global (d3.min.js), available to `{js}` cells. */
   d3?: any;
 
-
-  // --- mermaid loader (mermaid.js) -------------------------------------------
-  /** Vendored mermaid API, lazy-attached by the loader shim. */
-  mermaid?: any;
-  /** In-flight guard so the mermaid bundle is fetched/initialised once. */
-  __taliMermaidLoading?: boolean;
 
   // --- install-once guards (each feature fragment sets its own) --------------
   __taliSkipLink?: boolean;

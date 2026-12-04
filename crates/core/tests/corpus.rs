@@ -260,19 +260,10 @@ fn no_built_page_fetches_anything_off_origin() {
     // normal page. Nothing pinned it on the page shape a reader actually gets, which is
     // every page this tool builds.
     //
-    // This is NOT about a live CDN fetch: `render/mod.rs`'s jsdelivr string is a
-    // never-reached fallback (OFF-2, fixed 2026-07-22). It is the coverage residual — the
-    // property was true and untested, which is how it would have regressed silently.
-    //
     // WHAT THIS DOES NOT COVER, stated because an overclaimed gate is worse than none.
     // It reads STATIC subresource references only: markup attributes and CSS `url(` /
-    // `@import`. A URL that inlined JavaScript fetches at RUNTIME is invisible to it —
-    // and that is exactly where `MERMAID_DEFAULT` lives, substituted into `MERMAID_JS`
-    // and reached by a dynamic import. Scanning script bodies would therefore fail on a
-    // string the project deliberately keeps as an unreachable fallback, so the boundary
-    // is drawn here on purpose rather than by oversight. Verified by mutation in both
-    // directions: reinstating the OFF-2 fallback does NOT fail this test (the blind spot
-    // is real), while pointing one emitted `<link rel=icon>` at a CDN does.
+    // `@import`. A URL that inlined JavaScript fetches at RUNTIME is invisible to it.
+    // Pointing one emitted `<link rel=icon>` at a CDN fails it.
     let mut files = Vec::new();
     collect_tmd(&corpus_dir(), &mut files);
     files.sort();
@@ -293,12 +284,8 @@ fn no_built_page_fetches_anything_off_origin() {
         // enhancer unconditionally (it cannot content-gate against a live edit), so it is
         // the larger surface and the one where a new bundled asset would first appear.
         let body = doc.body_html();
-        let built = taliesin_core::render_doc_to_page(
-            &doc,
-            stem,
-            None,
-            taliesin_core::AssetMode::Inline { mermaid_src: "" },
-        );
+        let built =
+            taliesin_core::render_doc_to_page(&doc, stem, None, taliesin_core::AssetMode::Inline);
         let previewed = taliesin_core::assemble_html_page(&taliesin_core::PageParts {
             mode: taliesin_core::OutputMode::Preview,
             ship_katex: true,
@@ -708,7 +695,7 @@ fn a11y_chrome_emits_landmarks_and_a_skip_link() {
         ),
         "fallback",
         None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
+        taliesin_core::AssetMode::Inline,
     ));
     // Skip-to-content link is the first thing in the body, before JS runs.
     assert!(
@@ -747,7 +734,7 @@ fn a11y_chrome_emits_landmarks_and_a_skip_link() {
         &taliesin_core::render_document("---\ntitle: \"T\"\n---\n\nbody only\n"),
         "fallback",
         None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
+        taliesin_core::AssetMode::Inline,
     ));
     assert!(
         no_toc.contains("href=\"#tali-main\""),
@@ -767,12 +754,8 @@ fn website_renders_with_toc_anchored_headings_and_numbered_figures() {
     let dir = corpus_dir().join("single-page-report");
     let src = fs::read_to_string(dir.join("index.tmd")).unwrap();
     let doc = taliesin_core::render_document_scoped_with_site(&src, &dir, None);
-    let page = taliesin_core::render_doc_to_page(
-        &doc,
-        "report",
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
-    );
+    let page =
+        taliesin_core::render_doc_to_page(&doc, "report", None, taliesin_core::AssetMode::Inline);
 
     // toc: true -> a TOC nav + the sidebar layout, with anchor-linked entries.
     assert!(
@@ -1147,12 +1130,8 @@ fn standalone_doc_carries_opengraph_seo_meta() {
     let doc = taliesin_core::render_document(
         "---\ntitle: \"T\"\ndescription: \"D\"\n---\n\n# Hi\n\nbody\n",
     );
-    let page = taliesin_core::render_doc_to_page(
-        &doc,
-        "fallback",
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
-    );
+    let page =
+        taliesin_core::render_doc_to_page(&doc, "fallback", None, taliesin_core::AssetMode::Inline);
     assert!(
         page.contains("property=\"og:title\" content=\"T\""),
         "og:title"
@@ -1179,7 +1158,7 @@ fn standalone_doc_carries_opengraph_seo_meta() {
         &dated,
         "fallback",
         None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
+        taliesin_core::AssetMode::Inline,
     );
     assert!(
         dated_page.contains("property=\"og:type\" content=\"article\""),
@@ -1191,7 +1170,7 @@ fn standalone_doc_carries_opengraph_seo_meta() {
         &taliesin_core::render_document("---\ntitle: \"Only\"\n---\n\n# x\n"),
         "fb",
         None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
+        taliesin_core::AssetMode::Inline,
     );
     assert!(bare.contains("property=\"og:title\" content=\"Only\""));
     assert!(

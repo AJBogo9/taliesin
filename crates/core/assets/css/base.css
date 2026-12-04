@@ -291,36 +291,6 @@
   @media (hover: none) {
     .tali-copy { opacity: 1; }
   }
-  /* A wide diagram scrolls inside its own box (like a wide table / code block) rather than
-     clamping to the reading column and shrinking labels to a few px on a narrow screen. A
-     diagram narrower than the column keeps its natural size, centred. */
-  pre.mermaid { background: transparent; padding: .5rem 0; text-align: center; overflow-x: auto; }
-  pre.mermaid svg { max-width: none; height: auto; }
-  /* ...but on a wide screen, scrolling was the WRONG half of that trade, and it was the
-     common case rather than the exception: dagre lays a `flowchart LR` chain out as one long
-     row, so a 7-node chain measures ~1590px against a ~704px column. The reader saw three
-     nodes, a fourth sliced mid-word, and a scrollbar. Four of the five diagrams on
-     docs/internals/architecture.tmd overflowed, one by 882px.
-
-     The answer to that was to borrow the empty margins by hand — `width: max-content`, a
-     `left: 50%` / `translateX(-50%)` pair to re-centre, `max-width: calc(100vw - 3rem)` to
-     cap at the glass — and it was WRONG in a way only a measurement shows. `left: 50%` is
-     50% of the CONTAINING BLOCK, which is the 640px figure, not the viewport it says it
-     re-centres on. On `docs/internals/architecture.html` at 1600px that put a 1552px diagram
-     at x = -13: 13px of it off the left edge of the page, with `documentElement.scrollWidth`
-     still 1585, so the page did not even scroll to reveal it. Silently clipped, and the
-     four diagrams on that page sat at four different left edges (-13, 230, 338, 599).
-
-     A diagram is band content like a code block, so it takes the band by name — the same
-     empty margins, expressed as the grid track that already describes them, BOUNDED, and
-     sharing its edges with every other wide box on the page. All that is left here is the
-     scale: at 64rem and up `svg { max-width: 100% }` fits the diagram to whatever the band
-     gave it, and below that the band's side tracks have collapsed to nothing anyway, so the
-     `max-width: none` above keeps the scroll-inside-the-box behavior a phone needs (scaling
-     a dagre chain into a phone column is the few-px-label failure, not a fix for it). */
-  @media (min-width: 64rem) {
-    pre.mermaid svg { max-width: 100%; }
-  }
   blockquote { border-left: 3px solid var(--tali-border); margin: 0 0 1rem; padding-left: 1rem; color: var(--tali-muted); }
   /* `height: auto` is load-bearing, not tidiness. Every local raster <img> now carries its
      intrinsic `width`/`height` attributes (render/image_meta.rs) so the browser can reserve
@@ -680,7 +650,7 @@
      by the rule that was meant to enforce it. */
   :is(#tali-main, #tali-root, #tali-main > article)
     > :is(pre, .column-page, details.tali-code-fold, figure.tali-listing, .tali-output,
-          table, figure.tali-figure:has(> pre.mermaid)) {
+          table) {
     grid-column: var(--tali-band-span); }
   /* FILLED versus FITTED. The band is a CEILING, not a size, and almost nothing in it wants
      to be the ceiling.
@@ -716,10 +686,9 @@
      `docs/guide/reference/frontmatter.html` lost 12.3% of its page height and
      `cheatsheet.html` 16.4% purely from letting its tables have the room.
 
-     `.column-page` and a diagram figure are the exceptions that stay FILLED, and both are
-     `justify-self`'s own default rather than a declaration: `.column-page` is the author
-     saying "make this wide", which fitting would refuse, and the mermaid figure is the box
-     that BOUNDS an oversized diagram, so shrinking it to content is circular.
+     `.column-page` is the exception that stays FILLED, and that is `justify-self`'s own
+     default rather than a declaration: `.column-page` is the author saying "make this
+     wide", which fitting would refuse.
 
      `border-box` because the global reset is content-box: without it `pre`'s own 2 x .5U of
      padding is added OUTSIDE the track and the box overhangs by 31px. */
@@ -1050,9 +1019,6 @@
        button is a dead control and their links dead words. */
     #tali-controls, #tali-diagnostics, .tali-copy, .tali-site-nav,
     .tali-listing-backnav { display: none !important; }
-    /* A diagram rendered in the dark theme keeps its baked-in colours on paper, since
-       mermaid cannot re-render in the print job's time; invert it back to light. */
-    html.tali-print-from-dark pre.mermaid svg { filter: invert(1) hue-rotate(180deg); }
     body { max-width: none !important; margin: 0 !important; }
     body.has-toc { display: grid !important; grid-template-columns: 1fr !important; gap: 0 !important; }
     body.has-toc > #TOC {

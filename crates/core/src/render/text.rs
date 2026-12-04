@@ -161,25 +161,4 @@ mod tests {
         // the prose around it.
         assert!(text.contains("now. import") && text.ends_with("plt.show() After."));
     }
-
-    /// A diagram's source is not on the page: mermaid.js replaces the `<pre>` with the
-    /// drawing. The caption is the diagram's text the reader sees, so it stays.
-    #[test]
-    fn mermaid_source_is_not_text_but_its_caption_is() {
-        let doc = crate::render::render_document(
-            "Before.\n\n```{mermaid}\nflowchart LR\n  Alpha --> Beta\n```\n\n\
-             ```{mermaid}\n%%| label: fig-flow\n%%| fig-cap: The flowcaption.\n\
-             sequenceDiagram\n  A->>B: hi\n```\n\nAfter.\n",
-        );
-        let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
-        assert!(html.matches("class=\"mermaid\"").count() == 2, "{html}");
-        let text = indexable_text(&html);
-        for gone in ["flowchart", "Alpha", "Beta", "sequenceDiagram", "hi"] {
-            assert!(!text.contains(gone), "diagram source {gone:?} read: {text}");
-        }
-        assert!(
-            text.starts_with("Before. Figure 1") && text.ends_with("The flowcaption. After."),
-            "{text}"
-        );
-    }
 }

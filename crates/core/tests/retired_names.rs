@@ -101,10 +101,9 @@ fn occurrence_is_exempt(lower: &str, at: usize, q: &str) -> bool {
         return true;
     }
     // ENCODING NOISE inside a `data:…;base64,` payload. The alphabet is
-    // [A-Za-z0-9+/=], so a long enough run eventually spells any three-letter token —
-    // the same incidental hit the vendored `mermaid.min.js` skip in `walk` records,
-    // except in a first-party text file (the gallery's SVG thumbnails inline their
-    // webp captures this way), which no file-level skip may allowlist. Bounded per
+    // [A-Za-z0-9+/=], so a long enough run eventually spells any three-letter token,
+    // here in a first-party text file (the gallery's SVG thumbnails inline their webp
+    // captures this way), which no file-level skip may allowlist. Bounded per
     // occurrence: the run must be unbroken base64 back to the marker itself, so a
     // reintroduction in the MIME type (`data:application/<tok>-js;base64,…`) still
     // offends.
@@ -159,8 +158,7 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            // Vendored minified bundles are not ours to edit: `mermaid.min.js` carries
-            // one incidental hit inside a base64 blob.
+            // Vendored minified bundles are not ours to edit.
             if name.ends_with(".min.js") || name == "package-lock.json" {
                 continue;
             }
@@ -420,12 +418,7 @@ fn the_client_apis_that_survived_the_minimalism_passes_still_ship() {
     // out of the same bootstrap on 2026-08-03, which is exactly why this is checked against
     // real page output: a fragment-level test cannot see either half.
     let doc = taliesin_core::render::render_document("hello\n");
-    let html = taliesin_core::render_doc_to_page(
-        &doc,
-        "t",
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
-    );
+    let html = taliesin_core::render_doc_to_page(&doc, "t", None, taliesin_core::AssetMode::Inline);
     for needle in ["taliSetTheme", "tali-theme"] {
         assert!(
             html.contains(needle),

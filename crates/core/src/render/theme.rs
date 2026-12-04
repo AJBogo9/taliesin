@@ -101,8 +101,8 @@ const THEME_HEAD_SCRIPT: &str = r#"<script>
       if (!mc && head) { mc = document.createElement("meta"); mc.setAttribute("name", "theme-color"); head.appendChild(mc); }
       if (mc) mc.setAttribute("content", BG[mode] || '#ffffff');
     } catch(e) {}
-    // Let theme-dependent renderers (e.g. mermaid, whose SVG colours are baked at
-    // render time) re-render when the mode changes. The detail carried a `choice` field
+    // Let theme-dependent scripts (an author's canvas, the preview client) re-render when
+    // the mode changes. The detail carried a `choice` field
     // until 2026-08-13, for the Settings picker's pressed state alone; no listener reads
     // anything but `mode`.
     try { window.dispatchEvent(new CustomEvent("tali:themechange", { detail: { mode: mode } })); } catch(e) {}
@@ -137,21 +137,15 @@ const THEME_HEAD_SCRIPT: &str = r#"<script>
   // cannot reach them. (The diagnostic boxes are now token-derived, so the reset DOES reach
   // them; the syntax scopes are what still force the swap.) Drop the whole document to the
   // light theme for the duration of the print job and restore afterwards. `apply()`
-  // restores colour-scheme, canvas, and mermaid. A diagram cannot be re-rendered light in
-  // time (mermaid renders asynchronously), so `tali-print-from-dark` lets the print
-  // stylesheet lighten the dark render instead.
+  // restores colour-scheme and canvas.
   try {
     window.addEventListener("beforeprint", function(){
       var el = document.documentElement;
-      el.classList.toggle("tali-print-from-dark", el.getAttribute("data-theme") === "dark");
       el.setAttribute("data-theme", "light");
       el.style.colorScheme = "light";
       el.style.background = BG.light;
     });
-    window.addEventListener("afterprint", function(){
-      document.documentElement.classList.remove("tali-print-from-dark");
-      apply();
-    });
+    window.addEventListener("afterprint", function(){ apply(); });
   } catch(e) {}
 })();
 </script>"#;

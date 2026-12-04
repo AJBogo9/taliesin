@@ -13,7 +13,7 @@ MIT and ISC both require the **permission notice** — not just the copyright li
 be included in every copy, and the minified bundles carry at most a one-line header.
 The verbatim texts therefore ship beside the files they cover:
 [`crates/core/assets/js/LICENSES.md`](crates/core/assets/js/LICENSES.md) (d3, Observable
-Plot, Mermaid + the dependencies Mermaid inlines) and
+Plot) and
 [`crates/core/assets/katex/LICENSE`](crates/core/assets/katex/LICENSE) (KaTeX).
 The fonts carry theirs too: `assets/fonts/literata-OFL-fontsource.txt` and
 `assets/fonts/jetbrains-mono-OFL-fontsource.txt`, each the exact license text bundled
@@ -32,11 +32,6 @@ travels with them).
   Copyright 2020-2023 Observable, Inc.). The high-level chart library for `{js}`
   cells; depends on the vendored D3 above. License:
   <https://github.com/observablehq/plot/blob/main/LICENSE>.
-- **Mermaid** (`crates/core/assets/js/mermaid.min.js`, MIT, v11.16.0, Copyright (c)
-  2014-2024 Knut Sveidqvist). The diagram engine. Inlined into a static build page
-  that has a diagram so it renders fully offline (content-gated); the live preview
-  lazy-loads this same vendored copy from a same-origin route. License:
-  <https://github.com/mermaid-js/mermaid/blob/develop/LICENSE>.
 - **GitHub Octicons** (MIT, Copyright (c) GitHub, Inc.). A handful of inline SVG
   glyph paths are embedded directly in source — the copy/check button in the
   `code-enhance/` fragments. (The callout-kind icons in
@@ -54,34 +49,19 @@ travels with them).
   Subset by `tools/subset-fonts.sh`, `calt` removed. License text:
   `crates/core/assets/fonts/jetbrains-mono-OFL-fontsource.txt`.
 
-The other scripts under `crates/core/assets/js/` (`mermaid.js`, `tali-js.js`, and the
-`code-enhance/` fragments) are Taliesin's own, under the project's AGPL-3.0-only license.
+The other scripts under `crates/core/assets/js/` (`tali-js.js` and the `code-enhance/`
+fragments) are Taliesin's own, under the project's AGPL-3.0-only license.
 
 ## Loaded at runtime
 
-**Taliesin fetches nothing over the network, in any mode.** Every mode uses the same
-vendored copy of Mermaid and differs only in where it puts it: `build doc.tmd` inlines it
-into the single file it writes; `build doc.tmd --out <dir>` writes it beside the page as
-`mermaid.min.js`; `build <dir>` writes one shared `_assets/mermaid.<hash>.js`; and the live
-preview lazy-loads it from a **same-origin** route (`/_taliesin/mermaid.min.js`, served
-straight out of the binary). In every case a page without a diagram gets none of it.
-Preview uses a route rather than inlining because the page shell is re-served on every
-navigation, so a route is fetched once and then cached, and it keeps working when a
-document gains its first diagram mid-session.
-
-- `TALIESIN_MERMAID_URL` overrides that URL if you want the library from somewhere else.
-  Setting it to a CDN is the only way to make Taliesin reach the network for its own assets.
-- When the library cannot load at all, the diagram is replaced by a **visible**
-  `[data-mermaid-error]` banner with the source kept below, never a silent blank.
-- Mermaid is initialised with an explicit `securityLevel: 'strict'` rather than whatever the
-  library's default happens to be, so an upgrade cannot silently loosen the sanitiser.
+**Taliesin fetches nothing over the network, in any mode.**
 
 Note that **author content can introduce its own CDN dependencies** outside
 Taliesin's control: a `{js}` cell may `import` from a CDN, and a project's `_site.yml`
 may add its own `<link rel="preconnect">` or `<script>`. The `three-scene` include does
 the first of those, importing `three` from esm.sh
 (`corpus/tech-blog/_includes/three-scene.tmd`). That is the author's choice, not
-shipped by Taliesin; only the Mermaid loader above is emitted by the tool.
+shipped by Taliesin.
 No three.js bytes are redistributed under `crates/core/assets/`, which is why there is
 no attribution row for it above: nothing here is a copy, so no notice obligation
 attaches.

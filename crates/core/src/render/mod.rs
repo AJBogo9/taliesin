@@ -87,7 +87,7 @@ pub(crate) use emit::emit_children;
 pub(crate) use emit::is_closed_single_root;
 pub(crate) use emit::safe_url;
 mod figure;
-use figure::{emit_figure, emit_mermaid_figure, figure_parts};
+use figure::{emit_figure, figure_parts};
 // Intrinsic `width`/`height` + loading hints on local raster images. A post-emission pass
 // over each block's HTML (like `shift_heading_html` below), because neither `<img>` emitter
 // can reach a `base_dir`.
@@ -147,15 +147,14 @@ pub fn render_document(src: &str) -> RenderedDoc {
 /// (item 79, measured: `crates/core` contained zero references to the variable). A flag
 /// named "no exec" that runs half the document's code is worse than no flag.
 ///
-/// An env read in the render path follows the two already here (`TALIESIN_RENDER_TIMEOUT`,
-/// `TALIESIN_MERMAID_URL`), and the flag is process-wide by construction — `cli.rs` sets the
+/// An env read in the render path follows the one already here (`TALIESIN_RENDER_TIMEOUT`),
+/// and the flag is process-wide by construction — `cli.rs` sets the
 /// variable — so there is nothing per-document to thread through the render entry points.
 ///
 /// **Deliberately not extended** to raw `<script>` passthrough, `include-in-header` or
 /// `css:`. Removing author-written HTML is a sanitizer, which this project ruled out
 /// (2026-07-03 catalog: no CSP, no sanitizer, no cell sandbox). Those channels are
-/// *documented* instead, in the same place this flag is. `mermaid` is likewise untouched: a
-/// diagram is a declarative description, not the document's program.
+/// *documented* instead, in the same place this flag is.
 pub fn no_exec_in_force() -> bool {
     std::env::var_os("TALIESIN_NO_EXEC").is_some()
 }
@@ -165,7 +164,7 @@ pub fn no_exec_in_force() -> bool {
 /// reserves a `@fig-`/`@tbl-` number only for a lang that will actually produce the
 /// float, and `taliesin-server`'s executor (which does the running) picks its cells by
 /// this same function. A lang that is neither executed here nor emitted at
-/// render time (mermaid/`{js}`) — `{bash}`, `{sql}`, `{julia}`, … — produces no float,
+/// render time (`{js}`) — `{bash}`, `{sql}`, `{julia}`, … — produces no float,
 /// so labelling one as a figure/table must NOT burn a number or register a phantom
 /// anchor.
 pub fn executes_to_kernel(lang: &str) -> bool {
@@ -925,7 +924,7 @@ fn render_internal_impl(
                 CellRole::Figure { anchor, caption } => {
                     // Register from what will EXIST, like the `Listing` arm below — not
                     // from what the label declares. A figure materializes only when it is
-                    // emitted here at render time (mermaid/`{js}`) OR the cell executes
+                    // emitted here at render time (`{js}`) OR the cell executes
                     // against the kernel with its output kept (`include: true`);
                     // `include: false` drops that output block outright (`exec.rs`).
                     //
@@ -942,8 +941,7 @@ fn render_internal_impl(
                     // `{bash}`/`{sql}`, reached for the same reason (nothing will emit the
                     // float). It falls through to the keeps-its-source arm below and warns
                     // like any other non-executing labelled cell.
-                    let emitted_at_render_time =
-                        lang == "mermaid" || (is_client_lang(&lang) && !no_exec_in_force());
+                    let emitted_at_render_time = is_client_lang(&lang) && !no_exec_in_force();
                     if !(emitted_at_render_time || (executes_to_kernel(&lang) && include)) {
                         if let Some(a) = anchor {
                             warnings.push(if include {
@@ -987,13 +985,6 @@ fn render_internal_impl(
                         }
                         match lang.as_str() {
                             // Client-rendered outputs are known now, so wrap them here.
-                            "mermaid" => html.push_str(&emit_mermaid_figure(
-                                &code,
-                                anchor.as_deref(),
-                                caption.as_deref(),
-                                &attrs,
-                                &fig_num,
-                            )),
                             l if is_client_lang(l) => html.push_str(&emit_client_figure(
                                 &code,
                                 &id,
@@ -1069,7 +1060,7 @@ fn render_internal_impl(
                     // hidden by `echo: false`), like a figure cell.
                     //
                     // A table has no render-time emission path at all — unlike a figure,
-                    // which mermaid/`{js}` can produce here — so it materializes ONLY when
+                    // which `{js}` can produce here — so it materializes ONLY when
                     // the cell executes against the kernel with its output kept. `include: false`
                     // or a non-executable lang (`{bash}`, `{sql}`, …) means no `<table>`
                     // and no anchor; leaving `c.table` unset is what keeps
@@ -1990,120 +1981,20 @@ pub(crate) const GENERATOR_BANNER: &str = concat!(
 "##,
 );
 
-// mermaid (pinned) is loaded as a separate script rather than bundled: the library is large
-// and only needed when a diagram is actually present, so it's lazy-loaded by `mermaid.js`
-// (the self-registering enhancer) the first time a `{mermaid}` block appears. It's a
-// client-side presentation layer, so it never affects the block model or the diff. (Syntax
-// highlighting is server-side; KaTeX is bundled offline.)
-//
-// HOW BIG, MEASURED 2026-08-09 rather than estimated: `MERMAID_MIN_JS` is **3,565,102 B on
-// disk and 971,040 B gzipped**. The three figures this block used to carry (~2.8 MB here,
-// ~2.5 MB twice below) were all wrong, and the gzipped number (the one a reader actually
-// pays) had never been taken at all. It is the largest thing the tool ships by an order of
-// magnitude, which is why every delivery below is a decision about where to put it.
-//
-// OFFLINE, and four deliveries, each content-gated to pages that really have a `pre.mermaid`:
-//   * `build <file.tmd>` INLINES the library, because one self-contained file that renders a
-//     diagram with zero network is that spelling's whole contract.
-//   * `build <file.tmd> --out <dir>` writes it BESIDE the page and links it: that mode
-//     produces a folder, so inlining bought nothing and cost 16.5x the page (measured:
-//     230,751 B → 3,803,736 B for one 2-node diagram). See `AssetMode::Inline`'s field.
-//   * `build <dir>` links one content-hashed `_assets/mermaid.<hash>.js` shared by every
-//     page that has a diagram (`mermaid_bundle_js`).
-//   * the live Preview points the loader at [`PREVIEW_MERMAID_PATH`], a same-origin route
-//     both dev servers serve from that same vendored copy.
-// So every delivery is offline; they differ only in whether the bytes sit in the page, next
-// to it, or on a route. `TALIESIN_MERMAID_URL` overrides the loader URL in all of them (e.g.
-// to a self-hosted copy) and is also the loader's never-reached fallback when the library is
-// inlined and the global is somehow absent. Either way a load failure is *visible* (a
-// `[data-mermaid-error]` banner), never a silent blank.
-//
-// This CDN default is now reached only by a caller that renders in Build mode without
-// inlining and without naming a file (nothing in-tree does): a last-resort fallback, not a
-// normal path.
-const MERMAID_DEFAULT: &str = "https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js";
-
-/// Same-origin path the live preview serves the vendored mermaid library from. Both dev
-/// servers route it (see `serve`/`serve_site`), which is what makes a diagram render in
-/// preview with **zero network** — previously the loader went to the CDN even though the
-/// library was already compiled into the binary, so the one load-bearing offline guarantee
-/// had a hole in exactly the mode the author spends all day in (OFF-2/AP12).
-///
-/// A path rather than an inline blob because the page shell is re-served on every
-/// navigation: inlining would add 3,565,102 B to each, while a route is fetched once and then
-/// sits in the browser cache. It also keeps working when a document *gains* its first
-/// diagram mid-session, which content-gated inlining could not.
-pub const PREVIEW_MERMAID_PATH: &str = "/_taliesin/mermaid.min.js";
-
-/// The vendored mermaid library, for the dev servers to serve at [`PREVIEW_MERMAID_PATH`].
-pub fn mermaid_min_js() -> &'static str {
-    MERMAID_MIN_JS
-}
-
-/// The URL the lazy mermaid loader fetches the diagram library from. `TALIESIN_MERMAID_URL`
-/// wins when set and non-empty; then a `sidecar` href the caller is writing the library to
-/// (`build … --out <dir>`); then Preview's same-origin [`PREVIEW_MERMAID_PATH`]; and
-/// everything else falls back to the pinned CDN default.
-fn mermaid_url_for(mode: OutputMode, sidecar: &str) -> String {
-    match std::env::var("TALIESIN_MERMAID_URL") {
-        Ok(u) if !u.trim().is_empty() => u,
-        _ if !sidecar.is_empty() => sidecar.to_string(),
-        _ if mode == OutputMode::Preview => PREVIEW_MERMAID_PATH.to_string(),
-        _ => MERMAID_DEFAULT.to_string(),
-    }
-}
-
 /// The client enhancer scripts, content-gated by [`OutputMode`]. `code-enhance.js`
 /// (copy buttons + the whole reader menu + skip-link and
 /// keyboard a11y) rides on every page, since every page benefits. The
-/// DOM-specific enhancers (mermaid, `{js}`) ship
+/// `{js}` enhancer ships
 /// unconditionally in [`OutputMode::Preview`] (a doc can gain any construct on an
-/// edit, same reasoning as the always-on KaTeX/d3 in preview) but only when their
+/// edit, same reasoning as the always-on KaTeX/d3 in preview) but only when its
 /// target DOM is present in a static [`OutputMode::Build`].
 pub fn code_scripts_for(body: &str, mode: OutputMode) -> String {
-    code_scripts_in(body, mode, "")
-}
-
-/// [`code_scripts_for`] with the mermaid delivery named. A non-empty `mermaid_src` means the
-/// caller is writing the vendored library to that href beside the page, so the loader fetches
-/// it instead of the page carrying it. See [`AssetMode::Inline`]'s field for the measurement.
-pub(super) fn code_scripts_in(body: &str, mode: OutputMode, mermaid_src: &str) -> String {
-    let mermaid_present = has_mermaid(body);
-    // A static Build inlines the vendored mermaid library (it sets `globalThis.mermaid`,
-    // which the loader below short-circuits on) so a diagram renders FULLY OFFLINE — no
-    // CDN, no external request. Preview keeps just the lean lazy loader (dev-time network
-    // is fine, and inlining 3,565,102 B on every save would bloat the payload), and so does a
-    // caller that named a `mermaid_src`: it is putting the same bytes next to the page, so
-    // that build is offline too. The loader's `{{MERMAID}}` URL stays as a never-reached
-    // fallback when the library IS inlined (window.mermaid is already set), so a
-    // stripped/edited inline still degrades gracefully rather than blank.
-    let mermaid_lib = if mode == OutputMode::Build && mermaid_present && mermaid_src.is_empty() {
-        format!("\n<script>{MERMAID_MIN_JS}</script>")
+    let talijs = if mode == OutputMode::Preview || has_js_cells(body) {
+        format!("\n<script>{TALIESIN_JS}</script>")
     } else {
         String::new()
     };
-    let mermaid = format!(
-        "{mermaid_lib}\n<script>{}</script>",
-        MERMAID_JS.replace("{{MERMAID}}", &mermaid_url_for(mode, mermaid_src))
-    );
-    // In Preview every gate is open; in Build a gate opens only when the rendered
-    // body carries that enhancer's DOM marker.
-    let gate = |present: bool, script: &str| -> String {
-        if mode == OutputMode::Preview || present {
-            format!("\n<script>{script}</script>")
-        } else {
-            String::new()
-        }
-    };
-    format!(
-        "<script>{CODE_ENHANCE_JS}</script>{mermaid_s}{talijs_s}",
-        mermaid_s = if mode == OutputMode::Preview || mermaid_present {
-            mermaid.clone()
-        } else {
-            String::new()
-        },
-        talijs_s = gate(has_js_cells(body), TALIESIN_JS),
-    )
+    format!("<script>{CODE_ENHANCE_JS}</script>{talijs}")
 }
 
 /// The canonical TOC scrollspy (highlights the section under the navbar). Shared
@@ -2119,7 +2010,7 @@ pub fn toc_scripts() -> String {
 
 // Native interactive `{js}` cells: vendored d3 + Observable Plot (UMD globals) the
 // cells draw with. The small enhancer (`tali-js.js`) ships unconditionally in
-// every page's enhancer scripts (it registers and no-ops without cells, like mermaid); these heavy libs
+// every page's enhancer scripts (it registers and no-ops without cells); these heavy libs
 // are gated on `has_js_cells` in a static BUILD only, and ride unconditionally in a
 // preview — see `page::needs_js_libs`.
 const D3_JS: &str = include_str!("../../assets/js/d3.min.js");
@@ -2161,13 +2052,6 @@ const CODE_ENHANCE_JS: &str = concat!(
 /// `CODE_ENHANCE_JS` would drift the Inline path's byte output. The IIFE is idempotent
 /// (`if (window.taliEnhancers) return;`), so app.js's bundled copy no-ops on its later run.
 const REGISTRY_JS: &str = include_str!("../../assets/js/code-enhance/01-registry.js");
-const MERMAID_JS: &str = include_str!("../../assets/js/mermaid.js");
-/// The vendored Mermaid library (pinned mermaid@11.16.0, 3,565,102 B / 971,040 B gzipped;
-/// sets `globalThis.mermaid`). Inlined into a single-file Build page that has a diagram so it
-/// renders with no CDN; a `--out <dir>` build writes it beside the page instead, `build <dir>`
-/// shares one hashed copy, and the live Preview keeps the lazy loader pointed at its own
-/// route. See the delivery list above [`MERMAID_DEFAULT`].
-const MERMAID_MIN_JS: &str = include_str!("../../assets/js/mermaid.min.js");
 
 /// The raw framework CSS a non-bare site page inlines in its main `<style>` (fonts +
 /// tokens + base + dark + site chrome). Exposed so the multi-page build can externalize it
@@ -2216,7 +2100,7 @@ pub fn site_css() -> &'static str {
 
 /// All of Taliesin's OWN page JS, concatenated for the always-on `app.<hash>.js`. Each
 /// piece is separated by a bare `;` on its own line so concatenation is ASI-safe. The
-/// big vendored libs (mermaid, d3, Plot) are deliberately excluded (their own files), and
+/// big vendored libs (d3, Plot) are deliberately excluded (their own files), and
 /// so is the `{js}`-cell runtime (`TALIESIN_JS`): it runs each cell via `new
 /// AsyncFunction(..., src)`, whose dynamic `import()` resolves the specifier relative to
 /// the SCRIPT that called the constructor. Folded into the shared `/_assets/app.js`, a
@@ -2227,28 +2111,12 @@ pub fn core_enhance_js() -> String {
     [CODE_ENHANCE_JS, TOC_SPY_JS].join("\n;\n")
 }
 
-/// The vendored mermaid library plus its loader (CDN placeholder already resolved), for
-/// the conditional `mermaid.<hash>.js`. Ships only on pages that have a diagram, so the
-/// loader's never-reached CDN fallback stays off prose pages.
-pub fn mermaid_bundle_js() -> String {
-    format!(
-        "{MERMAID_MIN_JS}\n;\n{}",
-        MERMAID_JS.replace("{{MERMAID}}", &mermaid_url_for(OutputMode::Build, ""))
-    )
-}
-
 /// The `{js}` drawing globals for the conditional `jslibs.<hash>.js` (ships only on pages
 /// with `{js}` cells): vendored d3 + Observable Plot. **Must stay the External-mode twin of
 /// [`js_cell_head`]** — a global present on one path and absent on the other is a cell that
 /// works in preview and is `undefined` in the built site, which no render test would see.
 pub fn js_cell_libs_js() -> String {
     format!("{D3_JS}\n;\n{PLOT_JS}")
-}
-
-/// True if a rendered body contains a mermaid diagram (gates the mermaid library, inlined
-/// or linked). An element with the class, not text that shows one ([`has_class`]).
-pub fn has_mermaid(body: &str) -> bool {
-    has_class(body, |c| c == "mermaid")
 }
 
 /// Heading level (1–6) for a block whose root element is `<hN ...>`/`<hN>`.
@@ -2746,9 +2614,9 @@ fn apply_table_captions(
 ///
 /// Until 2026-08-13 ONLY headings deduped, because only headings get an id the author never
 /// asked for. Every other construct wrote the author's explicit id straight into the element
-/// — `emit_figure`, `emit_mermaid_figure`, `emit_client_figure`, `emit_code_listing`, the
+/// — `emit_figure`, `emit_client_figure`, `emit_code_listing`, the
 /// generic-div arm in `divs.rs` and the `<table>` id folded in by `apply_table_captions`, all
-/// six through `id_attr` — so one partial included twice (the use the shortcodes page
+/// five through `id_attr` — so one partial included twice (the use the shortcodes page
 /// advertises) emitted `<h2 id="sec-shared">` + `<h2 id="sec-shared-1">` correctly beside
 /// `<figure id="fig-shared">` twice.
 ///
@@ -3130,10 +2998,9 @@ const RAW_TEXT_ELEMENTS: &[&str] = &["script", "style"];
 /// accidents: syntect escapes quotes inside highlighted fences, and smart punctuation curls
 /// them in prose.
 ///
-/// The raw-text rule is the same defect one layer along, and it is not hypothetical either:
-/// the mermaid and Plot bundles every page inlines build HTML out of string fragments
-/// (`<a href="'+e+'"`, `<img src="${e}"`), which a walker without it hands to the caller as
-/// file references.
+/// The raw-text rule is the same defect one layer along: an inlined `<script>` can build
+/// HTML out of string fragments (`<a href="'+e+'"`, `<img src="${e}"`), which a walker
+/// without it hands to the caller as file references.
 pub fn tags(html: &str) -> Tags<'_> {
     Tags { html, i: 0 }
 }
@@ -3401,10 +3268,10 @@ pub fn srcset_candidates(v: &str) -> Vec<(&str, &str)> {
 }
 
 /// Whether any element in `html` carries a `class` token `pred` accepts, read through the
-/// one walker. The page-assembly gates (KaTeX, mermaid) ask this and never
+/// one walker. The KaTeX page-assembly gate asks this and never
 /// `contains("class=\"…\"")`: a substring answers for prose and code samples that merely
-/// SHOW the markup, and each such page shipped the payload for its text (369 KB of KaTeX,
-/// 3.5 MB of mermaid) until 2026-09-24.
+/// SHOW the markup, and each such page shipped the payload for its text (369 KB of KaTeX)
+/// until 2026-09-24.
 pub(crate) fn has_class(html: &str, pred: impl Fn(&str) -> bool) -> bool {
     attr_values(html, "class").any(|v| v.split_ascii_whitespace().any(&pred))
 }
@@ -3570,15 +3437,7 @@ fn strip_tags_inner(html: &str, separate: Separate) -> String {
             .take_while(|c| c.is_ascii_alphanumeric())
             .flat_map(|c| c.to_lowercase())
             .collect();
-        // A diagram's source: mermaid.js replaces this `<pre>` with the drawing, so its
-        // text is never on the page (the caption, in the `<figcaption>`, is).
-        let diagram = !is_close
-            && name == "pre"
-            && tags(&html[lt..])
-                .next()
-                .and_then(|t| attr_value(&t, "class"))
-                .is_some_and(|c| c.split_ascii_whitespace().any(|c| c == "mermaid"));
-        let is_code = (name == "pre" && !diagram) || name == "code";
+        let is_code = name == "pre" || name == "code";
         if is_code && is_close {
             code = code.saturating_sub(1);
         }
@@ -3601,7 +3460,7 @@ fn strip_tags_inner(html: &str, separate: Separate) -> String {
                 skip_math += 1;
             }
         } else if !is_close
-            && (RAW_TEXT_ELEMENTS.contains(&name.as_str()) || diagram)
+            && RAW_TEXT_ELEMENTS.contains(&name.as_str())
             && !tag.trim_end().ends_with('/')
         {
             // A `<script>`/`<style>` body is not visible text — same reason `<math>`
@@ -3615,8 +3474,7 @@ fn strip_tags_inner(html: &str, separate: Separate) -> String {
             // is text, and a counter would take it for an open tag and silently drop
             // the whole rest of the page from the index. This is the HTML raw-text
             // rule ([`raw_text_end`], the walker's), which is also why
-            // `emit_client_cell` escapes `</script` in the source it ships. A diagram's
-            // `<pre>` holds escaped text only, so its first `</pre` is its own.
+            // `emit_client_cell` escapes `</script` in the source it ships.
             let close = raw_text_end(html, i, &name);
             // Swallow the close tag too (`>` or ` foo>`).
             i = html[close..]

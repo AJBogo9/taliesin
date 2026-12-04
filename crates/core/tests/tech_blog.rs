@@ -214,12 +214,8 @@ fn js_page_ships_libs_when_cells_present() {
     let dir = corpus_dir().join("tech-blog/posts/fourier-transform");
     let src = std::fs::read_to_string(dir.join("index.tmd")).unwrap();
     let doc = taliesin_core::render_document_scoped_with_site(&src, &dir, None);
-    let page = taliesin_core::render_doc_to_page(
-        &doc,
-        "post",
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
-    );
+    let page =
+        taliesin_core::render_doc_to_page(&doc, "post", None, taliesin_core::AssetMode::Inline);
     assert!(
         page.contains("@observablehq/plot") && page.contains("d3js.org"),
         "vendored Plot/d3 not shipped on a page with {{js}} cells"
@@ -240,12 +236,8 @@ fn js_page_ships_libs_when_cells_present() {
     // `Plot.plot(...)` against a head with no Plot. Preview now ships them unconditionally
     // like every other enhancer, so the weight claim moves to the mode that makes it.
     let doc = taliesin_core::render_document("---\ntitle: x\n---\n\nJust prose, no cells.\n");
-    let built = taliesin_core::render_doc_to_page(
-        &doc,
-        "p",
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
-    );
+    let built =
+        taliesin_core::render_doc_to_page(&doc, "p", None, taliesin_core::AssetMode::Inline);
     assert!(
         !built.contains("@observablehq/plot"),
         "Plot shipped in a static build of a doc with no cells"
@@ -577,7 +569,6 @@ fn site_404_page_links_the_shared_bundle_in_a_build() {
         app_css: "/_assets/app.aaaa.css",
         katex_css: "/_assets/katex.bbbb.css",
         app_js: "/_assets/app.cccc.js",
-        mermaid_js: "",
         jslibs_js: "",
         font_preload: "/_assets/literata-latin-wght-normal.dddd.woff2",
     });
@@ -605,7 +596,7 @@ fn site_404_page_links_the_shared_bundle_in_a_build() {
         "home link still root-absolute"
     );
     assert!(!page.contains("href=\"../"), "no depth-relative link");
-    // Nothing conditional got linked: this page has no math and no mermaid.
+    // Nothing conditional got linked: this page has no math.
     assert!(!page.contains("katex."), "no katex on a page with no math");
 }
 

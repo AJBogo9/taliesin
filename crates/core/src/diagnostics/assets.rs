@@ -19,9 +19,9 @@ use std::path::Path;
 /// scan until 2026-08-26 and disagreed three ways, each of them reproduced: it ended the tag
 /// at the first `>`, so `<img alt="width > height" src="missing.png">` reported nothing; it
 /// read only the double-quoted form, so `<img src='missing.png'>` reported nothing; and it
-/// had no notion of tag-versus-text, so the `<img src="${e}">` fragments inside the inlined
-/// mermaid and Plot bundles were read as broken images and `build --check-only` exited 1 on
-/// a page whose only sin was carrying a hand-written `<script>`.
+/// had no notion of tag-versus-text, so `<img src="${e}">` fragments inside an inlined script
+/// were read as broken images and `build --check-only` exited 1 on a page whose only sin was
+/// carrying a hand-written `<script>`.
 fn local_img_refs(html: &str) -> Vec<std::borrow::Cow<'_, str>> {
     let mut out: Vec<std::borrow::Cow<'_, str>> = Vec::new();
     for tag in crate::render::tags(html) {

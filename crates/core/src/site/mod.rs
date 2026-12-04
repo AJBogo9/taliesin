@@ -927,7 +927,7 @@ impl Site {
             &self.not_found_doc(),
             "Page not found",
             None,
-            render::AssetMode::Inline { mermaid_src: "" },
+            render::AssetMode::Inline,
         )
     }
 
@@ -1393,7 +1393,6 @@ pub(crate) mod tests {
         app_css: "_assets/app.css",
         katex_css: "_assets/katex.css",
         app_js: "_assets/app.js",
-        mermaid_js: "_assets/mermaid.js",
         jslibs_js: "_assets/jslibs.js",
         font_preload: "",
     };
@@ -2077,7 +2076,6 @@ pub(crate) mod tests {
             app_css: "_assets/app.1.css",
             katex_css: "_assets/katex.2.css",
             app_js: "_assets/app.3.js",
-            mermaid_js: "_assets/mermaid.4.js",
             jslibs_js: "_assets/jslibs.5.js",
             font_preload: "_assets/font.6.woff2",
         };
@@ -2294,7 +2292,6 @@ pub(crate) mod tests {
             app_css: "_assets/app.a.css",
             katex_css: "_assets/katex.b.css",
             app_js: "_assets/app.c.js",
-            mermaid_js: "_assets/mermaid.d.js",
             jslibs_js: "_assets/jslibs.e.js",
             font_preload: "",
         };

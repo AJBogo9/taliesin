@@ -69,7 +69,7 @@ pub(crate) fn cell_regions(text: &str) -> Vec<CellRegion> {
                 fence.end + 1
             };
             let end = end.min(lines.len());
-            // Skip the leading `#|` / `//|` / `%%|` option block. These are Taliesin
+            // Skip the leading `#|` / `//|` option block. These are Taliesin
             // directives, not code: the engine strips them before the cell ever reaches a
             // kernel (`render::strip_cell_options`), and handing them to a language server
             // would make it parse a syntax error instead of the code below.
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(langs(text), Vec::new());
     }
 
-    // `#|` (and `//|` in JS, `%%|` in mermaid) are Taliesin directives, not code. Handing
+    // `#|` (and `//|` in JS) are Taliesin directives, not code. Handing
     // them to a language server means it parses a syntax error — in JS a leading `#|` breaks
     // the whole shadow buffer — and then offers nothing for the real code below.
     #[test]

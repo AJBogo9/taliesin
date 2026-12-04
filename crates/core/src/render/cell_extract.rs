@@ -1,4 +1,4 @@
-//! Cell-option parsing: the `#|`/`//|`/`%%|` directive primitive and the pure leaf
+//! Cell-option parsing: the `#|`/`//|` directive primitive and the pure leaf
 //! parsers that key off it: language detection, boolean flags, code-fold, option
 //! stripping, source slicing, and `{js}` option parsing.
 //! All take a code literal/lines + key and return derived strings/bools; none touches
@@ -7,14 +7,14 @@
 use super::{BufLine, CodeFold, JsOpts};
 
 /// If `line` is a leading cell-option directive, return the content after the pipe.
-/// Recognizes `#|` (most langs), `//|` (JS), `%%|` (mermaid), each tolerating optional
-/// whitespace between the comment marker and the pipe (`# |`, `// |`, `%% |`). No corpus
+/// Recognizes `#|` (most langs) and `//|` (JS), each tolerating optional
+/// whitespace between the comment marker and the pipe (`# |`, `// |`). No corpus
 /// document uses the spaced form any more; `spaced_option_directives_are_recognized` pins it.
 /// Returns `None` for a plain comment or code line. This is the single primitive every
 /// option parser keys off (`cell_option`, `strip_cell_options`, `validate`).
 pub fn option_directive(line: &str) -> Option<&str> {
     let t = line.trim_start();
-    for marker in ["#", "//", "%%"] {
+    for marker in ["#", "//"] {
         if let Some(rest) = t.strip_prefix(marker) {
             return rest.trim_start_matches([' ', '\t']).strip_prefix('|');
         }
@@ -104,8 +104,8 @@ pub(super) fn code_fold(literal: &str) -> Option<CodeFold> {
     })
 }
 
-/// Drop leading cell-option lines (`#|` for most languages, `//|` for JS,
-/// `%%|` for mermaid; see [`option_directive`] for the spaced forms too).
+/// Drop leading cell-option lines (`#|` for most languages, `//|` for JS; see
+/// [`option_directive`] for the spaced forms too).
 pub(super) fn strip_cell_options(literal: &str) -> String {
     let mut body = String::new();
     let mut skipping = true;

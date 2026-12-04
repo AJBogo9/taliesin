@@ -76,7 +76,7 @@ the regression net.
 `GLTFLoader` from `https://esm.sh` at *view* time, so `pca-geometry` does not draw its 3D
 figures offline, and the build says so per page. This is the corpus's own authored `{js}`,
 not something the tool injects, and it is the one place the corpus depends on a third
-party at view time. Taliesin vendors d3, Observable Plot and mermaid for exactly this
+party at view time. Taliesin vendors d3 and Observable Plot for exactly this
 reason, so vendoring three.js is the obvious symmetry. It is left undone on purpose, because it
 is ~600 kB plus an ESM bundling step, a `THIRD_PARTY.md` entry and a `third_party.rs`
 version pin, which is a product decision rather than a bug fix.

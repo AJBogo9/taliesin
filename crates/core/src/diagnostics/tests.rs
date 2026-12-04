@@ -648,8 +648,8 @@ fn the_asset_check_reads_tags_not_a_substring_scan() {
             "<img alt=\"width > height\" src=\"case-a-missing.png\">\n\n",
             // Raw HTML is in the trust model: the author's quoting is theirs to choose.
             "<img src='case-b-missing.png'>\n\n",
-            // Script TEXT is not markup. The mermaid and Plot bundles every page inlines
-            // build `<img src="${e}">` out of string fragments exactly like this.
+            // Script TEXT is not markup: an inlined script can build `<img src="${e}">` out
+            // of string fragments exactly like this.
             "<script>\nfunction card(e) { return '<img src=\"' + e + '\">'; }\n</script>\n",
         ),
         &dir.0,

@@ -72,8 +72,8 @@ pub fn validate_a11y(blocks: &[Block]) -> Vec<Warning> {
         // (3) Raw `<img>` with no `alt` attribute. Walked, not scanned: the hand-rolled
         // version ended each tag at the first `>`, so `<img alt="width > height" …>` was
         // truncated before its `src` and the sibling asset check went silent on it; it also
-        // read the `<img src="${e}">` fragments inside the mermaid and Plot bundles every
-        // page inlines, which are script text and not images at all.
+        // read `<img src="${e}">` fragments inside an inlined script, which are script text
+        // and not images at all.
         for tag in tags(&b.html) {
             if !tag.name.eq_ignore_ascii_case("img") {
                 continue;

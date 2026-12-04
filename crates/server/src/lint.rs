@@ -925,7 +925,7 @@ fn human_summary(diags: &[Diagnostic], kernel_cells: usize) -> String {
         // deliberately and this does not put it back — so the sentence is what moves: it
         // stops claiming completeness and names the command that does the rest.
         //
-        // Only cells `build` would actually run are counted. A `{js}`/`{mermaid}` cell runs
+        // Only cells `build` would actually run are counted. A `{js}` cell runs
         // in the reader's browser, so calling it skipped work would be its own false claim.
         //
         // With nothing executable the message is byte-identical to what it always was: a
@@ -2404,9 +2404,9 @@ mod tests {
         );
     }
 
-    /// The count is of cells `build` would EXECUTE, not of every fenced cell: a `{js}` or
-    /// `{mermaid}` cell runs in the reader's browser, so `build` does not run it either and
-    /// naming it as skipped work would be its own false statement.
+    /// The count is of cells `build` would EXECUTE, not of every fenced cell: a `{js}` cell
+    /// runs in the reader's browser, so `build` does not run it either and naming it as
+    /// skipped work would be its own false statement.
     #[test]
     fn only_kernel_language_cells_are_counted_as_not_run() {
         let dir = tmp("check-cellcount");
@@ -2416,7 +2416,6 @@ mod tests {
             "---\ntitle: T\n---\n\n\
              ```{python}\nprint(1)\n```\n\n\
              ```{js}\nreturn 1;\n```\n\n\
-             ```{mermaid}\ngraph TD; a-->b;\n```\n\n\
              ```python\nnot a cell, just a fence\n```\n",
         )
         .unwrap();

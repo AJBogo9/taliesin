@@ -3853,8 +3853,8 @@ mod tests {
     /// through core's one caption function: inline markdown and `$...$` math, and the
     /// generated "Figure N" in its own upright label span. The executor escaped the caption
     /// and hand-built an unwrapped "Figure N", so the same `fig-cap:` rendered `*emph*` and
-    /// `$x^2$` literally under a `{python}` cell, with an italic number, and as emphasis and
-    /// KaTeX under a `{mermaid}` one (visible on the guide, Figure 5.2 against 5.1 and 5.3).
+    /// `$x^2$` literally under a `{python}` cell, with an italic number, where an image's
+    /// caption rendered emphasis and KaTeX.
     #[test]
     fn an_executed_caption_renders_like_every_other_caption() {
         let caption = "Loss for *model A* & `B`, scaled by $x^2$.";

@@ -207,7 +207,6 @@ pub const CELL_LANGUAGES: &[Named] = &[
         "js",
         "Reactive cell, run in the reader's browser (no kernel).",
     ),
-    ("mermaid", "Diagram rendered at build time."),
     ("bash", "Highlighted only; not executed."),
     ("sql", "Highlighted only; not executed."),
     ("julia", "Highlighted only; not executed."),

@@ -1,5 +1,5 @@
 //! Standalone-image figures: detect an image-only paragraph as a `<figure>`,
-//! emit the numbered figure / figcaption, and the mermaid-diagram variant.
+//! emit the numbered figure / figcaption.
 //! Split out of the render module; `use super::*` reaches the shared AST types
 //! and helpers (AstNode, NodeValue, emit_children, parse_attrs, html escaping).
 
@@ -143,27 +143,6 @@ pub(super) fn emit_figure(fig: &FigureParts, block_attrs: &str, num: &str) -> St
     format!(
         "<figure{block_attrs}{id_attr} class=\"tali-figure{align_class}\">\
          {imgs}\
-         <figcaption>{figcap}</figcaption></figure>"
-    )
-}
-
-/// Render a labelled/captioned `{mermaid}` cell as a numbered `<figure>` wrapping
-/// the diagram `<pre>`, carrying the block attrs and (when labelled) the `#fig-`
-/// anchor so `@fig-x` cross-references resolve and click-to-zoom still works.
-pub(super) fn emit_mermaid_figure(
-    code: &str,
-    anchor: Option<&str>,
-    caption: Option<&str>,
-    block_attrs: &str,
-    num: &str,
-) -> String {
-    let id_attr = id_attr(anchor);
-    let mut diagram = String::new();
-    escape_html(code, &mut diagram);
-    let figcap = numbered_caption("Figure", num, caption);
-    format!(
-        "<figure{block_attrs}{id_attr} class=\"tali-figure tali-figure-center\">\
-         <pre class=\"mermaid\">{diagram}</pre>\
          <figcaption>{figcap}</figcaption></figure>"
     )
 }

@@ -105,7 +105,7 @@ jobs:
           node-version: "20"
       - name: Type-check the client JS
         run: cd web-client && npx -y -p typescript tsc -p jsconfig.json
-      # The bundled browser scripts (the code-enhance/ fragments, tali-js.js, mermaid.js)
+      # The bundled browser scripts (the code-enhance/ fragments and tali-js.js)
       # ship to every page and had no type gate; this keeps them at strict-zero the same
       # way the client JS is kept honest. The set is GLOBBED, not listed: the config at
       # `crates/core/assets/js/jsconfig.json` takes every `.js` here and under

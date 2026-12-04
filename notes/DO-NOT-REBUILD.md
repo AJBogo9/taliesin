@@ -179,8 +179,16 @@ was overruled; Atom shipped with autodiscovery).
 them:** `lsp_refs.rs` and `lsp_select.rs` (cut wave 10, 2026-08-09), the MCP server with its
 resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `features_cli.rs` (cut
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
-2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04) and cross-page references
-(cut 2026-12-04).
+2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04), cross-page references
+(cut 2026-12-04) and Mermaid diagrams (cut 2026-12-04).
+
+- **2026-12-04 Mermaid diagrams were cut** (owner ruling 2026-12-04: build the smallest product;
+  no branch of the blog draws one). A `{mermaid}` cell or a ```` ```mermaid ```` fence is now a
+  plain highlighted code block, and `%%|` is no longer a cell-option prefix. Gone with it: the
+  vendored `mermaid.min.js` (3.5 MB), its loader, its four deliveries (inline, `--out` sibling,
+  `_assets/mermaid.<hash>.js`, the preview's `/_taliesin/mermaid.min.js` route),
+  `TALIESIN_MERMAID_URL`, the diagram CSS and the print-from-dark inversion. A diagram is an
+  image the author draws in a tool made for it. **Do not re-vendor a diagram engine.**
 
 - **2026-12-04 cross-page references were cut** (owner ruling 2026-12-04: build the smallest
   product, and no reference in any blog branch crosses a page). An `@fig-`/`@tbl-`/`@eq-`/`@lst-`

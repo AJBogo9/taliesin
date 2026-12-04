@@ -97,8 +97,8 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
                    `discover_document` a named document's project scoped to it. Discovery
                    renders nothing: a reference resolves only on its own page, so no pass
                    spans the project. ONE project per build
-  assets/          bundled offline: css/, js/ (code-enhance/ fragments, mermaid.js,
-                   tali-js.js + vendored plot/d3 for `{js}` cells), katex/
+  assets/          bundled offline: css/, js/ (code-enhance/ fragments, tali-js.js +
+                   vendored plot/d3 for `{js}` cells), katex/
 crates/server    taliesin-server, bin `taliesin`: CLI + websocket dev server
   src/main.rs      the COMMANDS table (one row per verb) + the dispatch and both help
                    surfaces derived from it
@@ -269,7 +269,7 @@ bypassed by `--no-verify`.
   `render/CLAUDE.md` has the detail.
 - **Read finished HTML through `render::tags` / `render::attrs`, never a substring scan
   like `find("src=\"")`.** Page TEXT can show a real-looking attribute (a code sample of
-  `<a href=x.md>`), and the inlined mermaid/Plot bundles build HTML from string fragments
+  `<a href=x.md>`), and an inlined script can build HTML from string fragments
   (`<img src="${e}"`); a substring scan reads all of it as markup, and has been the same
   bug four times. The walker knows tag-versus-text, skips `<script>`/`<style>` bodies and
   comments, reads all three value forms, and hands back `Attr::value` decoded

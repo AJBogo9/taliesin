@@ -740,7 +740,6 @@ async fn serve(target: Target, port: u16, open: bool) -> std::io::Result<()> {
 
     let router = Router::new()
         .route("/favicon.ico", get(favicon))
-        .route(taliesin_core::PREVIEW_MERMAID_PATH, get(mermaid_lib_js))
         .route("/ws", get(ws_handler))
         .fallback(page_or_asset)
         .with_state(project.clone());
@@ -806,25 +805,6 @@ async fn favicon() -> impl IntoResponse {
     (
         [(axum::http::header::CONTENT_TYPE, "image/svg+xml")],
         FAVICON,
-    )
-}
-
-/// Serve the vendored mermaid library so a diagram in **preview** needs no network
-/// (OFF-2). The library is `include_str!`-compiled into the binary, so this reads nothing
-/// from disk and cannot 404. Immutable-cached: the bytes only change when the binary does.
-async fn mermaid_lib_js() -> impl IntoResponse {
-    (
-        [
-            (
-                axum::http::header::CONTENT_TYPE,
-                "text/javascript; charset=utf-8",
-            ),
-            (
-                axum::http::header::CACHE_CONTROL,
-                "public, max-age=31536000, immutable",
-            ),
-        ],
-        taliesin_core::mermaid_min_js(),
     )
 }
 
@@ -3148,7 +3128,6 @@ mod project_tests {
             app_css: "_assets/app.css",
             katex_css: "_assets/katex.css",
             app_js: "_assets/app.js",
-            mermaid_js: "_assets/mermaid.js",
             jslibs_js: "_assets/jslibs.js",
             font_preload: "",
         };

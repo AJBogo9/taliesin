@@ -609,7 +609,7 @@ fn enclosing_path_key(doc_prefix: &str) -> Option<PathKind> {
 /// of [`is_cell_option_line`], which covers the key position.
 fn cell_option_value(line_prefix: &str) -> Option<(String, String)> {
     let t = line_prefix.trim_start();
-    let rest = ["#|", "//|", "%%|"]
+    let rest = ["#|", "//|"]
         .iter()
         .find_map(|p| t.strip_prefix(p))?
         .trim_start();
@@ -738,14 +738,11 @@ fn is_div_class_context(line_prefix: &str) -> bool {
     k >= 3 && chars[k - 1] == ':' && chars[k - 2] == ':' && chars[k - 3] == ':'
 }
 
-/// A cell-option directive line in key position: `#|` / `//|` / `%%|` then optional ws then a
-/// partial key. `/^\s*(#\||\/\/\||%%\|)\s*[\w-]*$/` (the code-cell guard is applied by the caller).
+/// A cell-option directive line in key position: `#|` / `//|` then optional ws then a
+/// partial key. `/^\s*(#\||\/\/\|)\s*[\w-]*$/` (the code-cell guard is applied by the caller).
 fn is_cell_option_line(line_prefix: &str) -> bool {
     let t = line_prefix.trim_start();
-    let rest = t
-        .strip_prefix("#|")
-        .or_else(|| t.strip_prefix("//|"))
-        .or_else(|| t.strip_prefix("%%|"));
+    let rest = t.strip_prefix("#|").or_else(|| t.strip_prefix("//|"));
     match rest {
         Some(rest) => rest.trim_start().chars().all(is_id_char),
         None => false,
@@ -1720,7 +1717,6 @@ mod tests {
             // --- cell option: only inside an open fence, and only in key position
             (CELL, "#|", option("python")),
             (CELL, "//| ec", option("python")),
-            (CELL, "%%| ec", option("python")),
             // Past the key, into the value: no longer a cell-option key position.
             (CELL, "#| ec: 1", CompletionContext::None),
             // The same line with no open fence above it is not a cell option at all.
