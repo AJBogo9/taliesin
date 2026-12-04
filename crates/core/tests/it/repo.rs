@@ -1,5 +1,6 @@
 //! Checks on the repository itself rather than on a render: the gate script, the licence
-//! files, the retired names, the corpus README and the README's feature list.
+//! files, the retired names, the corpus README, the README's feature list, and two server
+//! source scans (the retried kernel start, the LSP line-split ban).
 
 use crate::support::{corpus_dir, read, repo_root};
 use std::fs;
@@ -827,4 +828,88 @@ fn the_readme_does_not_advertise_withdrawn_constructs() {
         "README.md advertises constructs the tool no longer implements:\n  {}",
         found.join("\n  ")
     );
+}
+
+// Every cold kernel start goes through `Kernel::start_with_retry`, never the raw
+// `Kernel::start`. Two kernels starting at once can be handed the same peeked port, and
+// the retry that survives it once lived in each caller, so a caller that forgot it
+// inherited the race. A source scan rather than a behavioural test, because the race
+// reproduces about once in 13 parallel runs and a behavioural test would be the flake.
+
+/// The server crate's `.rs` sources.
+fn server_sources() -> Vec<PathBuf> {
+    let src = repo_root().join("crates/server/src");
+    let files: Vec<PathBuf> = rust_sources()
+        .into_iter()
+        .filter(|p| p.starts_with(&src))
+        .collect();
+    assert!(!files.is_empty(), "found no server sources to scan");
+    files
+}
+
+#[test]
+fn no_caller_reaches_the_un_retried_kernel_start() {
+    let src = repo_root().join("crates/server/src");
+    let mut offenders = Vec::new();
+    for file in server_sources() {
+        let text = fs::read_to_string(&file).expect("read a server source file");
+        for (i, line) in text.lines().enumerate() {
+            if line.contains("Kernel::start(") {
+                let rel = file.strip_prefix(&src).unwrap_or(&file).display();
+                offenders.push(format!("{rel}:{}: {}", i + 1, line.trim()));
+            }
+        }
+    }
+    assert_eq!(
+        offenders.len(),
+        1,
+        "`Kernel::start(` must be called only inside `Kernel::start_with_retry`; every \
+         other caller inherits the peeked-port race. Offending sites:\n  {}",
+        offenders.join("\n  ")
+    );
+    assert!(
+        offenders[0].starts_with("kernel.rs"),
+        "the one permitted `Kernel::start(` is the one inside `start_with_retry` in \
+         kernel.rs; found it at {}",
+        offenders[0]
+    );
+}
+
+// `lsp_pos::lines` is the one allowed way to split a buffer in the LSP: CommonMark ends a
+// line at a lone carriage return too, so a newline split desyncs every index after the
+// first stray CR. Five such sites re-entered production code in 2026 with every gate
+// green, so the ban scans each `lsp*.rs` file's production region (everything before its
+// `mod tests`). `lsp_pos.rs` is exempt: it is the implementation the ban points to.
+
+#[test]
+fn no_lsp_production_code_splits_a_buffer_on_a_bare_newline() {
+    // `str::lines` stops at `\n` and `\r\n` but not at a lone `\r`, so it is banned too.
+    let needles = ["split('\\n')", "split(\"\\n\")", ".lines()"];
+    let files: Vec<(String, String)> = server_sources()
+        .into_iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_str()?.to_string();
+            (name.starts_with("lsp") && name != "lsp_pos.rs")
+                .then(|| (name, fs::read_to_string(&p).expect("read an lsp source")))
+        })
+        .collect();
+    // known-positive control: the scan reads real production text that uses the helper
+    assert!(
+        files.iter().any(|(_, s)| s
+            .split("mod tests")
+            .next()
+            .unwrap()
+            .contains("lsp_pos::lines")),
+        "control failed: no scanned production region references lsp_pos::lines"
+    );
+    for (name, src) in &files {
+        let prod = src.split("mod tests").next().unwrap();
+        for needle in &needles {
+            assert!(
+                !prod.contains(needle),
+                "{name} production code splits a buffer on a bare newline (`{needle}`): \
+                 route it through `lsp_pos::lines` instead"
+            );
+        }
+    }
 }
