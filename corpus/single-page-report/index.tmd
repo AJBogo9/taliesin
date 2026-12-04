@@ -2,8 +2,6 @@
 title: "Pooling Models for Regional Service Latency"
 bibliography: references.bib
 toc: true
-execute:
-  cache: true
 ---
 
 # Introduction

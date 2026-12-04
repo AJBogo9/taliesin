@@ -3,7 +3,7 @@
 //! One project per server; a single document previewed on its own is a project of one page.
 //!
 //!   - the URL selects which page to render (navigation between pages is just a
-//!     full page load, so navbar / prev-next links work with no SPA),
+//!     full page load, so navbar links work with no SPA),
 //!   - each page has its own block state, broadcast channel, and code executor,
 //!     built lazily on first visit,
 //!   - a save rebuilds only the affected page(s) and hot-reloads them in place;
@@ -79,8 +79,8 @@ struct Project {
     /// maps to `None`.
     ///
     /// Front matter and the H1 are discovery input, not only render input. They are parsed
-    /// once into [`Site::pages`], and every OTHER page renders its listing cards, nav
-    /// labels and prev/next out of that copy, so a save that only re-renders the edited
+    /// once into [`Site::pages`], and every OTHER page renders its listing cards and its
+    /// link back to a listing out of that copy, so a save that only re-renders the edited
     /// page leaves all of them stale.
     ///
     /// This is what classifies a save, by what it changed rather than by how the editor
@@ -286,15 +286,14 @@ impl Project {
     /// Adopt a freshly discovered `site` and bring the record up to date with it. A page
     /// takes the digest `fresh` read before the discovery, or keeps the one it has; a page
     /// new to the record is read now; a changed source file that is no page is recorded as
-    /// none. `forget_non_pages` drops every recorded "no page", for a `_site.yml` change,
-    /// after which every file is classified afresh.
-    fn adopt(&self, site: Site, fresh: &HashMap<PathBuf, u64>, forget_non_pages: bool) {
+    /// none.
+    fn adopt(&self, site: Site, fresh: &HashMap<PathBuf, u64>) {
         let pages: HashSet<PathBuf> = site.pages.iter().map(|p| record_key(&p.input)).collect();
         *self.site.lock() = site;
         let mut records = self.records.lock();
         records.retain(|key, digest| match digest {
             Some(_) => pages.contains(key),
-            None => !forget_non_pages && !pages.contains(key),
+            None => !pages.contains(key),
         });
         for key in &pages {
             match fresh.get(key) {
@@ -449,8 +448,8 @@ struct PageDoc {
     cell_free: bool,
     /// Every file this page's last render read or looked for, recorded by the read sites
     /// themselves ([`taliesin_core::reads`]) and keyed as [`record_key`] keys them: its
-    /// source, each `{{< include >}}` it tried, each `.bib` it loaded (the project's shared
-    /// one too), each image it measured or checked, each page a link of its points at. A
+    /// source, each `{{< include >}}` it tried, each `.bib` it loaded, each image it
+    /// measured or checked, each page a link of its points at. A
     /// change to any of them rebuilds the page ([`rebuild_project`]).
     reads: taliesin_core::reads::Reads,
     /// Each file this page's last build only looked at ([`Access::Probed`]: an image, a
@@ -474,8 +473,8 @@ fn stamp(path: &Path) -> Option<Stamp> {
 ///
 /// Asked instead of rebuilding outright, because such a file can be the page's own
 /// output: a cell writes `gen.png` for the `![…](gen.png)` below it. Rebuilding the page
-/// for that write ran its cells again, and a `#| cache: false` cell, which re-runs on
-/// every build, wrote the file again: measured, 77 runs in 8 s of an idle preview. The
+/// for that write could run a cell that re-runs on every build, which wrote the file
+/// again: measured, 77 runs in 8 s of an idle preview. The
 /// write lands before the build that made it ends, so that build's stamp already holds
 /// it, and asking after the build is what tells the page's own write from a later one.
 fn probes_moved(project: &Project, rel: &str, paths: &[PathBuf]) -> bool {
@@ -703,7 +702,7 @@ pub fn run(target: Target, port: u16, open: bool) -> std::io::Result<()> {
 
 async fn serve(target: Target, port: u16, open: bool) -> std::io::Result<()> {
     let start = std::time::Instant::now();
-    // Preview shows drafts inline (nav/listings/prev-next, badged); build/publish exclude
+    // Preview shows drafts inline (listings, badged); build/publish exclude
     // them.
     let resolved = resolve_target(target)?;
     let session_key = resolved.session_key();
@@ -741,7 +740,6 @@ async fn serve(target: Target, port: u16, open: bool) -> std::io::Result<()> {
 
     let router = Router::new()
         .route("/favicon.ico", get(favicon))
-        .route(taliesin_core::PREVIEW_MERMAID_PATH, get(mermaid_lib_js))
         .route("/ws", get(ws_handler))
         .fallback(page_or_asset)
         .with_state(project.clone());
@@ -807,25 +805,6 @@ async fn favicon() -> impl IntoResponse {
     (
         [(axum::http::header::CONTENT_TYPE, "image/svg+xml")],
         FAVICON,
-    )
-}
-
-/// Serve the vendored mermaid library so a diagram in **preview** needs no network
-/// (OFF-2). The library is `include_str!`-compiled into the binary, so this reads nothing
-/// from disk and cannot 404. Immutable-cached: the bytes only change when the binary does.
-async fn mermaid_lib_js() -> impl IntoResponse {
-    (
-        [
-            (
-                axum::http::header::CONTENT_TYPE,
-                "text/javascript; charset=utf-8",
-            ),
-            (
-                axum::http::header::CACHE_CONTROL,
-                "public, max-age=31536000, immutable",
-            ),
-        ],
-        taliesin_core::mermaid_min_js(),
     )
 }
 
@@ -1033,8 +1012,8 @@ struct LivePage {
 }
 
 /// A digest of what a tab on `page` shows outside its `#tali-root`: the `<body>` of the live
-/// page with its blocks and its generation left out (navbar, pager, footer, the
-/// draft banner, the dev menu's drafts row). That reaches an open tab only by a reload; the
+/// page with its blocks and its generation left out (navbar, footer, the draft banner,
+/// the dev menu's drafts row). That reaches an open tab only by a reload; the
 /// blocks reach it as ops and the title as a `title` message.
 ///
 /// The `<head>` is left out on purpose. It carries the page's own social meta, which follows
@@ -1743,7 +1722,7 @@ async fn build_page(
         pass.execute(exec).await;
     }
     // Finish the executed blocks exactly as the build does (cross-refs + broken-ref
-    // warnings, `hero:` and `listing:` expansion, a post's back link). Queries the
+    // warnings, `listing:` expansion, a post's back link). Queries the
     // whole site, so it needs the site lock.
     let tab_title = {
         let site = project.site.lock();
@@ -1986,31 +1965,6 @@ async fn gather(first: PathBuf, rx: &mut mpsc::UnboundedReceiver<PathBuf>) -> Ha
     changed
 }
 
-/// Which of the `open` pages actually cite one of `moved_anchors`, read from each open
-/// page's already-cached rendered blocks (`PageState.doc.blocks`) via
-/// [`taliesin_core::site::xref_anchors_in`] — no re-render, no project-wide reverse index.
-/// A page with no live state (closed, or a race with its own first render) is skipped, not
-/// force-included: it has no cached blocks to consult and isn't being served regardless.
-///
-/// Extracted out of [`rebuild_project`] so this selection — the replacement for the
-/// deleted "Referenced by" reverse index — is unit-testable on its own, independent of the
-/// watcher/lock/async machinery around it.
-fn pages_citing_a_moved_anchor(
-    pages: &HashMap<String, PageState>,
-    open: &[String],
-    moved_anchors: &HashSet<String>,
-) -> Vec<String> {
-    open.iter()
-        .filter(|rel| {
-            pages.get(rel.as_str()).is_some_and(|ps| {
-                let referenced = taliesin_core::site::xref_anchors_in(&ps.doc.blocks);
-                moved_anchors.iter().any(|a| referenced.contains(a))
-            })
-        })
-        .cloned()
-        .collect()
-}
-
 /// Rebuild the project's affected pages from a batch of changed files: a `_site.yml`
 /// change, or a save that moves
 /// the page set, re-discovers this project's site and reloads its open tabs; a save that
@@ -2037,26 +1991,18 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
             crate::log::warn(&format!("{w}; keeping the last-good _site.yml"));
             return;
         }
-        project.adopt(new, &HashMap::new(), true);
+        project.adopt(new, &HashMap::new());
         reload_open_tabs(project);
         return;
     }
-
-    // The registry as it stands BEFORE anything below re-derives it — snapshotted here
-    // because a re-discovery replaces the whole `Site` and that is one of the two ways it
-    // moves. Both ways have to be compared against the same "before", or the rebuild
-    // selection below silently doesn't apply to one of them.
-    let targets_before = project.site.lock().xref_targets.clone();
 
     // What this batch changed of what discovery reads ([`Project::records`]), decided by
     // content: an editor that renames a temp file over the page, or a `git checkout` that
     // unlinks and recreates it, saved an existing page like any other editor.
     //
     // A page's front matter or leading `# H1` moved, so the project's view of that page
-    // did: its listing card, its nav label and the prev/next either side of it are all
-    // rendered by OTHER pages out of `Site::pages`, which only discovery writes. Re-discovering
-    // rebuilds the cross-reference registry as a side effect, so the `refresh_xrefs` below is
-    // skipped then.
+    // did: its listing card and the link back to a listing are rendered by OTHER pages out
+    // of `Site::pages`, which only discovery writes.
     //
     // A re-discovery (this, or a page added, renamed or deleted) reloads the tabs whose
     // chrome it moved and rebuilds every other open page. Discovery first, then the swap:
@@ -2068,10 +2014,10 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
     if rediscovered {
         let before = shell_digests(project, &open);
         let new = project.rediscover();
-        project.adopt(new, &moved.digests, false);
+        project.adopt(new, &moved.digests);
         // The chrome is outside `#tali-root`, where no block op reaches, so a tab whose
-        // chrome moved (a pager naming a retitled page, a pager next to a page added or
-        // removed) reloads, and so does a tab whose page is gone. Every
+        // chrome moved (the dev menu's drafts row after a page turned draft) reloads, and so
+        // does a tab whose page is gone. Every
         // other tab keeps its DOM and its live state (an open `<details>`, a playing video,
         // a `{js}` widget) and takes what moved in its body as ops below. Reloading every
         // tab instead was correct but threw that state away, and rebuilding every tab alone
@@ -2086,18 +2032,18 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
         open.retain(|rel| !stale.contains(rel));
     }
 
-    let mut to_rebuild: Vec<String> = if rediscovered {
+    let to_rebuild: Vec<String> = if rediscovered {
         // Every open page renders some part of the moved page's metadata or of the page
-        // set, or could: a listing card, a nav label, a prev/next arrow. The set is the
-        // pages a tab is watching, so this is a handful of renders on an edit that is rare
-        // next to body edits, and it is the same shape as the moved-anchor rebuild below.
+        // set, or could: a listing card, a link back to a listing. The set is the pages a
+        // tab is watching, so this is a handful of renders on an edit that is rare next to
+        // body edits.
         open.clone()
     } else {
         // A page depends on every file its last render read or looked for
         // ([`PageDoc::reads`]), recorded by the read sites themselves rather than re-derived
         // from its source: two re-derivations (the include walk, the front-matter
-        // `bibliography:`) plus a special case for `_site.yml`'s shared one each missed a
-        // file the render read, so a shared `.bib` declared before it existed, an image
+        // `bibliography:`) each missed a file the render read, so a `.bib` declared before it
+        // existed, an image
         // added or re-exported at a new size, never rebuilt the page that showed it (audit
         // 2026-09-24 C4, C7). A changed directory takes every file under it along.
         //
@@ -2131,99 +2077,6 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
         }
         read
     };
-    // Re-derive the cross-reference registry FIRST: everything below reads it, and both its
-    // producers ran only at discovery, so a warm preview froze every cross-page number at
-    // startup. Measured on a live server: after inserting a figure above the referenced one,
-    // `intro.html` served "Figure 1.2" while `methods.html` served "Figure 1.1" for that
-    // same figure, and an anchor added after startup rendered as a dead same-page link.
-    //
-    // Gated on the CHANGED FILES, deliberately not on `to_rebuild`: that list is the *open
-    // tabs* whose own sources moved, and registry staleness has nothing to do with which
-    // tabs are open. Gating it there looked right and did nothing — with no tab open the
-    // refresh never ran at all, and editing `intro.tmd` while only `methods.html` was open
-    // left the registry rotting, which is the exact cross-page case this fixes. A cross-page
-    // ref is precisely the dependency `to_rebuild` cannot see.
-    //
-    // A `.tmd` or `.md` only: an anchor can be created or renumbered by a page source or an
-    // `{{< include >}}` partial, which is as often a `.md` as a `.tmd` (a `.md` partial was
-    // missed until 2026-09-24, leaving every citing page one number off: audit C6), never by
-    // a `.bib`/`.css`/image, which the dependency walk above also feeds us. A re-discovery above already rebuilt the
-    // registry, so refreshing again would just burn the pass twice.
-    //
-    // Under the lock, unlike the per-page render below: this is the whole-site pass and the
-    // pages rebuilt after it MUST see the fresh registry. A re-scan plus one numbers-only
-    // render per page, no code execution, so it is O(pages) on every save.
-    // `tools/live-edit-bench` measures it per project (its "project-scale save" table), so
-    // this comment keeps no figure to drift.
-    // `refresh_xrefs` is all-or-nothing about a render panic, so a bad page cannot leave the
-    // registry un-numbered site-wide; the guard here is belt-and-braces for this task, which
-    // (unlike `build_page`) has none of its own.
-    //
-    // NOT after a re-discovery above, which rebuilds the registry as a side effect, so
-    // refreshing again would burn the whole pass twice.
-    let touches_source = changed.iter().any(|p| {
-        p.extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("tmd") || e.eq_ignore_ascii_case("md"))
-    });
-    if touches_source && !rediscovered {
-        let refreshed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            project.site.lock().refresh_xrefs();
-        }));
-        if refreshed.is_err() {
-            crate::log::warn("cross-reference refresh panicked; numbers may be stale");
-        }
-    }
-
-    // A moved target is a dependency the walk above CANNOT see, and re-deriving the registry
-    // fixes nothing a reader can read without this: `methods.tmd` names no file that changed,
-    // so it is absent from `to_rebuild` and keeps serving its cached body — measured with the
-    // registry provably holding "1.2" while the open tab still showed "Figure 1.1".
-    //
-    // Deliberately OUTSIDE the gate on the refresh above, which is the subtler half of that
-    // same measurement. The registry moves on BOTH paths, `refresh_xrefs` here and a
-    // re-discovery above, so gating this on the refresh skips the reader-visible half
-    // exactly when the save re-discovered. Reproduced when a delete+recreate still
-    // re-discovered: it served "Figure 1.2" from `intro.html` while the open `methods.html`
-    // tab sat on "Figure 1.1".
-    //
-    // There is no project-wide reverse index anymore (the "Referenced by" backlinks it
-    // drove were deleted 2026-08-04), so this diffs the registry PER ANCHOR — which
-    // targets actually moved (renumbered, moved to a different page, inserted, or
-    // removed), not "the registry changed somewhere" — and asks each OPEN page's own
-    // already-rendered blocks whether it cites one of them, via `xref_anchors_in`. That
-    // reads `PageState.doc.blocks`, already in memory: no re-render, no revived
-    // site-wide index, scoped to exactly the pages that were open. It works on a
-    // FINISHED page's blocks (post cross-ref resolution, where a resolved cross-page
-    // marker is gone) because `cite` always emits `href="#{anchor}"` and the
-    // site-level rewrite only ever changes the prefix before `#`, never the anchor
-    // itself — same-page, resolved cross-page, and still-unresolved links all recover
-    // the same way. `moved_anchors` empty <=> the two registries are equal, so `moved`
-    // means exactly what the old `site.xref_targets != targets_before` check meant.
-    let moved_anchors: HashSet<String> = {
-        let site = project.site.lock();
-        site.xref_targets
-            .iter()
-            .filter(|(anchor, target)| targets_before.get(anchor.as_str()) != Some(*target))
-            .map(|(anchor, _)| anchor.clone())
-            .chain(
-                targets_before
-                    .keys()
-                    .filter(|anchor| !site.xref_targets.contains_key(anchor.as_str()))
-                    .cloned(),
-            )
-            .collect()
-    };
-    let moved = !moved_anchors.is_empty();
-    if moved {
-        // Never held alongside `site.lock()` above (the established lock order in this
-        // file: release `site` before taking `pages`).
-        let pages = project.pages.lock();
-        for rel in pages_citing_a_moved_anchor(&pages, &open, &moved_anchors) {
-            if !to_rebuild.contains(&rel) {
-                to_rebuild.push(rel);
-            }
-        }
-    }
     for rel in to_rebuild {
         project.queue_build(rel);
     }
@@ -2911,8 +2764,6 @@ mod project_tests {
                 figure: None,
                 table: None,
                 echo: true,
-                include: true,
-                cache: true,
                 js: Default::default(),
             }),
             nested: Vec::new(),
@@ -3008,7 +2859,7 @@ mod project_tests {
 
         // Once the re-discovery it caused is adopted, the same content is no move.
         let m = project.what_moved(&changed);
-        project.adopt(project.rediscover(), &m.digests, false);
+        project.adopt(project.rediscover(), &m.digests);
         assert_eq!(moved(&project, &changed), (false, false), "record updated");
 
         // A page that is gone may change the page set.
@@ -3023,7 +2874,7 @@ mod project_tests {
         let saved: HashSet<PathBuf> = std::iter::once(partial.clone()).collect();
         assert_eq!(moved(&project, &saved), (true, false), "never classified");
         let m = project.what_moved(&saved);
-        project.adopt(project.rediscover(), &m.digests, false);
+        project.adopt(project.rediscover(), &m.digests);
         std::fs::write(&partial, "---\ntitle: Still not a page\n---\n\ny\n").unwrap();
         assert_eq!(
             moved(&project, &saved),
@@ -3148,22 +2999,13 @@ mod project_tests {
         assert!(is_cell_free(&render(
             "---\ntitle: T\n---\n\n```python\nprint(1)\n```\n"
         )));
-        // A hidden cell still runs, so it still needs the lane that can run it.
-        assert!(!is_cell_free(&render(
-            "---\ntitle: T\n---\n\n```{python}\n#| include: false\nprint(1)\n```\n"
-        )));
         // A cell a `:::` container folded away runs too (item 210), and asking `b.cell`
         // alone here does not see it. Found by hand, not by this suite: the first build
         // went down the exec lane and worked, the page was then classified cell-free, and
         // every rebuild after it silently produced empty outputs — the same silent-drop the
         // whole item is about, reintroduced one predicate downstream of the fix. Every
         // container kind, because the bypass decision is per page, not per container.
-        for wrapper in [
-            ".callout-note",
-            ".panel-tabset",
-            ".column-page",
-            "layout-ncol=2",
-        ] {
+        for wrapper in [".callout-note", ".panel-tabset", ".column-page", ".custom"] {
             let src = format!(
                 "---\ntitle: T\n---\n\n::: {{{wrapper}}}\n\n\
                  ```{{python}}\nprint(1)\n```\n\n:::\n"
@@ -3275,7 +3117,6 @@ mod project_tests {
             app_css: "_assets/app.css",
             katex_css: "_assets/katex.css",
             app_js: "_assets/app.js",
-            mermaid_js: "_assets/mermaid.js",
             jslibs_js: "_assets/jslibs.js",
             font_preload: "",
         };
@@ -3316,7 +3157,7 @@ mod project_tests {
     ///
     /// FA16's actual subject. The `lang` test below pins the one value the hand-aligned twin
     /// used to invent (now inert on both sides, and asserted so); this pins the shell itself
-    /// — where the navbar, the reading column, the TOC rail, the prev/next and the footer go. Both paths call `SiteCtx::layout` now, and
+    /// — where the navbar, the reading column, the TOC rail and the footer go. Both paths call `SiteCtx::layout` now, and
     /// what this guards is that they keep doing so. The CONTENTS are free to differ, as they
     /// must: the build renders `<main id="tali-main">` with the finished TOC, the preview
     /// mounts an empty `#tali-root` its websocket client drives.
@@ -3521,74 +3362,6 @@ mod project_tests {
         }
     }
 
-    /// The regression this pins: deleting the "Referenced by" reverse index (2026-08-04)
-    /// must not widen a moved-anchor rebuild to every open tab. `pages_citing_a_moved_anchor`
-    /// is what `rebuild_project` now consults instead — this drives it directly with two
-    /// open pages, one that cites the moved anchor and one that cites nothing cross-page,
-    /// and asserts the referrer is selected and the bystander is not.
-    ///
-    /// **What this does and does not cover:** this pins the selection function in
-    /// isolation (real `PageState`/`HashMap` shapes, hand-built blocks) — it does NOT
-    /// drive `rebuild_project` itself or a live websocket session end to end (no test
-    /// harness for that exists in this bin crate; see `project_tests`' own note on
-    /// `only_a_resolvable_page_key_gets_a_page_state` for the same gap). The two are
-    /// wired together by four lines at the call site (lock `pages`, call this, push what
-    /// it returns) with no further logic of its own to hide a defect.
-    #[test]
-    fn pages_citing_a_moved_anchor_selects_the_referrer_not_the_bystander() {
-        let mut pages = HashMap::new();
-        pages.insert(
-            "results.tmd".to_string(),
-            page_state_with_blocks(
-                r##"<p>It also leans on <a href="methods.html#thm-kl" class="tali-xref">Theorem&nbsp;2.1</a>.</p>"##,
-            ),
-        );
-        pages.insert(
-            "summary.tmd".to_string(),
-            page_state_with_blocks("<p>No cross-page reference here at all.</p>"),
-        );
-        let open = vec!["results.tmd".to_string(), "summary.tmd".to_string()];
-        let moved_anchors = HashSet::from(["thm-kl".to_string()]);
-
-        let selected = pages_citing_a_moved_anchor(&pages, &open, &moved_anchors);
-
-        assert_eq!(
-            selected,
-            vec!["results.tmd".to_string()],
-            "only the page citing the moved anchor should be rebuilt"
-        );
-    }
-
-    /// A page that cites SOME cross-page anchor, just not the one that moved, must also
-    /// stay off the rebuild list — the old reverse index rebuilt on ANY cross-page
-    /// reference when ANY target moved; the replacement is scoped to the anchor that
-    /// actually moved.
-    #[test]
-    fn pages_citing_a_moved_anchor_ignores_a_page_that_cites_a_different_anchor() {
-        let mut pages = HashMap::new();
-        pages.insert(
-            "results.tmd".to_string(),
-            page_state_with_blocks(
-                r##"<p>See <a href="methods.html#sec-setup" class="tali-xref">Section&nbsp;2.1</a>.</p>"##,
-            ),
-        );
-        let open = vec!["results.tmd".to_string()];
-        let moved_anchors = HashSet::from(["thm-kl".to_string()]);
-
-        assert!(pages_citing_a_moved_anchor(&pages, &open, &moved_anchors).is_empty());
-    }
-
-    /// A `rel` with no live state (closed, or a not-yet-first-rendered race) is skipped
-    /// rather than force-included — it has no cached blocks to consult.
-    #[test]
-    fn pages_citing_a_moved_anchor_skips_a_rel_with_no_page_state() {
-        let pages: HashMap<String, PageState> = HashMap::new();
-        let open = vec!["ghost.tmd".to_string()];
-        let moved_anchors = HashSet::from(["thm-kl".to_string()]);
-
-        assert!(pages_citing_a_moved_anchor(&pages, &open, &moved_anchors).is_empty());
-    }
-
     /// A scratch project directory, canonicalized so the paths a test hands
     /// [`rebuild_project`] are in the same coordinate system as the ones discovery resolved
     /// (`changed_canon` and the dependency walk both canonicalize; on a platform where the
@@ -3639,15 +3412,13 @@ mod project_tests {
         out
     }
 
-    /// Finding 16. `_site.yml`'s project-wide `bibliography:` is a render input of every
-    /// page (`Site::render_defaults` lays it under each page's own), and it is named in no
-    /// page's own source, so a dependency walk that read the PAGE could never see it: the
-    /// open tab kept serving the citation it had, and a browser reload served the same one.
-    /// The page's render reads the file, and what a render reads is what it depends on.
+    /// Finding 16. A `.bib` is a render input of the page that cites from it: a save to it
+    /// rebuilds the open page, or the tab keeps serving the citation it had. The page's
+    /// render reads the file, and what a render reads is what it depends on.
     #[test]
-    fn a_shared_bibliography_save_rebuilds_the_pages_that_inherit_it() {
-        let dir = scratch("shared-bib");
-        std::fs::write(dir.join("_site.yml"), "title: T\nbibliography: refs.bib\n").unwrap();
+    fn a_bibliography_save_rebuilds_the_page_that_cites_from_it() {
+        let dir = scratch("page-bib");
+        std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
             dir.join("refs.bib"),
             "@article{k,\n title = {One},\n year = {2020}\n}\n",
@@ -3655,16 +3426,11 @@ mod project_tests {
         .unwrap();
         std::fs::write(
             dir.join("index.tmd"),
-            "---\ntitle: Home\n---\n\nAs shown in [@k].\n",
+            "---\ntitle: Home\nbibliography: refs.bib\n---\n\nAs shown in [@k].\n",
         )
         .unwrap();
 
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
-        assert_eq!(
-            project.site.lock().bibliography.len(),
-            1,
-            "the project must actually resolve its shared `.bib`, or this proves nothing"
-        );
         let _tab = open_rendered(&project, "index.tmd");
 
         // The author fixes a wrong year and saves. Nothing else on disk moves.
@@ -3679,7 +3445,7 @@ mod project_tests {
         assert_eq!(
             queued(&mut build_rx, &mut fast_rx),
             vec!["index.tmd".to_string()],
-            "the open page inherits the shared bibliography, so its save must rebuild it"
+            "the open page cites from the bibliography, so its save must rebuild it"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3736,14 +3502,13 @@ mod project_tests {
     /// this, the fix above would read as correct while quietly rebuilding the whole warm
     /// set on every image or stylesheet write.
     #[test]
-    fn a_project_with_no_shared_bibliography_still_rebuilds_nothing_on_an_unrelated_save() {
-        let dir = scratch("no-shared-bib");
+    fn a_bib_no_page_declares_rebuilds_nothing_when_saved() {
+        let dir = scratch("undeclared-bib");
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("refs.bib"), "@article{k,\n year = {2020}\n}\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
 
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
-        assert!(project.site.lock().bibliography.is_empty());
         let _tab = open_rendered(&project, "index.tmd");
 
         let changed: HashSet<PathBuf> = std::iter::once(dir.join("refs.bib")).collect();
@@ -3903,65 +3668,17 @@ mod project_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Audit 2026-09-24 C6. An `{{< include >}}` partial can hold an anchor as well as a
-    /// page can, and a partial is often a `.md`. The cross-reference registry was refreshed
-    /// only for a `.tmd` save, so a figure removed from a `.md` partial left every page
-    /// citing the figure after it one number off, in the tab and on a fresh GET, until some
-    /// `.tmd` anywhere was saved.
+    /// Audit 2026-09-24 C4. The natural order is to declare `bibliography: refs.bib`, then
+    /// create `refs.bib`. A file a render looked for and did not find is a dependency like
+    /// any other: creating it rebuilds the page, the citation resolves, and nothing goes on
+    /// saying the file is missing.
     #[test]
-    fn an_anchor_renumbered_in_a_md_partial_reaches_the_page_citing_it() {
-        let dir = scratch("md-renumber");
-        std::fs::create_dir_all(dir.join("_partials")).unwrap();
+    fn a_bibliography_created_after_it_was_declared_is_picked_up() {
+        let dir = scratch("late-bib");
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
-            dir.join("g.svg"),
-            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
-        )
-        .unwrap();
-        let partial = dir.join("_partials/figpart.md");
-        std::fs::write(&partial, "![Gamma](g.svg){#fig-gamma}\n").unwrap();
-        std::fs::write(
-            dir.join("figs.tmd"),
-            "---\ntitle: Figures\n---\n\n{{< include _partials/figpart.md >}}\n\n\
-             ![Alpha](g.svg){#fig-alpha}\n",
-        )
-        .unwrap();
-        std::fs::write(
             dir.join("index.tmd"),
-            "---\ntitle: Home\n---\n\nSee @fig-alpha.\n",
-        )
-        .unwrap();
-        let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
-        let number =
-            |project: &Project| project.site.lock().xref_targets["fig-alpha"].number.clone();
-        assert_eq!(number(&project), "2");
-        let _tab = open_rendered(&project, "index.tmd");
-
-        std::fs::write(&partial, "No figure here any more.\n").unwrap();
-        rebuild_project(&project, &std::iter::once(partial).collect());
-
-        assert_eq!(number(&project), "1");
-        assert_eq!(
-            queued(&mut build_rx, &mut fast_rx),
-            vec!["index.tmd".to_string()],
-            "the page citing the renumbered figure is rebuilt"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// Audit 2026-09-24 C4. The natural order is to declare `bibliography: refs.bib` in
-    /// `_site.yml`, then create `refs.bib`. Discovery dropped a declared file that did not
-    /// exist yet, so no page depended on it: creating it rebuilt nothing, citations stayed
-    /// raw keys, and the dev menu went on saying the file was not found while it existed,
-    /// even after the page itself was rebuilt. A file a render looked for and did not find
-    /// is a dependency like any other.
-    #[test]
-    fn a_shared_bibliography_created_after_it_was_declared_is_picked_up() {
-        let dir = scratch("late-bib");
-        std::fs::write(dir.join("_site.yml"), "title: T\nbibliography: refs.bib\n").unwrap();
-        std::fs::write(
-            dir.join("index.tmd"),
-            "---\ntitle: Home\n---\n\nAs shown in [@k].\n",
+            "---\ntitle: Home\nbibliography: refs.bib\n---\n\nAs shown in [@k].\n",
         )
         .unwrap();
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
@@ -4058,9 +3775,9 @@ mod project_tests {
     }
 
     /// A figure a page's own cells write (`savefig("gen.png")`, shown as `![…](gen.png)`) is
-    /// the page's output. With images a dependency (C7), rebuilding the page for it ran its
-    /// cells again, and a `#| cache: false` cell re-runs on every build, so it wrote the file
-    /// again: 77 runs in 8 s of an idle preview. A file the page only looked at is asked
+    /// the page's output. With images a dependency (C7), rebuilding the page for it could run
+    /// a cell that re-runs on every build, so it wrote the file again: 77 runs in 8 s of an
+    /// idle preview. A file the page only looked at is asked
     /// about after the page's build instead: the page's own write is already in what that
     /// build left, a later write by the author is not, and a file the page reads as text
     /// (its source, which an author edits while cells run) is rebuilt outright.
@@ -4119,8 +3836,8 @@ mod project_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The loop above, live: a `#| cache: false` cell that writes the figure its page
-    /// shows runs once per save, not once per build it causes. Gated on a live kernel.
+    /// The loop above, live: a cell that writes the figure its page shows runs once per
+    /// save, not once per build it causes. Gated on a live kernel.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_cell_writing_the_figure_its_page_shows_does_not_rebuild_forever() {
@@ -4140,7 +3857,7 @@ mod project_tests {
         std::fs::write(
             dir.join("index.tmd"),
             format!(
-                "---\ntitle: Loop\n---\n\n```{{python}}\n#| cache: false\nimport os, shutil\n\
+                "---\ntitle: Loop\n---\n\n```{{python}}\nimport os, shutil\n\
                  os.makedirs('_freeze', exist_ok=True)\n\
                  open('_freeze/runs.txt', 'a').write('x')\n\
                  shutil.copy({logo:?}, 'gen.png')\n```\n\n![Generated](gen.png)\n"
@@ -4877,9 +4594,9 @@ mod project_tests {
     /// Audit 2026-09-24 invalidation #10. `reload_open_tabs` drops every page's state so the
     /// reload re-renders against the new site, and a page nobody has open has none. A build
     /// already in flight for such a page used to put a state back when it finished, carrying
-    /// the render defaults it captured before the drop: measured, a `bibliography:` switched
-    /// in `_site.yml` while a closed page's cell ran left that page serving the old citation
-    /// on every later GET. Both publishing steps of a build must leave a dropped page alone.
+    /// the render defaults it captured before the drop: measured, a project-wide
+    /// `bibliography:` (cut 2026-12-04) switched in `_site.yml` while a closed page's cell ran
+    /// left that page serving the old citation on every later GET. Both publishing steps of a build must leave a dropped page alone.
     #[test]
     fn a_build_in_flight_does_not_bring_back_a_dropped_page_state() {
         let dir = scratch("resurrect");

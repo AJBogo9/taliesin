@@ -165,7 +165,7 @@ fn addressable(html: &str) -> bool {
 /// A `:::` container carries its inner blocks' positions too, and a line shift above it
 /// moves all of them, so its `SetMeta` carries every inner value as well. It used to take a
 /// full `Update` instead (patching only the outer attribute would have left the inner ones
-/// stale), which reset every slider in a `layout-ncol` grid and closed every `<details>` in
+/// stale), which reset every slider in a container and closed every `<details>` in
 /// a callout on each keystroke above them.
 ///
 /// **Two tiers, because this is the keystroke path.** [`diff_blocks`] asks this of every

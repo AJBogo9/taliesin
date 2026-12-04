@@ -286,7 +286,7 @@ fn a_citation_with_no_near_key_keeps_the_plain_message() {
 fn broken_xref_suggests_the_nearest_anchor_of_the_same_kind() {
     let blocks = vec![
         block("<figure id=\"fig-results\"><img src=\"x.png\"></figure>"),
-        block("<h2 id=\"sec-summary\">Summary</h2>"),
+        block("<table id=\"tbl-summary\"></table>"),
         block("<p>see <a href=\"#fig-reslts\" data-tali-xref=\"fig-reslts\">Figure</a></p>"),
     ];
     let w = validate_xrefs(&blocks, None);
@@ -300,9 +300,9 @@ fn broken_xref_suggests_the_nearest_anchor_of_the_same_kind() {
 
 #[test]
 fn a_broken_xref_never_suggests_an_anchor_of_a_different_kind() {
-    // `sec-results` is one edit from `fig-reslts`'s stem, but a Figure is not a Section.
+    // `tbl-results` is one edit from `fig-reslts`'s stem, but a Figure is not a Table.
     let blocks = vec![
-        block("<h2 id=\"sec-results\">Results</h2>"),
+        block("<table id=\"tbl-results\"></table>"),
         block("<p>see <a href=\"#fig-reslts\" data-tali-xref=\"fig-reslts\">Figure</a></p>"),
     ];
     let w = validate_xrefs(&blocks, None);
@@ -805,21 +805,6 @@ fn parenthesis_delimited_entries_do_not_cascade_drop() {
     assert!(
         mixed.format("two").is_some(),
         "paren-then-brace: #2 cascade-dropped"
-    );
-}
-
-#[test]
-fn a_page_entry_overrides_a_shared_entry_with_the_same_key() {
-    let mut b = parse_bib(
-        "@book{k,\n  title = {From the project},\n  author = {A. One},\n  year = {2001}\n}\n",
-    );
-    b.overlay(parse_bib(
-        "@book{k,\n  title = {From the page},\n  author = {B. Two},\n  year = {2002}\n}\n",
-    ));
-    let f = b.format("k").expect("the merged key formats");
-    assert!(
-        f.contains("From the page") && !f.contains("From the project"),
-        "the page's layer wins: {f}"
     );
 }
 
@@ -1671,4 +1656,33 @@ fn entry_spans_are_the_entries_the_bibliography_stores() {
             ("müller2020", "@misc{müller2020, title={M}}"),
         ]
     );
+}
+
+/// An executed cell's caption is linked after the render's cite pass, so its `@tbl-x` is
+/// a marker until the page pass resolves it against the page's own numbers: a same-page
+/// fragment with the number, the marker gone. An anchor the page does not define stays a
+/// marker, for `validate_xrefs` to report.
+#[test]
+fn a_caption_marker_resolves_against_the_pages_own_numbers() {
+    let caption = link_xrefs_in_fragment("Bounds from @tbl-slo; see @fig-ghost.");
+    let mut blocks = vec![Block {
+        id: "c".into(),
+        sourcepos: "1:1-1:1".into(),
+        source_file: None,
+        html: format!("<figcaption>{caption}</figcaption>"),
+        cell: None,
+        nested: Vec::new(),
+    }];
+    let numbers = HashMap::from([("tbl-slo".to_string(), "2".to_string())]);
+    resolve_xref_markers(&mut blocks, &numbers);
+    let html = &blocks[0].html;
+    assert!(
+        html.contains("<a href=\"#tbl-slo\" class=\"tali-xref\">Table&nbsp;2</a>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("data-tali-xref=\"fig-ghost\""),
+        "an anchor the page does not define stays a marker: {html}"
+    );
+    assert_eq!(validate_xrefs(&blocks, None).len(), 1, "{html}");
 }

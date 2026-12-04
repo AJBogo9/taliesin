@@ -33,7 +33,7 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
 231. **Split the files that hold two or three jobs**:
      `render/mod.rs` (orchestrator; bundled assets; HTML string toolkit), `kernel.rs` (transport;
      output buffering and HTML), `build.rs` (args; orchestration; output tree), `site/mod.rs` (link
-     checks; xref refresh into `xref.rs`; listings and hero), `serve/mod.rs` (server plumbing; CLI
+     checks; listings), `serve/mod.rs` (server plumbing; CLI
      helpers), `includes.rs` (expansion; the publication rule). Moves only, so lower priority.
 
 232. **Test-suite architecture pass** (audit 2026-12-04). The tests (1,644 Rust tests, about 58k
@@ -127,7 +127,7 @@ and each problem was confirmed in the code on 2026-09-24:
   shadow, so `tali.` completes members. Today `tali` is a parameter typed `any`.
 - **Grammar:** map markdown-basics' embedded languages (Ctrl+/ in a ```` ```sh ```` fence gives
   `#`, not `<!--`), and remove the alias rot (`javascript|ojs` painted as a live `{js}` cell,
-  `dot` as mermaid, `\.?`) along with the dotted `{.lang}` read.
+  `\.?`) along with the dotted `{.lang}` read.
 - **`doctor`'s install line spells `uv pip install --python ...`** when the venv is a uv venv.
 - **Blog:** replace the six hand-built slider/select `viewof` cells with `{{< input >}}`, and
   add one line to the blog's CLAUDE.md so the pattern does not come back.

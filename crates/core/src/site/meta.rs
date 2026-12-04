@@ -97,37 +97,23 @@ pub(super) fn social_head(site: &Site, page: &Page) -> String {
 /// calendar date and an author; empty otherwise. Scholar treats a page missing any of
 /// those three as if it had no tags at all, so the block is all or nothing.
 ///
-/// The author is the page's own, else `_site.yml`'s, and the chain stops there: it never
-/// reaches the site TITLE, which would publish a blog's name as a person. The title is the
+/// The author is `_site.yml`'s, and only that: it never reaches the site TITLE, which
+/// would publish a blog's name as a person. The title is the
 /// page's own (the text its `<h1>` shows), never the site title `og:title` falls back to.
 ///
 /// Cut on 2026-08-03 as a surface with no user and restored on 2026-11-13, when the
 /// owner's analytics showed Scholar sending readers to a post it indexed under Quarto.
 /// Deliberately the five tags that need no new key: no DOI, venue, journal or institution.
 fn scholar_head(site: &Site, page: &Page, page_url: Option<&str>) -> String {
-    let authors = if page.authors.is_empty() {
-        &site.config.authors
-    } else {
-        &page.authors
-    };
-    let names: Vec<&str> = authors
-        .iter()
-        .map(|a| a.name.trim())
-        .filter(|n| !n.is_empty())
-        .collect();
-    let (Some(title), Some((y, m, d))) = (
+    let (Some(title), Some((y, m, d)), Some(author)) = (
         page.title.as_deref().filter(|t| !t.trim().is_empty()),
         page.day(),
+        site.config.author.as_deref(),
     ) else {
         return String::new();
     };
-    if names.is_empty() {
-        return String::new();
-    }
     let mut h = meta("name", "citation_title", title);
-    for name in names {
-        h.push_str(&meta("name", "citation_author", name));
-    }
+    h.push_str(&meta("name", "citation_author", author));
     h.push_str(&meta(
         "name",
         "citation_publication_date",
@@ -439,18 +425,15 @@ Body.
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The page's own authors replace the site's, one tag each; and with no `url:` the block
-    /// keeps every tag but the URL, since title, author and date are what Scholar requires.
+    /// With no `url:` the block keeps every tag but the URL, since title, author and date
+    /// are what Scholar requires.
     #[test]
-    fn a_page_author_replaces_the_site_author_and_no_url_drops_only_the_url_tag() {
+    fn no_url_drops_only_the_url_tag() {
         let root = write_site(
             "scholarown",
             &[
                 ("_site.yml", "title: Journal\nauthor: Ada Lovelace\n"),
-                (
-                    "p.tmd",
-                    "---\ntitle: P\ndate: 2026-05-15\nauthor: [Grace Hopper, Alan Turing]\n---\n\nx\n",
-                ),
+                ("p.tmd", "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n"),
             ],
         );
         let site = Site::discover(&root);
@@ -459,8 +442,7 @@ Body.
             citation_tags(&html),
             vec![
                 tag("citation_title", "P"),
-                tag("citation_author", "Grace Hopper"),
-                tag("citation_author", "Alan Turing"),
+                tag("citation_author", "Ada Lovelace"),
                 tag("citation_publication_date", "2026/05/15"),
                 tag("citation_language", "en"),
             ]
@@ -495,8 +477,7 @@ Body.
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// With no `author:` on the page or the site, the chain ends and there is no block. It
-    /// must not reach the site title, which would publish the journal's name as a person.
+    /// With no site `author:` there is no block. It must not reach the site title, which would publish the journal's name as a person.
     #[test]
     fn no_author_anywhere_means_no_scholar_tags() {
         let root = write_site(

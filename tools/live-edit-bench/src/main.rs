@@ -68,10 +68,10 @@ fn main() {
 
     print!("{}", markdown_report(&m));
 
-    // The second question: what one save costs a whole PROJECT. The doc-level rows above
-    // measure one document's seam, but a site preview also runs whole-project passes on
-    // every save, so a save in a large project is not the warm-edit figure. The synthetic
-    // sites give the per-page slope a size the real projects here do not reach.
+    // The second question: what a save that re-discovers costs a whole PROJECT. The
+    // doc-level rows above measure one document's seam, but a save that changes the page
+    // set or a page's front matter re-discovers the project. The synthetic sites give the
+    // per-page slope a size the real projects here do not reach.
     let scratch = std::env::temp_dir().join(format!("live-edit-bench-{}", std::process::id()));
     let synthetic = |pages: usize| -> PathBuf {
         let root = scratch.join(format!("site{pages}"));

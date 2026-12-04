@@ -219,14 +219,8 @@ fn main_loop(
     let mut docs: std::collections::HashMap<lsp_types::Url, String> =
         std::collections::HashMap::new();
     let mut pending = PendingPublishes::default();
-    // Shared by every request that reaches past the open buffer (cross-file definition and
-    // hover, workspace symbols, the sidebar's two views). A stat-validated walk, not an index:
-    // all of those fire on a user gesture, so re-validating with one `stat` per page is
-    // cheaper than the file watching an index would need. See `lsp_project`.
-    let mut project = crate::lsp_project::ProjectCache::new();
-    // The page registry for the buffer lint, so a document inside a site is linted as one.
-    // Separate from `project` above because it is the one memo on the per-keystroke path:
-    // see `lsp_project::SiteCache` for the measurement that makes it mandatory.
+    // The page registry for the buffer lint and `siteMap`, so a document inside a site is
+    // linted as one. A stat-validated memo: see `lsp_project`.
     let mut sites = crate::lsp_project::SiteCache::new();
     // Which FOREIGN URIs (include partials) each open buffer's last publish reached, so a
     // re-publish can retract the ones that no longer carry diagnostics: nothing else ever
@@ -340,7 +334,7 @@ fn main_loop(
                 // it should.
                 let (id, method) = (req.id.clone(), req.method.clone());
                 let failure = match crate::serve::guarded(|| {
-                    handle_request(connection, &docs, &mut project, &mut sites, req)
+                    handle_request(connection, &docs, &mut sites, req)
                 }) {
                     Ok(Ok(())) => None,
                     // JSON-RPC InvalidParams.
@@ -632,7 +626,6 @@ fn retract_foreign(
 fn handle_request(
     connection: &Connection,
     docs: &std::collections::HashMap<lsp_types::Url, String>,
-    project: &mut crate::lsp_project::ProjectCache,
     sites: &mut crate::lsp_project::SiteCache,
     req: lsp_server::Request,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -657,9 +650,7 @@ fn handle_request(
         let params: lsp_types::GotoDefinitionParams = serde_json::from_value(req.params)?;
         lsp_server::Response {
             id: req.id,
-            result: Some(serde_json::to_value(resolve_definition(
-                docs, project, &params,
-            ))?),
+            result: Some(serde_json::to_value(resolve_definition(docs, &params))?),
             error: None,
         }
     } else if req.method == Completion::METHOD {
@@ -680,7 +671,7 @@ fn handle_request(
         let params: lsp_types::HoverParams = serde_json::from_value(req.params)?;
         lsp_server::Response {
             id: req.id,
-            result: Some(serde_json::to_value(resolve_hover(docs, project, &params))?),
+            result: Some(serde_json::to_value(resolve_hover(docs, &params))?),
             error: None,
         }
     } else if req.method == DocumentSymbolRequest::METHOD {
@@ -747,10 +738,9 @@ fn handle_request(
 }
 
 /// Resolve go-to-definition for the token under the cursor, or `None` when it points
-/// nowhere resolvable (an undefined xref, a cross-file ref, a missing include/bib).
+/// nowhere resolvable (an undefined xref, a missing include/bib).
 fn resolve_definition(
     docs: &std::collections::HashMap<lsp_types::Url, String>,
-    project: &mut crate::lsp_project::ProjectCache,
     params: &lsp_types::GotoDefinitionParams,
 ) -> Option<lsp_types::GotoDefinitionResponse> {
     use crate::lsp_nav::Target;
@@ -783,10 +773,8 @@ fn resolve_definition(
             }
             Location::new(Url::from_file_path(&abs).ok()?, point("", 0, 0, 0))
         }
-        // `@fig-x` → its definition. The open buffer wins: it is ahead of the on-disk copy,
-        // and an unsaved anchor must not send the author to yesterday's file. Only when the
-        // buffer does not define it does the project walk answer, which is what closes the
-        // cross-file half of the gap this function's doc comment names.
+        // `@fig-x` → its definition: in the buffer itself, or else in a partial the buffer
+        // includes, at the partial's own line.
         Target::Xref { id, .. } => match crate::lsp_nav::definition_site(text, &id) {
             Some((line, col)) => Location::new(
                 uri.clone(),
@@ -794,7 +782,9 @@ fn resolve_definition(
             ),
             None => {
                 let here = uri.to_file_path().ok()?;
-                let anchor = project.get(&here)?.anchors.iter().find(|a| a.id == id)?;
+                let anchor = crate::lsp_project::page_anchors(&here, text)
+                    .into_iter()
+                    .find(|a| a.id == id)?;
                 // The target's own text, so the outgoing range is built against the file the
                 // author lands in rather than the one they came from.
                 let body = std::fs::read_to_string(&anchor.path).ok()?;
@@ -843,7 +833,6 @@ pub(crate) const SITE_MAP_METHOD: &str = "taliesin/siteMap";
 /// message in the same hover box.
 fn resolve_hover(
     docs: &std::collections::HashMap<lsp_types::Url, String>,
-    project: &mut crate::lsp_project::ProjectCache,
     params: &lsp_types::HoverParams,
 ) -> Option<lsp_types::Hover> {
     use crate::lsp_nav::Target;
@@ -880,27 +869,8 @@ fn resolve_hover(
         // anchor whose prefix names no cross-reference kind gets no hover.
         Target::Xref { id, start, end } => {
             let label = xref_label(&id)?;
-            match xref_number(uri, text, &id) {
-                Some(number) => markup(format!("**{label} {number}** — `@{id}`"), start, end),
-                // Defined on another page. The *number* belongs to that page's render, which
-                // this kernel-free path does not have, so name the page instead of answering
-                // nothing: "which page is this on" is the question a cross-page hover is
-                // actually asked.
-                None => {
-                    let here = uri.to_file_path().ok()?;
-                    let anchor = project.get(&here)?.anchors.iter().find(|a| a.id == id)?;
-                    let page = anchor
-                        .path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    markup(
-                        format!("**{label}** `@{id}`\n\nDefined in `{page}`"),
-                        start,
-                        end,
-                    )
-                }
-            }
+            let number = xref_number(uri, text, &id)?;
+            markup(format!("**{label} {number}** — `@{id}`"), start, end)
         }
         // A front-matter key → its one-line docs, scoped to a nested parent when there is one.
         Target::FrontmatterKey {
@@ -1068,8 +1038,8 @@ fn resolve_completion(
             .collect()
     };
     // The cross-reference prefixes an anchor id can start with. `{#` defines any anchor; a
-    // cell's `label:` is offered only the prefixes that number a cell (`sec-`/`eq-` there
-    // make no anchor, and the lint says so).
+    // cell's `label:` is offered only the prefixes that number a cell (`eq-` there makes
+    // no anchor, and the lint says so).
     let anchor_prefixes = |typed: &str, numbered_only: bool| -> Vec<CompletionItem> {
         vocab::xref_prefixes()
             .iter()
@@ -1125,29 +1095,11 @@ fn resolve_completion(
             out
         }
         Ctx::DivAttrKey { classes, typed } => {
-            // A class the renderer dispatches on. `layout-ncol` (the one attribute with an
-            // empty class list) is offered ONLY where none is present: the dispatch chain
-            // tests it second, so on a `.column-page` it does not decorate the escape, it
-            // silently REPLACES it with a grid, and on a callout it is inert. That is a
-            // footgun, not a completion.
-            let is_feature_class = |c: &str| {
-                vocab::div_classes().iter().any(|(n, _)| *n == c)
-                    || vocab::callout_kinds()
-                        .iter()
-                        .any(|(k, _)| format!("callout-{k}") == c)
-            };
-            let generic = !classes.iter().any(|c| is_feature_class(c));
+            // Only the classes that read an attribute are offered it.
             vocab::div_attributes()
                 .iter()
                 .filter(|a| typed.is_empty() || a.name.starts_with(&typed))
-                .filter(|a| {
-                    let allowed = a.classes();
-                    if allowed.is_empty() {
-                        generic
-                    } else {
-                        allowed.iter().any(|c| classes.contains(c))
-                    }
-                })
+                .filter(|a| a.classes().iter().any(|c| classes.contains(c)))
                 .map(|a| CompletionItem {
                     label: a.name.to_string(),
                     kind: Some(CompletionItemKind::PROPERTY),
@@ -1791,10 +1743,7 @@ mod tests {
     }
 
     /// A two-page project on disk plus the open-buffer map the resolvers read, for the
-    /// cross-file tests below. `here_text` is what the editor holds for `one.tmd`, which is
-    /// deliberately allowed to differ from what is written to disk: an unsaved buffer being
-    /// ahead of its file is the case `a_local_definition_still_wins_over_the_project_walk`
-    /// exists for.
+    /// definition tests below. `here_text` is what the editor holds for `one.tmd`.
     fn cross_page_fixture(
         name: &str,
         other: &str,
@@ -1836,69 +1785,32 @@ mod tests {
     }
 
     #[test]
-    fn go_to_definition_resolves_an_xref_defined_on_another_page() {
-        // The gap `resolve_definition` documented for a year: "cross-file refs get nothing".
-        let (root, uri, docs) =
-            cross_page_fixture("goto", "# Two {#sec-two}\n", "# One\n\nSee @sec-two.\n");
-        let mut project = crate::lsp_project::ProjectCache::new();
+    fn go_to_definition_resolves_an_xref_defined_in_an_included_partial() {
+        let (root, uri, docs) = cross_page_fixture(
+            "goto",
+            "# Two\n",
+            "# One\n\n{{< include _part.tmd >}}\n\nSee @fig-part.\n",
+        );
+        std::fs::write(root.join("_part.tmd"), "![p](p.png){#fig-part}\n").unwrap();
 
-        let found = resolve_definition(&docs, &mut project, &goto_params(&uri, 2, 6))
-            .expect("a cross-page xref must resolve");
+        let found = resolve_definition(&docs, &goto_params(&uri, 4, 6))
+            .expect("an xref the page's partial defines must resolve");
         let lsp_types::GotoDefinitionResponse::Scalar(loc) = found else {
             panic!("expected a single location");
         };
-        assert!(loc.uri.to_file_path().unwrap().ends_with("two.tmd"));
+        assert!(loc.uri.to_file_path().unwrap().ends_with("_part.tmd"));
         assert_eq!(loc.range.start.line, 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A reference resolves only on its own page, so an anchor another page defines is no
+    /// definition of it.
     #[test]
-    fn a_local_definition_still_wins_over_the_project_walk() {
-        // The project scan reads DISK; the buffer is ahead of it. Jumping to the on-disk copy
-        // of the page you are typing in is worse than useless, so the buffer must win. The
-        // fixture makes the two disagree on purpose: `one.tmd` on disk has no anchor at all,
-        // while the open buffer defines `sec-x`, and `two.tmd` also defines it.
-        let (root, uri, docs) = cross_page_fixture(
-            "local",
-            "# Other {#sec-x}\n",
-            "# Local {#sec-x}\n\nSee @sec-x.\n",
-        );
-        std::fs::write(root.join("one.tmd"), "# Local\n\nSee @sec-x.\n").unwrap();
-        let mut project = crate::lsp_project::ProjectCache::new();
-
-        let lsp_types::GotoDefinitionResponse::Scalar(loc) =
-            resolve_definition(&docs, &mut project, &goto_params(&uri, 2, 6)).unwrap()
-        else {
-            panic!("expected a single location");
-        };
-        assert_eq!(loc.uri, uri, "the buffer's own definition must win");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn an_xref_defined_nowhere_still_resolves_to_nothing() {
-        let (root, uri, docs) = cross_page_fixture("nowhere", "# Two\n", "See @sec-nowhere.\n");
-        let mut project = crate::lsp_project::ProjectCache::new();
-        assert!(resolve_definition(&docs, &mut project, &goto_params(&uri, 0, 6)).is_none());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn hover_on_a_cross_page_xref_names_the_page_that_defines_it() {
+    fn an_xref_another_page_defines_resolves_to_nothing() {
         let (root, uri, docs) =
-            cross_page_fixture("hover", "# Two {#sec-two}\n", "See @sec-two.\n");
-        let mut project = crate::lsp_project::ProjectCache::new();
-
-        let hover = resolve_hover(&docs, &mut project, &hover_params(&uri, 0, 6))
-            .expect("a cross-page xref must hover");
-        let lsp_types::HoverContents::Markup(m) = hover.contents else {
-            panic!("expected markup");
-        };
-        assert!(
-            m.value.contains("two.tmd"),
-            "the hover must name the page, since the number lives in that page's render: {:?}",
-            m.value
-        );
+            cross_page_fixture("other", "![t](t.png){#fig-two}\n", "See @fig-two.\n");
+        assert!(resolve_definition(&docs, &goto_params(&uri, 0, 6)).is_none());
+        assert!(resolve_hover(&docs, &hover_params(&uri, 0, 6)).is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3312,29 +3224,25 @@ mod tests {
         handshake(&client);
 
         let uri = Url::parse("file:///tmp/tali-lsp-comp-fm.tmd").unwrap();
-        // Line 2 is an indented key position under `execute:`.
-        let text = "---\nexecute:\n  \n---\n\nBody.\n".to_string();
+        // Line 2 is an indented key position under `listing:`.
+        let text = "---\nlisting:\n  \n---\n\nBody.\n".to_string();
         did_open(&client, &uri, text);
         let _ = recv_publish(&client);
 
         let items = complete_at(&client, &uri, 21, 2, 2);
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-        // `cache` is the only `execute:` child since `echo`/`include` were retired
-        // (2026-08-02), so it is what an indented completion under `execute:` must offer.
-        let cache = items
+        let contents = items
             .iter()
-            .find(|i| i.label == "cache")
-            .unwrap_or_else(|| panic!("expected an `execute:` child key, got {labels:?}"));
+            .find(|i| i.label == "contents")
+            .unwrap_or_else(|| panic!("expected a `listing:` child key, got {labels:?}"));
         assert!(
-            !items
-                .iter()
-                .any(|i| i.label == "echo" || i.label == "include"),
+            !items.iter().any(|i| i.label == "sort"),
             "a retired sub-key must never be OFFERED: {labels:?}"
         );
         // Every item carries its kind, which is what the editor draws an icon from and
         // sorts by; without one the list degrades to undifferentiated text.
         assert_eq!(
-            cache.kind,
+            contents.kind,
             Some(lsp_types::CompletionItemKind::PROPERTY),
             "a front-matter key completes as a property"
         );
@@ -3371,36 +3279,6 @@ mod tests {
         assert_eq!(values(4, 8), [v("list")], "`listing: type: `");
     }
 
-    // `.columns` and `.column` stopped being dispatched classes when their feature was cut,
-    // so on such a div the renderer reaches the `layout-ncol` arm like on any custom class.
-    // The completion kept them in its feature-class test and withheld the grid there.
-    #[test]
-    fn a_custom_class_div_offers_the_grid_and_a_feature_class_does_not() {
-        let uri = Url::parse("file:///tmp/tali-lsp-div-attrs.tmd").unwrap();
-        let lines = [
-            "::: {.columns ",
-            "::: {.column-page ",
-            "::: {.callout-note ",
-        ];
-        let text = format!("{}\n", lines.join("\n"));
-        let docs = std::collections::HashMap::from([(uri.clone(), text)]);
-        let offers_grid = |line: usize| -> bool {
-            let character = lines[line].len() as u32;
-            match resolve_completion(&docs, &complete_params(&uri, line as u32, character)) {
-                Some(lsp_types::CompletionResponse::Array(items)) => {
-                    items.iter().any(|i| i.label == "layout-ncol")
-                }
-                other => panic!("expected a completion list, got {other:?}"),
-            }
-        };
-        assert!(offers_grid(0), "`.columns` is a custom class now");
-        assert!(!offers_grid(1), "the grid would replace the width escape");
-        assert!(
-            !offers_grid(2),
-            "the callout arm wins, so the grid is inert"
-        );
-    }
-
     // A cell is offered only the options that act on its language, and `label:` only the
     // prefixes that number a cell. Each one withheld is one `render/validate.rs` warns about,
     // so accepting the editor's own suggestion used to draw that warning straight away.
@@ -3426,8 +3304,8 @@ mod tests {
             "#| ",
             "```",
             "",
-            "```{mermaid}",
-            "%%| ",
+            "```{bash}",
+            "#| ",
             "```",
         ];
         let text = format!("{}\n", lines.join("\n"));
@@ -3446,11 +3324,9 @@ mod tests {
         for key in ["name", "viewof", "input", "label"] {
             assert!(js.iter().any(|l| l == key), "`{key}` on {{js}}: {js:?}");
         }
-        for key in ["echo", "cache"] {
-            assert!(!js.iter().any(|l| l == key), "`{key}` on {{js}}: {js:?}");
-        }
+        assert!(!js.iter().any(|l| l == "echo"), "`echo` on {{js}}: {js:?}");
         let python = offered(7);
-        for key in ["echo", "cache", "include", "label"] {
+        for key in ["echo", "label"] {
             assert!(
                 python.iter().any(|l| l == key),
                 "`{key}` on {{python}}: {python:?}"
@@ -3471,25 +3347,16 @@ mod tests {
         // The other side of the shared anchor-prefix list: a prose `{#` still gets them all.
         let mut prose = offered(11);
         prose.sort();
-        assert_eq!(
-            prose,
-            ["eq-", "fig-", "lst-", "sec-", "tbl-"],
-            "prose `{{#`"
-        );
+        assert_eq!(prose, ["eq-", "fig-", "lst-", "tbl-"], "prose `{{#`");
         // A key the cell already set is not offered again: render reads the first one.
         let repeated = offered(15);
         assert!(
             !repeated.iter().any(|l| l == "echo"),
             "echo set above: {repeated:?}"
         );
-        assert!(repeated.iter().any(|l| l == "include"), "{repeated:?}");
-        // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
-        let mermaid = offered(19);
-        assert!(
-            !mermaid.iter().any(|l| l == "cache"),
-            "cache on {{mermaid}}: {mermaid:?}"
-        );
-        assert!(mermaid.iter().any(|l| l == "echo"), "{mermaid:?}");
+        assert!(repeated.iter().any(|l| l == "label"), "{repeated:?}");
+        let bash = offered(19);
+        assert!(bash.iter().any(|l| l == "echo"), "{bash:?}");
     }
 
     // Stepless math completion. The author who knows the symbol is called "alpha" should not
@@ -3573,7 +3440,7 @@ mod tests {
         handshake(&client);
 
         let uri = Url::parse("file:///tmp/tali-lsp-comp-xref-typed.tmd").unwrap();
-        let text = "![A scree plot](img.png){#fig-scree}\n\n## Intro {#sec-intro}\n\nSee @fig\n"
+        let text = "![A scree plot](img.png){#fig-scree}\n\n$$x = 1$$ {#eq-intro}\n\nSee @fig\n"
             .to_string();
         did_open(&client, &uri, text);
         let _ = recv_publish(&client);
@@ -3586,7 +3453,7 @@ mod tests {
             "a target matching the typed prefix should survive, got {labels:?}"
         );
         assert!(
-            !labels.contains(&"sec-intro"),
+            !labels.contains(&"eq-intro"),
             "a target that does not match the typed prefix should be filtered out, got \
              {labels:?}"
         );
@@ -3859,27 +3726,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The editor searches the `.bib` files the render reads (audit 2026-09-24, bibtex #10):
-    /// a project's shared `_site.yml` `bibliography:` as well as the page's own, whichever
-    /// YAML spelling the page uses. It read only a line scan of the page's front matter, so
-    /// the documented shared-bibliography workflow got no hover, no go-to-definition and no
-    /// key completion, and a flow list (`[a.bib, b.bib]`) was read as one path.
+    /// The editor searches the `.bib` files the render reads (audit 2026-09-24, bibtex #10),
+    /// whichever YAML spelling the page uses. It read only a line scan of the page's front
+    /// matter, so a flow list (`[a.bib, b.bib]`) was read as one path and its keys got no
+    /// hover, no go-to-definition and no key completion.
     #[test]
-    fn citations_resolve_against_the_shared_and_the_page_bibliography() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-sharedbib-{}", std::process::id()));
+    fn citations_resolve_against_every_file_of_a_flow_list_bibliography() {
+        let dir = std::env::temp_dir().join(format!("tali-lsp-flowbib-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("posts")).unwrap();
-        std::fs::write(
-            dir.join("_site.yml"),
-            "title: S\nbibliography: shared.bib\n",
-        )
-        .unwrap();
-        std::fs::write(dir.join("shared.bib"), "@misc{shared1, title={Shared}}\n").unwrap();
+        std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
         std::fs::write(dir.join("posts/a.bib"), "@misc{own1, title={Own A}}\n").unwrap();
         std::fs::write(dir.join("posts/b.bib"), "@misc{own2, title={Own B}}\n").unwrap();
         let doc = dir.join("posts/post.tmd");
         let text = "---\ntitle: P\nbibliography: [a.bib, b.bib]\n---\n\n\
-                    [@shared1] [@own2]\n\nSee [@\n"
+                    [@own1] [@own2]\n\nSee [@\n"
             .to_string();
         std::fs::write(&doc, &text).unwrap();
 
@@ -3891,8 +3752,8 @@ mod tests {
         let _ = recv_publish(&client);
 
         for (id, col, file, entry) in [
-            (601, 3, "shared.bib", "@misc{shared1"),
-            (603, 15, "posts/b.bib", "@misc{own2"),
+            (601, 3, "posts/a.bib", "@misc{own1"),
+            (603, 11, "posts/b.bib", "@misc{own2"),
         ] {
             let md = hover_raw_at(&client, &uri, id, 5, col)
                 .map(|h| hover_markdown(&h))
@@ -3908,7 +3769,7 @@ mod tests {
         let items = complete_at(&client, &uri, 605, 7, 6);
         let mut got: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
         got.sort_unstable();
-        assert_eq!(got, ["own1", "own2", "shared1"]);
+        assert_eq!(got, ["own1", "own2"]);
 
         shutdown(&client);
         thread.join().unwrap().unwrap();

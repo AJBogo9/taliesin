@@ -14,7 +14,7 @@ use crate::suggest::{closest, unknown_key};
 use crate::vocab::{Term, Vocab};
 use std::collections::HashMap;
 
-/// Cell options taliesin recognizes on a code cell's leading `#|` / `//|` / `%%|`
+/// Cell options taliesin recognizes on a code cell's leading `#|` / `//|`
 /// lines (the union across all cell languages; each is read in `cell_option` /
 /// `parse_js_opts` / `code_fold`), with the description and closed values completion offers.
 pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
@@ -26,27 +26,12 @@ pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
         ("true", "Show the cell's source."),
         ("false", "Hide the cell's source."),
     ]),
-    Term::new("include", "Include the cell's output.").with_values(&[
-        ("true", "Include the cell's output."),
-        ("false", "Run the cell but show nothing."),
-    ]),
-    Term::new(
-        "cache",
-        "Persist the cell's output in `_freeze/` (no effect on a `{js}` cell).",
-    )
-    .with_values(&[
-        ("true", "Persist the output in `_freeze/`."),
-        ("false", "Never persist this cell's output."),
-    ]),
     Term::new("label", "Cross-reference id (for example `fig-scree`)."),
     Term::new("fig-cap", "Figure caption."),
     Term::new("lst-cap", "Listing (code) caption."),
     Term::new("tbl-cap", "Table caption."),
-    Term::new("code-fold", "Collapse the code block (`true` or `show`).").with_values(&[
-        ("true", "Start collapsed."),
-        ("false", "Never collapse."),
-        ("show", "Collapsible, but start expanded."),
-    ]),
+    Term::new("code-fold", "Collapse the code block (`true`).")
+        .with_values(&[("true", "Start collapsed."), ("false", "Never collapse.")]),
     Term::new("code-summary", "Summary label for a folded code block."),
     // {js}
     Term::new(
@@ -63,10 +48,9 @@ const CLIENT_ONLY: &[&str] = &["name", "viewof", "input"];
 
 /// Options a client-language cell never reads, so each is inert on one. A running client
 /// cell hands its source to the browser before the `echo` check, and the Figure and Table
-/// arms read only `include` for a non-kernel language. `include` is NOT here: it hides a
-/// `lst-`/`tbl-` cell of any language. (`echo` on a listing is inert in every language, and
-/// a client table cell never runs, so each has its own reason in `inert_option_message`.)
-/// `cache` has a rule of its own: it keys `_freeze/`, which only a cell a kernel runs reaches.
+/// arms read no option for a non-kernel language. (`echo` on a listing is inert in every
+/// language, and a client table cell never runs, so each has its own reason in
+/// `inert_option_message`.)
 const NOT_ON_CLIENT: &[&str] = &["echo"];
 
 /// The label prefixes the cell-role test in `render_internal` reads. Any other `label:`
@@ -74,15 +58,12 @@ const NOT_ON_CLIENT: &[&str] = &["echo"];
 /// only these after `#| label:`.
 pub const NUMBERED_LABEL_PREFIXES: &[&str] = &["fig-", "lst-", "tbl-"];
 
-/// Whether known option `key` can act on a `{lang}` cell: false for `cache` on a cell no
-/// kernel runs, a `CLIENT_ONLY` key off a client language and a `NOT_ON_CLIENT` key on one.
+/// Whether known option `key` can act on a `{lang}` cell: false for a `CLIENT_ONLY` key off
+/// a client language and a `NOT_ON_CLIENT` key on one.
 /// The language half of `inert_option_message`, and what completion offers a cell by, so
 /// the offer and the warning cannot disagree. The role half (`echo` on a listing) stays in
 /// the lint: the role is not known while the key is being typed.
 pub fn option_acts_on_language(key: &str, lang: &str) -> bool {
-    if key == "cache" {
-        return super::executes_to_kernel(lang);
-    }
     let inert = if super::is_client_lang(lang) {
         NOT_ON_CLIENT
     } else {
@@ -95,14 +76,10 @@ pub fn option_acts_on_language(key: &str, lang: &str) -> bool {
 ///
 /// Five kinds shrank to three on 2026-08-03 (visual minimalism pass, task 12):
 /// `important` and `caution` were a coloured box with a different word in it, the same
-/// as `warning`, and no reader could reliably tell the three apart. A document that still
-/// writes one gets the same unknown-kind diagnostic as any other name this tool does not
-/// define.
-pub(crate) const CALLOUT_KINDS: Vocab = Vocab(&[
-    Term::new("note", "Informational callout."),
-    Term::new("tip", "Helpful tip callout."),
-    Term::new("warning", "Warning callout."),
-]);
+/// as `warning`, and no reader could reliably tell the three apart. `tip` and `warning`
+/// went on 2026-12-04: no page used either. A document that still writes one gets the same
+/// unknown-kind diagnostic as any other name this tool does not define.
+pub(crate) const CALLOUT_KINDS: Vocab = Vocab(&[Term::new("note", "Informational callout.")]);
 
 /// Structural feature classes a `:::` fenced div can carry. This is **not** a closed
 /// vocabulary — a div may carry any custom class (styled by the author's own CSS) — so this list
@@ -110,11 +87,12 @@ pub(crate) const CALLOUT_KINDS: Vocab = Vocab(&[
 /// `.class` dispatch in `render/divs.rs`; a `vocab.rs` test pins `vocab::div_classes()`'s names
 /// as a subset.
 ///
-/// Two width escapes, and that is the whole set. The narrative widgets
+/// One width escape, and that is the whole set. `column-margin` went on 2026-12-04 at zero
+/// use (a footnote is the margin note), so a leftover one is a custom class. The narrative widgets
 /// (`panel-tabset`/`code-walkthrough`/`scrolly`/`step`) and the five theorem kinds were
 /// withdrawn on 2026-08-08; a leftover fence carrying one is a custom class like any
 /// other, styled by whatever CSS the author brings.
-pub(crate) const DIV_FEATURE_CLASSES: &[&str] = &["column-margin", "column-page"];
+pub(crate) const DIV_FEATURE_CLASSES: &[&str] = &["column-page"];
 
 /// Input control types `.input type=` recognizes.
 ///
@@ -124,12 +102,13 @@ pub(crate) const DIV_FEATURE_CLASSES: &[&str] = &["column-margin", "column-page"
 /// each carried a special case through the emitter, the a11y markup and the URL-state
 /// serializer. A document that wants a frame pump drives one from a `{js}` cell.
 /// `range` was retired on 2026-08-08: it was a second spelling of `slider` and nothing but
-/// its own fixture used it, so it bought a synonym in five registration sites.
-pub(crate) const INPUT_TYPES: &[&str] = &["slider", "number", "checkbox", "text", "select"];
+/// its own fixture used it, so it bought a synonym in five registration sites. `number`
+/// and `text` went on 2026-12-04: no page used either.
+pub(crate) const INPUT_TYPES: &[&str] = &["slider", "checkbox", "select"];
 
 /// Enumerate a cell's leading options, each as its key, its unquoted value (as
 /// `cell_option` reads it) and its 0-based line offset within `literal` (the fence body).
-/// Mirrors `cell_option`'s scan: only the contiguous leading `#|` / `//|` / `%%|` block,
+/// Mirrors `cell_option`'s scan: only the contiguous leading `#|` / `//|` block,
 /// stopping at the first code line.
 pub fn cell_option_keys(literal: &str) -> Vec<(String, &str, usize)> {
     let mut keys = Vec::new();
@@ -205,29 +184,26 @@ fn inert_option_message(
     }
     if key == "echo" {
         match role {
-            // The Listing arm reads only `include`, whatever the language.
+            // The Listing arm never reads `echo`, whatever the language.
             Some(CellRole::Listing { .. }) => {
                 return Some(
-                    "`echo` has no effect on a listing: a listing always shows its source \
-                     (`include: false` hides it)"
+                    "`echo` has no effect on a listing: a listing always shows its source"
                         .to_string(),
                 );
             }
             // The Table arm runs, and reads `echo` for, only a kernel language. A client
-            // table cell keeps its source instead, which only `include: false` hides.
+            // table cell keeps its source instead.
             Some(CellRole::Table { .. }) if client => {
                 return Some(format!(
                     "`echo` has no effect on a `{{{lang}}}` table cell: it never runs, so it \
-                     always shows its source (`include: false` hides it)"
+                     always shows its source"
                 ));
             }
             _ => {}
         }
     }
     if !option_acts_on_language(key, lang) {
-        let why = if key == "cache" {
-            "only a kernel cell's output is kept in `_freeze/`".to_string()
-        } else if !client {
+        let why = if !client {
             "it is a `{js}` cell option".to_string()
         } else {
             format!("a running `{{{lang}}}` cell never shows its source")
@@ -390,7 +366,7 @@ mod tests {
 
     #[test]
     fn recognized_cell_options_are_silent() {
-        let py = "#| echo: false\n#| include: false\n#| cache: false\n#| label: fig-x\n\
+        let py = "#| echo: false\n#| label: fig-x\n\
                   #| fig-cap: A\n#| code-fold: true\n#| code-summary: S\n";
         assert!(
             validate_cell_options(py, "python", None, 1, None).is_empty(),
@@ -401,21 +377,20 @@ mod tests {
             validate_cell_options(reactive, "js", None, 1, None).is_empty(),
             "every reactive key acts on a running {{js}} cell"
         );
-        let lst = "//| label: lst-x\n//| lst-cap: A\n//| include: false\n//| code-fold: true\n";
+        let lst = "//| label: lst-x\n//| lst-cap: A\n//| code-fold: true\n";
         assert!(
             validate_cell_options(lst, "js", Some(&listing()), 1, None).is_empty(),
             "every key acts on a {{js}} listing"
         );
     }
 
-    /// `echo` and `cache` are never read for a client-language cell: the Figure and Table
-    /// arms read only `include` for a non-kernel language, the plain arm hands the source to
-    /// the browser before the echo check, and `cache` keys `_freeze/`, which only a kernel
-    /// cell reaches.
+    /// `echo` is never read for a client-language cell: the Figure and Table arms read no
+    /// option for a non-kernel language, and the plain arm hands the source to the browser
+    /// before the echo check.
     #[test]
-    fn echo_and_cache_on_a_client_cell_warn_located() {
+    fn echo_on_a_client_cell_warns_located() {
         let w = validate_cell_options(
-            "//| echo: false\n//| cache: false\nlet x = 1;\n",
+            "//| echo: false\nlet x = 1;\n",
             "js",
             None,
             10,
@@ -424,24 +399,17 @@ mod tests {
         let got: Vec<_> = w.iter().map(|w| (w.message.as_str(), w.line)).collect();
         assert_eq!(
             got,
-            vec![
-                (
-                    "`echo` has no effect on a `{js}` cell: a running `{js}` cell never shows \
+            vec![(
+                "`echo` has no effect on a `{js}` cell: a running `{js}` cell never shows \
                      its source",
-                    Some(11)
-                ),
-                (
-                    "`cache` has no effect on a `{js}` cell: only a kernel cell's output is \
-                     kept in `_freeze/`",
-                    Some(12)
-                ),
-            ]
+                Some(11)
+            ),]
         );
         assert!(w.iter().all(|w| w.file.as_deref() == Some("p.tmd")
             && w.severity == crate::render::Severity::Warning));
     }
 
-    /// The Listing arm reads only `include`, for every language, so `echo` on a listing is
+    /// The Listing arm never reads `echo`, in any language, so `echo` on a listing is
     /// inert whether the cell is `{js}`, `{python}` or a display fence. The reason names the
     /// listing, not the language, because the language is not why.
     #[test]
@@ -458,8 +426,7 @@ mod tests {
             assert_eq!(
                 got,
                 [(
-                    "`echo` has no effect on a listing: a listing always shows its source \
-                     (`include: false` hides it)",
+                    "`echo` has no effect on a listing: a listing always shows its source",
                     Some(3)
                 )],
                 "for {{{lang}}}"
@@ -468,7 +435,7 @@ mod tests {
     }
 
     /// The Table arm reads `echo` only for a kernel language. A `{js}` table cell never
-    /// runs there: it keeps its source, which only `include: false` hides, so the reason is
+    /// runs there: it keeps its source, so the reason is
     /// the table's, not the running cell's.
     #[test]
     fn echo_on_a_js_table_cell_warns_with_the_table_reason() {
@@ -484,7 +451,7 @@ mod tests {
             got,
             [(
                 "`echo` has no effect on a `{js}` table cell: it never runs, so it always shows \
-                 its source (`include: false` hides it)",
+                 its source",
                 Some(3)
             )]
         );
@@ -502,7 +469,7 @@ mod tests {
     /// language but `{js}`, kernel and display cells alike.
     #[test]
     fn reactive_options_on_a_non_client_cell_warn() {
-        for lang in ["python", "mermaid", "bash"] {
+        for lang in ["python", "bash"] {
             let w = validate_cell_options(
                 "#| name: n\n#| viewof: v\n#| input: a\n",
                 lang,
@@ -529,15 +496,6 @@ mod tests {
         }
     }
 
-    /// A deliberate false negative. `include` on a plain `{js}` cell is inert (the plain
-    /// client arm never reads it), but it acts on a `{js}` listing or table cell, and the
-    /// validator stays silent on the plain case rather than re-derive each arm's reading.
-    /// `include_false_hides_a_js_listing_and_is_not_reported` pins the case where it acts.
-    #[test]
-    fn include_on_a_plain_client_cell_is_a_deliberate_false_negative() {
-        assert!(validate_cell_options("//| include: false\n", "js", None, 1, None).is_empty());
-    }
-
     /// The language half of the rule is the one question completion asks too (a cell is
     /// offered only the keys that act on its language), so the offer and the warning agree.
     #[test]
@@ -549,11 +507,10 @@ mod tests {
                 .filter(|k| !option_acts_on_language(k, lang))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(inert("js"), ["echo", "cache"]);
+        assert_eq!(inert("js"), ["echo"]);
         assert_eq!(inert("python"), ["name", "viewof", "input"]);
-        // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
-        assert_eq!(inert("mermaid"), ["cache", "name", "viewof", "input"]);
-        for lang in ["js", "python", "mermaid"] {
+        assert_eq!(inert("bash"), ["name", "viewof", "input"]);
+        for lang in ["js", "python", "bash"] {
             for key in CELL_OPTION_KEYS.names() {
                 let value = if key == "label" { "fig-a" } else { "x" };
                 assert_eq!(
@@ -619,7 +576,7 @@ mod tests {
 
         // Each later line is reported, and each names the first line, not the one before it.
         let w = validate_cell_options(
-            "#| echo: false\n#| cache: false\n#| echo: true\n#| echo: false\n",
+            "#| echo: false\n#| code-fold: true\n#| echo: true\n#| echo: false\n",
             "python",
             None,
             1,
@@ -644,15 +601,15 @@ mod tests {
     fn validate_div_class_suggests_near_miss_only() {
         let s = |c: &str| vec![c.to_string()];
         // A near-miss of a feature class → located "did you mean".
-        let w = validate_div_class(&s("column-margn"), 3, None).expect("a near-miss warning");
+        let w = validate_div_class(&s("column-pag"), 3, None).expect("a near-miss warning");
         assert_eq!(
             w.message,
-            "unknown div class `column-margn` (did you mean `column-margin`?)"
+            "unknown div class `column-pag` (did you mean `column-page`?)"
         );
         assert_eq!(w.line, Some(3));
         // An exactly-known class is legit → silent.
         assert!(
-            validate_div_class(&s("column-margin"), 3, None).is_none(),
+            validate_div_class(&s("column-page"), 3, None).is_none(),
             "known class is silent"
         );
         // A genuine custom class (far from every known name) → silent (open vocabulary).
@@ -663,7 +620,7 @@ mod tests {
         // Only the first offending class warns (no pile-up).
         assert_eq!(
             validate_div_class(
-                &["column-margn".to_string(), "column-pag".to_string()],
+                &["column-pag".to_string(), "colum-page".to_string()],
                 3,
                 None
             )
@@ -676,11 +633,11 @@ mod tests {
     /// Is `name` used as a class SELECTOR anywhere in `css`?
     ///
     /// A plain `css.contains(".column")` is the obvious spelling and it is wrong: it also
-    /// matches `.column-margin`, the surviving class, so a register entry named `column`
+    /// matches `.column-page`, the surviving class, so a register entry named `column`
     /// would report its own successor as a leftover. Measured on 2026-08-08 — that is one
     /// false positive out of the eight entries, i.e. the naive derivation fails today, not
     /// hypothetically. Requiring a non-identifier character after the name is what makes
-    /// `.column` and `.column-margin` different selectors.
+    /// `.column` and `.column-page` different selectors.
     fn css_has_class_selector(css: &str, name: &str) -> bool {
         let needle = format!(".{name}");
         css.match_indices(&needle).any(|(at, _)| {
@@ -709,23 +666,27 @@ mod tests {
         // Vacuity control: the helper must find a selector that IS there, and must not
         // confuse a prefix for the whole name (the case the naive `contains` gets wrong).
         assert!(
-            css_has_class_selector(base, "column-margin"),
+            css_has_class_selector(base, "column-page"),
             "the CSS selector check finds nothing, so every assertion below is vacuous"
         );
         assert!(
             !css_has_class_selector(base, "column"),
-            "`.column` must not match `.column-margin` — the derivation is too loose"
+            "`.column` must not match `.column-page` — the derivation is too loose"
+        );
+        assert!(
+            !css_has_class_selector(base, "column-margin"),
+            "`.column-margin` was cut on 2026-12-04; no rule styles it"
         );
 
         assert_eq!(
             DIV_FEATURE_CLASSES,
-            &["column-margin", "column-page"],
-            "the live div-class vocabulary should be exactly the two width escapes"
+            &["column-page"],
+            "the live div-class vocabulary should be exactly the one width escape"
         );
         assert_eq!(
             CALLOUT_KINDS.names(),
-            ["note", "tip", "warning"],
-            "callout vocabulary should be exactly 3"
+            ["note"],
+            "callout vocabulary should be exactly `note`"
         );
     }
 
@@ -743,7 +704,7 @@ mod tests {
         );
         assert_eq!(w.line, Some(4));
         // Other feature classes warn generically (callout/width escape), no shortcode hint.
-        for c in ["callout-note", "column-page", "column-margin"] {
+        for c in ["callout-note", "column-page"] {
             let w = validate_empty_feature_div(&div(&[c]), 1, None)
                 .unwrap_or_else(|| panic!("empty .{c} should warn"));
             assert!(
@@ -757,10 +718,10 @@ mod tests {
 
     #[test]
     fn unknown_callout_kind_is_flagged_and_located() {
-        let w = validate_callout_kind("warnign", 7, None).expect("an unknown-kind warning");
+        let w = validate_callout_kind("nate", 7, None).expect("an unknown-kind warning");
         assert_eq!(
             w.message,
-            "unknown callout kind `warnign` (did you mean `warning`?)"
+            "unknown callout kind `nate` (did you mean `note`?)"
         );
         assert_eq!(w.line, Some(7));
         assert!(

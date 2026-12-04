@@ -34,7 +34,7 @@ use super::*;
 ///   attach to here.
 ///
 /// Two ordering constraints, both load-bearing. The TOC lookup sits AFTER all three
-/// handlers are attached, because most pages (every listing, every hero page, every short
+/// handlers are attached, because most pages (every listing, every short
 /// one) have no `#TOC` and a `return` above the wiring would leave all of them with a dead
 /// burger button. And it is **deferred to `DOMContentLoaded`**: this script is emitted
 /// inside `<header>`, so it runs when the parser reaches it — before `<main>` and the
@@ -114,8 +114,8 @@ impl Site {
         )
     }
 
-    /// The site navbar: a brand (site title → home) plus the configured left/right
-    /// item groups. `depth` is the current page's path depth so links resolve
+    /// The site navbar: a brand (site title → home) plus the configured nav
+    /// items. `depth` is the current page's path depth so links resolve
     /// relative to it (a post two levels deep prefixes `../../`).
     pub(super) fn navbar_html(&self, current: &Page, depth: usize) -> String {
         let up = "../".repeat(depth);
@@ -145,11 +145,6 @@ impl Site {
         );
         s.push_str("<div class=\"tali-nav-links\" id=\"tali-nav-links\">");
         for it in &self.config.nav.left {
-            s.push_str(&self.nav_link(it, current, &up));
-        }
-        // Everything after the spacer is pushed to the far right of the bar.
-        s.push_str("<span class=\"tali-nav-spacer\"></span>");
-        for it in &self.config.nav.right {
             s.push_str(&self.nav_link(it, current, &up));
         }
         s.push_str("</div>");
@@ -233,12 +228,12 @@ impl Site {
             .map(|(_, path, _)| path)
             .collect();
 
-        let nav = self.config.nav.left.iter().chain(&self.config.nav.right);
+        let nav = self.config.nav.left.iter();
         let footer = self
             .config
             .footer
             .iter()
-            .flat_map(|f| f.left.iter().chain(&f.center).chain(&f.right));
+            .flat_map(|f| f.left.iter().chain(&f.right));
 
         let mut out = Vec::new();
         for (item, in_footer) in nav.map(|i| (i, false)).chain(footer.map(|i| (i, true))) {
@@ -384,11 +379,9 @@ impl Site {
         format!(
             "<footer class=\"tali-site-footer\" data-tali-src=\"_site.yml\"><div class=\"tali-foot-inner\">\
              <div class=\"tali-foot-left\">{}</div>\
-             <div class=\"tali-foot-center\">{}</div>\
              <div class=\"tali-foot-right\">{}</div>\
              </div></footer>",
             group(&footer.left),
-            group(&footer.center),
             group(&footer.right),
         )
     }
@@ -457,18 +450,6 @@ pub(super) fn social_icon(name: &str) -> Option<String> {
         }
         "rss" => {
             "<path d=\"M14 1a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1zM2 0a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2z\"/><path d=\"M5.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m-3-8.5a1 1 0 0 1 1-1c5.523 0 10 4.477 10 10a1 1 0 1 1-2 0 8 8 0 0 0-8-8 1 1 0 0 1-1-1m0 4a1 1 0 0 1 1-1 6 6 0 0 1 6 6 1 1 0 1 1-2 0 4 4 0 0 0-4-4 1 1 0 0 1-1-1\"/>"
-        }
-        "x" | "twitter" => {
-            "<path d=\"M12.6.75h2.454l-5.36 6.142L16 15.25h-4.937l-3.867-5.07-4.425 5.07H.316l5.733-6.57L0 .75h5.063l3.495 4.633L12.601.75Zm-.86 13.028h1.36L4.323 2.145H2.865z\"/>"
-        }
-        "mastodon" => {
-            "<path d=\"M11.19 12.195c2.016-.24 3.77-1.475 3.99-2.603.348-1.778.32-4.339.32-4.339 0-3.47-2.286-4.488-2.286-4.488C12.062.238 10.083.017 8.027 0h-.05C5.92.017 3.942.238 2.79.765c0 0-2.285 1.017-2.285 4.488l-.002.662c-.004.64-.007 1.35.011 2.091.083 3.394.626 6.74 3.78 7.57 1.454.383 2.703.463 3.709.408 1.823-.1 2.847-.647 2.847-.647l-.06-1.317s-1.303.41-2.767.36c-1.45-.05-2.98-.156-3.215-1.928a3.6 3.6 0 0 1-.033-.496s1.424.346 3.228.428c1.103.05 2.137-.064 3.188-.189zm1.613-2.47H11.13v-4.08c0-.859-.364-1.295-1.091-1.295-.804 0-1.207.517-1.207 1.541v2.233H7.168V5.89c0-1.024-.403-1.541-1.207-1.541-.727 0-1.091.436-1.091 1.296v4.079H3.197V5.522c0-.859.22-1.541.66-2.046.456-.505 1.052-.764 1.793-.764.856 0 1.504.328 1.933.983L8 4.39l.417-.695c.429-.655 1.077-.983 1.934-.983.74 0 1.336.259 1.791.764.442.505.661 1.187.661 2.046z\"/>"
-        }
-        "bluesky" => {
-            "<path d=\"M3.468 1.948C5.303 3.325 7.276 6.117 8 7.615c.725-1.498 2.697-4.29 4.532-5.667C13.855.956 16 .186 16 2.632c0 .489-.28 4.105-.444 4.692-.572 2.04-2.653 2.561-4.504 2.246 3.236.551 4.06 2.375 2.281 4.2-3.376 3.464-4.852-.87-5.23-1.98-.07-.204-.103-.3-.103-.218 0-.082-.033.014-.102.218-.379 1.11-1.855 5.444-5.231 1.98-1.778-1.825-.955-3.65 2.28-4.2-1.85.315-3.932-.205-4.503-2.246C.28 6.737 0 3.12 0 2.632 0 .186 2.145.955 3.468 1.948\"/>"
-        }
-        "email" | "mail" => {
-            "<path d=\"M.05 3.555A2 2 0 0 1 2 2h12a2 2 0 0 1 1.95 1.555L8 8.414zM0 4.697v7.104l5.803-3.558zM6.761 8.83l-6.57 4.027A2 2 0 0 0 2 14h12a2 2 0 0 0 1.808-1.144l-6.57-4.027L8 9.586zm3.436-.586L16 11.801V4.697z\"/>"
         }
         _ => return None,
     };
@@ -572,7 +553,7 @@ mod tests {
     /// page, and each such value is escaped and, for a link, scheme-checked like a markdown
     /// link (`safe_url`). They were interpolated raw: a `"` in a nav or footer href, or in a
     /// page's file name (brand, card, back link, cross-page reference), wrote a live event
-    /// handler; `javascript:` in a nav href, a hero action or `logo:` shipped as written;
+    /// handler; `javascript:` in a nav href or `logo:` shipped as written;
     /// `window.TALIESIN_PAGE_URL` broke its script; and a time in `date:` made the Atom feed
     /// unparseable.
     #[test]
@@ -590,9 +571,7 @@ mod tests {
                 ),
                 (
                     "blog\"&.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\nhero:\n  headline: Hi\n  \
-                     actions:\n    - text: Go\n      href: \"javascript:alert(4)\"\n---\n\n\
-                     See @sec-one.\n",
+                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
                 ),
                 (
                     "posts/a\"b&c.tmd",
@@ -618,7 +597,6 @@ mod tests {
             "q\"onmouseover=\"alert(2).html", // the nav item, as a (broken) path
             "f\"onfocus=\"alert(3).html",     // the footer item
             "posts/a%22b&c.html",             // the listing card
-            "posts/a%22b&c.html#sec-one",     // the cross-page reference
             "fav\"x.svg",                     // the favicon
         ] {
             assert!(links.iter().any(|l| l == want), "{want} missing: {links:?}");
@@ -643,7 +621,7 @@ mod tests {
     /// A page's href is built from its file name, which can hold URL syntax: `#` starts a
     /// fragment, `?` a query, `%` an escape and a space ends nothing but is no URL byte. So
     /// each is percent-encoded wherever a link is built from a file name (the brand, a
-    /// listing card, the back link, a cross-page reference), or
+    /// listing card, the back link), or
     /// `posts/p#1.html` links to `posts/p` with a
     /// fragment `1.html` and the reader gets a 404.
     #[test]
@@ -653,11 +631,11 @@ mod tests {
             &[
                 (
                     "_site.yml",
-                    "title: W\nnav:\n  right:\n    - text: X\n      href: https://example.com\n",
+                    "title: W\nnav:\n  left:\n    - text: X\n      href: https://example.com\n",
                 ),
                 (
                     "the blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nSee @sec-one.\n",
+                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
                 ),
                 (
                     "posts/p#1.tmd",
@@ -675,7 +653,6 @@ mod tests {
         for want in [
             "posts/p%231.html",          // a listing card
             "posts/q%3Fx%20100%25.html", // another
-            "posts/p%231.html#sec-one",  // the cross-page reference
         ] {
             assert!(links.iter().any(|l| l == want), "{want} missing: {links:?}");
         }
@@ -1087,7 +1064,7 @@ mod tests {
     #[test]
     fn a_page_without_a_toc_still_wires_the_burger() {
         // The TOC block must not be reachable before the burger's own handlers are attached:
-        // most pages (every listing, every hero page, every short one) have no `#TOC` at all,
+        // most pages (every listing, every short one) have no `#TOC` at all,
         // and an early return placed above the wiring would leave those pages with a burger
         // button that does nothing.
         let js = NAV_TOGGLE_SCRIPT;

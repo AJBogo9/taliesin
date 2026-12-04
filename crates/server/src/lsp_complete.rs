@@ -609,7 +609,7 @@ fn enclosing_path_key(doc_prefix: &str) -> Option<PathKind> {
 /// of [`is_cell_option_line`], which covers the key position.
 fn cell_option_value(line_prefix: &str) -> Option<(String, String)> {
     let t = line_prefix.trim_start();
-    let rest = ["#|", "//|", "%%|"]
+    let rest = ["#|", "//|"]
         .iter()
         .find_map(|p| t.strip_prefix(p))?
         .trim_start();
@@ -738,14 +738,11 @@ fn is_div_class_context(line_prefix: &str) -> bool {
     k >= 3 && chars[k - 1] == ':' && chars[k - 2] == ':' && chars[k - 3] == ':'
 }
 
-/// A cell-option directive line in key position: `#|` / `//|` / `%%|` then optional ws then a
-/// partial key. `/^\s*(#\||\/\/\||%%\|)\s*[\w-]*$/` (the code-cell guard is applied by the caller).
+/// A cell-option directive line in key position: `#|` / `//|` then optional ws then a
+/// partial key. `/^\s*(#\||\/\/\|)\s*[\w-]*$/` (the code-cell guard is applied by the caller).
 fn is_cell_option_line(line_prefix: &str) -> bool {
     let t = line_prefix.trim_start();
-    let rest = t
-        .strip_prefix("#|")
-        .or_else(|| t.strip_prefix("//|"))
-        .or_else(|| t.strip_prefix("%%|"));
+    let rest = t.strip_prefix("#|").or_else(|| t.strip_prefix("//|"));
     match rest {
         Some(rest) => rest.trim_start().chars().all(is_id_char),
         None => false,
@@ -1565,11 +1562,11 @@ mod tests {
                 typed: "de".to_string()
             }
         );
-        // A key nested under `execute:`.
+        // A key nested under `listing:`.
         assert_eq!(
-            ctx_fm("  ec", "---\nexecute:\n  ec"),
+            ctx_fm("  ec", "---\nlisting:\n  ec"),
             CompletionContext::FrontmatterKey {
-                parent: Some("execute".to_string())
+                parent: Some("listing".to_string())
             }
         );
         // Outside the front-matter block, a bare word is nothing.
@@ -1592,10 +1589,10 @@ mod tests {
         );
         // The fence above the cursor's line opened a code cell.
         assert_eq!(ctx("#| ec", "```{python}\r#| ec"), option("python"));
-        // `execute:` is the less-indented ancestor key of the current line.
+        // `listing:` is the less-indented ancestor key of the current line.
         assert_eq!(
-            nested_parent("---\rexecute:\r  ec").as_deref(),
-            Some("execute")
+            nested_parent("---\rlisting:\r  ec").as_deref(),
+            Some("listing")
         );
         // The YAML list item completes under `bibliography:`, a path-valued key.
         assert_eq!(
@@ -1608,10 +1605,10 @@ mod tests {
     /// scanners #6): a cell's label too, and never one shown in a code sample.
     #[test]
     fn harvest_anchor_ids_offers_what_the_page_defines() {
-        let text = "# A {#sec-a}\n\n```markdown\n## S {#sec-sample}\n```\n\n\
+        let text = "![a](a.png){#fig-a}\n\n```markdown\n![s](s.png){#fig-sample}\n```\n\n\
                     ```{python}\n#| label: fig-cell\nx = 1\n```\n\n![x](i.png){#fig-1}\n\n\
-                    ## Again {#sec-a}\n";
-        assert_eq!(harvest_anchor_ids(text), ["fig-1", "fig-cell", "sec-a"]);
+                    ![again](a.png){#fig-a}\n";
+        assert_eq!(harvest_anchor_ids(text), ["fig-1", "fig-a", "fig-cell"]);
     }
 
     /// Every trigger in `detect_context` is decided from the *end* of the line prefix, so its
@@ -1720,7 +1717,6 @@ mod tests {
             // --- cell option: only inside an open fence, and only in key position
             (CELL, "#|", option("python")),
             (CELL, "//| ec", option("python")),
-            (CELL, "%%| ec", option("python")),
             // Past the key, into the value: no longer a cell-option key position.
             (CELL, "#| ec: 1", CompletionContext::None),
             // The same line with no open fence above it is not a cell option at all.
@@ -1739,26 +1735,26 @@ mod tests {
             (FM, "format: a b", CompletionContext::None),
             (FM, ":", CompletionContext::None),
             (
-                "---\nexecute:\n",
+                "---\nlisting:\n",
                 "  echo",
                 CompletionContext::FrontmatterKey {
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                 },
             ),
             // A *sibling* key at the same indent sits between the cursor and the parent. The
             // look-back has to step over it and keep going: stopping at an equal indent, or
-            // mis-measuring either indent, would report `echo` as the parent instead of `execute`.
+            // mis-measuring either indent, would report `echo` as the parent instead of `listing`.
             (
-                "---\nexecute:\n  echo: true\n",
+                "---\nlisting:\n  echo: true\n",
                 "  ca",
                 CompletionContext::FrontmatterKey {
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                 },
             ),
             // An indented key in *value* position: the leading whitespace must be skipped before
             // the key is read, or an indented `key:` looks like no key at all.
             (
-                "---\nexecute:\n",
+                "---\nlisting:\n",
                 "  echo: tru",
                 CompletionContext::FrontmatterValue {
                     key: "echo".to_string(),
@@ -1767,10 +1763,10 @@ mod tests {
             ),
             // A blank line between the parent and the child must not break the look-back.
             (
-                "---\nexecute:\n\n",
+                "---\nlisting:\n\n",
                 "  echo",
                 CompletionContext::FrontmatterKey {
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                 },
             ),
             // Indented under a key that is not a recognized nested parent.

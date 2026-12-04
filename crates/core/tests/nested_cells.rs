@@ -7,7 +7,7 @@
 //! actually run is `crates/server/tests/nested_cell_executes.rs`, which needs a kernel.
 //!
 //! The fixture is `corpus/nested-cells.tmd`: one executable cell per container kind
-//! (callout, layout grid, width escape, titled callout, two levels deep) plus a `{js}`
+//! (callout, custom div, width escape, titled callout, two levels deep) plus a `{js}`
 //! cell, which must NOT earn a slot.
 
 use std::path::PathBuf;
@@ -33,7 +33,7 @@ fn slot_of(id: &str) -> String {
     format!("{CELL_OUT_SLOT_ATTR}=\"{id}\"></div>")
 }
 
-/// One document, one count: six `{python}` cells across five containers (the layout grid
+/// One document, one count: six `{python}` cells across five containers (the custom div
 /// holds two), and NOT the `{js}` one.
 #[test]
 fn every_python_cell_in_a_div_reaches_the_executor_and_the_js_one_does_not() {
@@ -123,7 +123,7 @@ fn a_cell_two_containers_deep_surfaces_on_the_outer_block() {
     let outer = doc
         .blocks
         .iter()
-        .find(|b| b.html.contains("class=\"column-page\"") && b.html.contains("callout-tip"))
+        .find(|b| b.html.contains("class=\"column-page\"") && b.html.contains("callout-note"))
         .expect("the two-level container");
     assert_eq!(
         outer.nested.len(),

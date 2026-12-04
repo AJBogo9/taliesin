@@ -101,10 +101,9 @@ fn occurrence_is_exempt(lower: &str, at: usize, q: &str) -> bool {
         return true;
     }
     // ENCODING NOISE inside a `data:…;base64,` payload. The alphabet is
-    // [A-Za-z0-9+/=], so a long enough run eventually spells any three-letter token —
-    // the same incidental hit the vendored `mermaid.min.js` skip in `walk` records,
-    // except in a first-party text file (the gallery's SVG thumbnails inline their
-    // webp captures this way), which no file-level skip may allowlist. Bounded per
+    // [A-Za-z0-9+/=], so a long enough run eventually spells any three-letter token,
+    // here in a first-party text file (the gallery's SVG thumbnails inline their webp
+    // captures this way), which no file-level skip may allowlist. Bounded per
     // occurrence: the run must be unbroken base64 back to the marker itself, so a
     // reintroduction in the MIME type (`data:application/<tok>-js;base64,…`) still
     // offends.
@@ -159,8 +158,7 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string();
-            // Vendored minified bundles are not ours to edit: `mermaid.min.js` carries
-            // one incidental hit inside a base64 blob.
+            // Vendored minified bundles are not ours to edit.
             if name.ends_with(".min.js") || name == "package-lock.json" {
                 continue;
             }
@@ -368,40 +366,27 @@ fn the_alt_click_gesture_stays_retired() {
 }
 
 /// The backlink line is the REVERSE of cross-references (a target -> its referrers);
-/// `xref.rs` is the FORWARD direction (a `@thm-kl` -> its target) and must survive this
-/// deletion untouched. Rendered on a two-page site, where `results.tmd` cross-references
-/// `methods.tmd`'s figure.
+/// the FORWARD direction (a `@fig-x` -> its target) must survive this deletion untouched.
 #[test]
 fn forward_xrefs_survive_the_backlink_deletion() {
     let proj = TempProj::new();
-    proj.file("_site.yml", "title: \"Xrefs\"\n")
-        .file(
-            "methods.tmd",
-            "# Methods\n\n![The three estimation stages.](pipeline.svg){#fig-pipeline}\n",
-        )
-        .file(
-            "results.tmd",
-            "# Results\n\nIt leans on the three stages in @fig-pipeline.\n",
-        );
+    proj.file("_site.yml", "title: \"Xrefs\"\n").file(
+        "results.tmd",
+        "# Results\n\n![The three estimation stages.](pipeline.svg){#fig-pipeline}\n\n\
+         It leans on the three stages in @fig-pipeline.\n",
+    );
     let site = taliesin_core::Site::discover(&proj.0);
-    let methods = site.render_page("methods.tmd").expect("methods renders");
     let results = site.render_page("results.tmd").expect("results renders");
-    for (name, page) in [("methods.html", &methods), ("results.html", &results)] {
-        assert!(
-            !page.contains("Referenced by"),
-            "{name} still carries a backlink line: {page}"
-        );
-        assert!(
-            !page.contains("tali-backref"),
-            "{name} still carries a backref class"
-        );
-    }
-    // The forward cross-reference from results.tmd to methods.tmd's figure still
-    // resolves, with its number — this is `xref.rs`, which this deletion does not touch.
     assert!(
-        results.contains(
-            "<a href=\"methods.html#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;1</a>"
-        ),
+        !results.contains("Referenced by"),
+        "results.html still carries a backlink line: {results}"
+    );
+    assert!(
+        !results.contains("tali-backref"),
+        "results.html still carries a backref class"
+    );
+    assert!(
+        results.contains("<a href=\"#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;1</a>"),
         "the forward cross-reference to fig-pipeline must still resolve: {results}"
     );
 }
@@ -433,12 +418,7 @@ fn the_client_apis_that_survived_the_minimalism_passes_still_ship() {
     // out of the same bootstrap on 2026-08-03, which is exactly why this is checked against
     // real page output: a fragment-level test cannot see either half.
     let doc = taliesin_core::render::render_document("hello\n");
-    let html = taliesin_core::render_doc_to_page(
-        &doc,
-        "t",
-        None,
-        taliesin_core::AssetMode::Inline { mermaid_src: "" },
-    );
+    let html = taliesin_core::render_doc_to_page(&doc, "t", None, taliesin_core::AssetMode::Inline);
     for needle in ["taliSetTheme", "tali-theme"] {
         assert!(
             html.contains(needle),

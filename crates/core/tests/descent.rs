@@ -125,8 +125,8 @@ fn math_and_callouts_render_alongside_the_interactives() {
         "display/inline math renders via KaTeX: {h}"
     );
     assert!(
-        h.contains("callout-warning") && h.contains("callout-note"),
-        "the step-size warning and takeaways note render: {h}"
+        h.matches("class=\"callout callout-note\"").count() == 2,
+        "the step-size and takeaways notes render: {h}"
     );
 }
 

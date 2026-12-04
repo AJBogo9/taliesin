@@ -120,30 +120,27 @@ pub fn measure_live_edit(
 /// [`LiveEditMetrics`] and the reason both exist.
 ///
 /// `measure_live_edit` measures the seam a single document goes through. Inside a site
-/// preview a save also runs whole-project passes, so its cost tracks the size of the
-/// *project*, not the size of the edit. Each field is the median of `runs`, in ns, of the
-/// pass one kind of save runs before the edited page is rebuilt.
+/// preview, a save that changes the page set or a page's front matter also re-discovers the
+/// project, so its cost tracks the size of the *project*, not the size of the edit. Each
+/// field is the median of `runs`, in ns.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ProjectPassMetrics {
     pub project: String,
     pub pages: usize,
     pub runs: usize,
-    /// `Site::refresh_xrefs`: what every save of a page runs.
-    pub refresh_xrefs_ns: u128,
     /// `Site::discover` (warm): what a save that changes the page set or a page's front
-    /// matter runs instead, and what the preview runs at startup.
+    /// matter runs, what the preview runs at startup, and what the language server runs
+    /// when a page changes on disk.
     pub discover_ns: u128,
-    /// `Site::discover_registry`: what the language server runs on every save.
-    pub registry_ns: u128,
 }
 
-/// Time the passes a save runs on a real project, `runs` times each, and keep the medians.
-/// Read-only: it discovers and renders in memory and writes nothing.
+/// Time the discovery a save can run on a real project, `runs` times, and keep the median.
+/// Read-only: it discovers in memory and writes nothing.
 pub fn measure_project_passes(label: &str, root: &Path, runs: usize) -> Option<ProjectPassMetrics> {
     if !root.join("_site.yml").is_file() {
         return None;
     }
-    let mut site = taliesin_core::Site::discover(root);
+    let site = taliesin_core::Site::discover(root);
     let time = |f: &mut dyn FnMut()| -> u128 {
         let mut ns: Vec<u128> = (0..runs)
             .map(|_| {
@@ -159,9 +156,7 @@ pub fn measure_project_passes(label: &str, root: &Path, runs: usize) -> Option<P
         project: label.to_string(),
         pages: site.pages.len(),
         runs,
-        refresh_xrefs_ns: time(&mut || site.refresh_xrefs()),
         discover_ns: time(&mut || drop(taliesin_core::Site::discover(root))),
-        registry_ns: time(&mut || drop(taliesin_core::Site::discover_registry(root))),
     })
 }
 
@@ -169,21 +164,19 @@ pub fn measure_project_passes(label: &str, root: &Path, runs: usize) -> Option<P
 pub fn project_markdown_report(ms: &[ProjectPassMetrics]) -> String {
     let ms_ = |ns: u128| format!("{:.1} ms", ns as f64 / 1e6);
     let mut s = String::from(
-        "## project-scale save: the whole-project passes\n\n\
-         Median of the runs, in-process, release build. A save of a page runs\n\
-         `refresh_xrefs`; one that changes the page set or a page's front matter runs\n\
-         `discover` instead. The language server runs `discover_registry` on every save.\n\n\
-         | project | pages | save: refresh_xrefs | front matter: discover | language server: registry |\n\
-         |---|---|---|---|---|\n",
+        "## project-scale save: discovery\n\n\
+         Median of the runs, in-process, release build. A save that changes the page set\n\
+         or a page's front matter runs `discover`; a save of a page's body runs no\n\
+         whole-project pass.\n\n\
+         | project | pages | front matter: discover |\n\
+         |---|---|---|\n",
     );
     for m in ms {
         s.push_str(&format!(
-            "| `{}` | {} | {} | {} | {} |\n",
+            "| `{}` | {} | {} |\n",
             m.project,
             m.pages,
-            ms_(m.refresh_xrefs_ns),
             ms_(m.discover_ns),
-            ms_(m.registry_ns),
         ));
     }
     s

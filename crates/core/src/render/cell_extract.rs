@@ -1,4 +1,4 @@
-//! Cell-option parsing: the `#|`/`//|`/`%%|` directive primitive and the pure leaf
+//! Cell-option parsing: the `#|`/`//|` directive primitive and the pure leaf
 //! parsers that key off it: language detection, boolean flags, code-fold, option
 //! stripping, source slicing, and `{js}` option parsing.
 //! All take a code literal/lines + key and return derived strings/bools; none touches
@@ -7,14 +7,14 @@
 use super::{BufLine, CodeFold, JsOpts};
 
 /// If `line` is a leading cell-option directive, return the content after the pipe.
-/// Recognizes `#|` (most langs), `//|` (JS), `%%|` (mermaid), each tolerating optional
-/// whitespace between the comment marker and the pipe (`# |`, `// |`, `%% |`). No corpus
+/// Recognizes `#|` (most langs) and `//|` (JS), each tolerating optional
+/// whitespace between the comment marker and the pipe (`# |`, `// |`). No corpus
 /// document uses the spaced form any more; `spaced_option_directives_are_recognized` pins it.
 /// Returns `None` for a plain comment or code line. This is the single primitive every
 /// option parser keys off (`cell_option`, `strip_cell_options`, `validate`).
 pub fn option_directive(line: &str) -> Option<&str> {
     let t = line.trim_start();
-    for marker in ["#", "//", "%%"] {
+    for marker in ["#", "//"] {
         if let Some(rest) = t.strip_prefix(marker) {
             return rest.trim_start_matches([' ', '\t']).strip_prefix('|');
         }
@@ -67,8 +67,8 @@ fn option_value(raw: &str) -> &str {
     v[..end].trim_end().trim_matches(['"', '\''])
 }
 
-/// A boolean cell option (`#| echo: false`) that falls back to a document default
-/// (from `execute:`) when the cell doesn't set it. Only an explicit `false` turns
+/// A boolean cell option (`#| echo: false`) that falls back to `default` when the cell
+/// doesn't set it. Only an explicit `false` turns
 /// it off, so `echo: fenced` etc. still count as "shown".
 pub(super) fn cell_flag_or(literal: &str, key: &str, default: bool) -> bool {
     match cell_option(literal, key) {
@@ -80,32 +80,29 @@ pub(super) fn cell_flag_or(literal: &str, key: &str, default: bool) -> bool {
     }
 }
 
-/// A code cell whose source is suppressed (`#| echo: false` / `#| include: false`)
+/// A code cell whose source is suppressed (`#| echo: false`)
 /// still needs a block in the list so the executor runs it and the output can be
 /// placed after it; render it as an empty hidden marker carrying the data attrs.
 pub(super) fn hidden_cell(attrs: &str) -> String {
     format!("<div{attrs} class=\"tali-cell-hidden\" hidden></div>")
 }
 
-/// If a cell sets `code-fold`, return its disclosure state. `true` folds (starts closed),
-/// `show` folds but starts open; `code-summary` overrides the "Code" label — and whether it
-/// did is carried through, because an authored label is the author's voice and the fallback
-/// is the tool's.
+/// If a cell sets `code-fold: true`, return its disclosure state: a closed `<details>`
+/// whose `code-summary` overrides the "Code" label. Any other value leaves the listing
+/// unfolded (`show`, fold-but-start-open, was cut on 2026-12-04 at zero use).
 pub(super) fn code_fold(literal: &str) -> Option<CodeFold> {
-    let v = cell_option(literal, "code-fold")?;
-    if v != "true" && v != "show" {
+    if cell_option(literal, "code-fold")? != "true" {
         return None;
     }
     Some(CodeFold {
-        open: v == "show",
         summary: cell_option(literal, "code-summary")
             .unwrap_or("Code")
             .to_string(),
     })
 }
 
-/// Drop leading cell-option lines (`#|` for most languages, `//|` for JS,
-/// `%%|` for mermaid; see [`option_directive`] for the spaced forms too).
+/// Drop leading cell-option lines (`#|` for most languages, `//|` for JS; see
+/// [`option_directive`] for the spaced forms too).
 pub(super) fn strip_cell_options(literal: &str) -> String {
     let mut body = String::new();
     let mut skipping = true;

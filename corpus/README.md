@@ -49,25 +49,24 @@ the regression net.
 
 | Path | Pass | What it is |
 |---|---|---|
-| `tech-blog/` | eye | The author's real deployed blog (19 docs): `_site.yml`, navbar/footer, listings, the `hero:` homepage header, `.tmd`→`.html` link rewriting, a `logo:` brand image, a draft post, and the three heavy posts (`em-algorithm` math, `pca-geometry` `{js}`+Three.js, `fourier-transform` Python→`{js}` bridge + raw `{=html}` audio). The only realistic multi-page workload in the suite. |
-| `analyst/` | machine | A two-page computational report that **executes**: `{python}` cleans and charts one committed CSV, and one table counter is shared by the authored `: caption {#tbl-}` path and the executed `#\| label: tbl-` path in document order, with cross-page refs to cell-produced floats. |
+| `tech-blog/` | eye | The author's real deployed blog (19 docs): `_site.yml`, navbar/footer, listings, `.tmd`→`.html` link rewriting, a `logo:` brand image, a draft post, and the three heavy posts (`em-algorithm` math, `pca-geometry` `{js}`+Three.js, `fourier-transform` Python→`{js}` bridge + raw `{=html}` audio). The only realistic multi-page workload in the suite. |
+| `analyst/` | machine | A two-page computational report that **executes**: `{python}` cleans and charts one committed CSV, and one table counter is shared by the authored `: caption {#tbl-}` path and the executed `#\| label: tbl-` path in document order. |
 | `descent/` | machine | A single-page explorable explanation: `{{< input >}}` sliders driving a draggable `{js}` graphic, a select-driven scene walk, a reactive Observable Plot chart, math, and two numbered theme-adaptive SVG figures. |
 | `single-page-report/` | machine | One page assembled from seven `subsections/` includes, with cross-refs, a bibliography, `toc: true`, and document-order figure numbering across both cell figures and labelled image figures. |
 | `diagnostics/` | machine | Six documents that deliberately trip the validators: typo'd / unguessable / inert keys (`typos.tmd`), the static check-superset (`check-superset.tmd`), widget shapes, links, refs and a11y. Exempt from the clean-vocabulary sweeps. |
 | `agent/executed-read.tmd` | machine | The lone-document fixture: `standalone_document_chrome.rs` (preview and build must agree on a single document's page chrome) and the project-refusal message both name it. |
 | `posts/born-machines.tmd` | machine | Pure prose, no math and no code: the simplest render target in the tree. |
 | `posts/cite-coverage/` | machine | `.bib` edge cases: LaTeX accents → Unicode, a brace-protected corporate author, `@string` substitution, `@incollection` `booktitle`+`pages`, and a manual `# References` heading suppressing the generated one. |
-| `shared-bib/` | machine | A project-wide `bibliography:` in `_site.yml`, merged **under** a page's own `.bib` (same key → the page wins). |
-| `structured-authors/` | machine | Structured `author:` front matter with superscript numbers derived from first appearance, plus the generated Author Contributions appendix; `note.tmd` is a dated page whose byline falls back to the site `author:`. |
+| `journal/` | machine | A small cell-free site: the site `author:` in a dated page's byline, the Scholar tags and the feed, and a page with its own bibliography. The parallel-build determinism fixture. |
 | `layout/` | machine | `escapes.tmd` (both width escapes), `dense-output.tmd` (the three overflow shapes, and the raw-HTML root that opens in one block and closes in a later one). |
-| `media/` | machine | A `layout-ncol` figure grid, intrinsic `width`/`height` read from the file with the LCP exception, and a theme-adaptive figure. |
-| `callouts/kinds.tmd` | machine | All 3 callout kinds: the 2px left rule and the kind word, an authored `title=` staying in the author's voice, and a `collapse="true"` fold. |
-| `nested-cells.tmd` | machine | One executable cell per container kind (callout, grid column, width escape, two deep), pinning the output slots' order and depth. |
+| `media/` | machine | Intrinsic `width`/`height` read from the file with the LCP exception. |
+| `callouts/kinds.tmd` | machine | The note callout: the 2px left rule and the kind word, an authored heading staying in the author's voice, and a `collapse="true"` fold. |
+| `nested-cells.tmd` | machine | One executable cell per container kind (callout, custom div, width escape, two deep), pinning the output slots' order and depth. |
 | `reactive/` | machine | The `{js}` graph: `//\| viewof`/`name`/`input` chains, the `{{< input >}}` control set, and the error box a throwing cell shows. |
 | `reader/` | machine | Read-only reader enhancers: pre-paint theme, display preferences, the TOC scrollspy. |
 | `highlight.tmd` | machine | Per-language `tali-hl-` scope classes, including the highlighted-but-never-executed languages. Why `ts` and `toml` are the load-bearing cases is in `highlight_langs.rs`. |
 | `native-tmd.tmd` | machine | `.tmd` is the native **and only** source extension: the walker, the lint and the link rewrite recognize it, and a stray `.qmd` is not a source document. |
-| `recipes/`, `render-fixes/` | machine | A data-to-figure recipe, and the regression page for individually-fixed render defects. |
+| `recipes/` | machine | A data-to-figure recipe. |
 
 ## Two things worth knowing before you edit
 
@@ -76,7 +75,7 @@ the regression net.
 `GLTFLoader` from `https://esm.sh` at *view* time, so `pca-geometry` does not draw its 3D
 figures offline, and the build says so per page. This is the corpus's own authored `{js}`,
 not something the tool injects, and it is the one place the corpus depends on a third
-party at view time. Taliesin vendors d3, Observable Plot and mermaid for exactly this
+party at view time. Taliesin vendors d3 and Observable Plot for exactly this
 reason, so vendoring three.js is the obvious symmetry. It is left undone on purpose, because it
 is ~600 kB plus an ESM bundling step, a `THIRD_PARTY.md` entry and a `third_party.rs`
 version pin, which is a product decision rather than a bug fix.

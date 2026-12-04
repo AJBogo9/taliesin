@@ -37,16 +37,13 @@ pub struct Page {
     pub rel: String,
     /// Output URL relative to the site root, e.g. `posts/em-algorithm/index.html`.
     pub url: String,
-    /// Front-matter title (for nav labels + prev/next + listing cards).
+    /// Front-matter title (for listing cards and the link back to a listing).
     pub title: Option<String>,
     /// Front-matter `date` as written, for display. Anything that orders or stamps by it
     /// reads [`Page::day`] instead.
     pub date: Option<String>,
     /// Front-matter `description` (shown on a listing card).
     pub description: Option<String>,
-    /// Front-matter `author:`, for the Scholar `citation_author` tags (`meta.rs`). The
-    /// page's own only; the fallback to `_site.yml`'s is the reader's job.
-    pub(crate) authors: Vec<crate::author::Author>,
     /// Front-matter `image`, resolved to a site-root-relative path (for cards).
     pub card_image: Option<String>,
     /// Front-matter `image-alt`: alt text for the listing card image (a11y). `None`
@@ -56,9 +53,6 @@ pub struct Page {
     pub categories: Vec<String>,
     /// `listing:` blocks declared on this page (the blog index, projects, etc.).
     pub listings: Vec<ListingSpec>,
-    /// `hero:` landing block (headline + lead + CTAs), if declared. Replaces the
-    /// title block.
-    pub hero: Option<HeroSpec>,
     /// `draft: true` in front matter. `false` for every published page; `true` only for a
     /// draft surfaced in `DraftMode::Include` (preview). Drives the DRAFT badge/banner; a
     /// built page is always `false`, so those affordances are inert in a build.
@@ -75,31 +69,6 @@ impl Page {
             .as_deref()
             .and_then(crate::frontmatter::calendar_date)
     }
-}
-
-/// A `hero:` front-matter block: the headline + lead + call-to-action band at the
-/// top of a landing/home page. Authored entirely in YAML, so a landing page needs
-/// no bespoke HTML — it renders into the framework's `.hero` primitive. Reusable
-/// for a product page, a researcher's homepage, or a lab/group site.
-#[derive(Debug, Clone)]
-pub struct HeroSpec {
-    /// Short italic line above the headline (`eyebrow:`); optional.
-    pub eyebrow: Option<String>,
-    /// The big headline; falls back to the page `title:` when omitted.
-    pub headline: Option<String>,
-    /// The supporting sentence under the headline (`lead:`); optional.
-    pub lead: Option<String>,
-    /// Call-to-action buttons (`actions:` — a list of `{text, href, primary}`).
-    pub actions: Vec<HeroAction>,
-}
-
-/// One `hero:` call-to-action button.
-#[derive(Debug, Clone)]
-pub struct HeroAction {
-    pub text: String,
-    pub href: String,
-    /// `primary: true` renders the filled accent button; otherwise the outline style.
-    pub primary: bool,
 }
 
 /// A `listing:` front-matter block: a request to render a list of cards for the
@@ -124,17 +93,8 @@ pub struct Site {
     pub root: PathBuf,
     pub config: SiteConfig,
     pub pages: Vec<Page>,
-    /// Project-wide cross-reference targets (`sec-`/`fig-`/… anchor → page + number),
-    /// so a `@sec-x` on one page resolves to its section on another.
-    pub xref_targets: HashMap<String, XrefTarget>,
-    /// The project-wide `bibliography:` (`_site.yml`), resolved once at discovery against
-    /// the site root: absolute `.bib` paths, in declaration order, a file not written yet
-    /// included (see `bibliography::resolve_shared`). Empty for a project that declares
-    /// none. Laid **under** each page's own `bibliography:`, so a
-    /// page can override a shared entry (`site::bibliography`).
-    pub bibliography: Vec<PathBuf>,
     /// Diagnostics about the project itself, gathered during discovery: its `_site.yml`,
-    /// a page's front matter as discovery reads it, a label two pages define. Each is
+    /// a page's front matter as discovery reads it. Each is
     /// located, relative to the site root: `file` is `_site.yml` or a page's `rel` (a
     /// partial is joined onto its page's folder), `line` is that file's own line, and
     /// `severity` is the validator's. Every verb reports them exactly as it reports a
@@ -160,16 +120,12 @@ pub struct Site {
     pub standalone: bool,
 }
 
-mod bibliography;
 mod chrome;
-pub(crate) use bibliography::{project_bibliography_has_entries, shared_for_single_doc};
-mod fanout;
 mod feed;
 mod meta;
 mod seo;
 mod xref;
-use xref::scan_xref_targets;
-pub use xref::{ScannedAnchor, XrefTarget, scan_page_anchors, xref_anchors_in};
+pub use xref::{ScannedAnchor, scan_page_anchors};
 mod config;
 mod frontmatter;
 pub use config::*;
@@ -304,7 +260,7 @@ impl Site {
 
     /// Like [`discover`](Self::discover) but with an explicit [`DraftMode`]: `Include`
     /// keeps `draft: true` pages in the page set (tagged `Page.draft`) so the live
-    /// **preview** shows them in nav/listings/prev-next; `Exclude` is the published view.
+    /// **preview** shows them in listings; `Exclude` is the published view.
     pub fn discover_with(root: &Path, drafts: DraftMode) -> Site {
         Self::discover_scoped(root, drafts, None)
     }
@@ -333,44 +289,10 @@ impl Site {
     }
 
     /// [`discover_with`](Self::discover_with), optionally narrowed to one document
-    /// (see [`discover_document`](Self::discover_document)). The narrowing happens before
-    /// cross-references are computed, so every downstream artifact is built from the scoped
-    /// page set rather than filtered afterwards; a single-page `build` inside a project gets
-    /// that project's config (its `python:` pin) without paying the whole project's render
-    /// pass for a page set it would throw away.
+    /// (see [`discover_document`](Self::discover_document)): config, pages and the
+    /// discovery warnings. Nothing is rendered: every page resolves its
+    /// cross-references on its own, so discovery has no whole-project pass.
     pub fn discover_scoped(root: &Path, drafts: DraftMode, only: Option<&Path>) -> Site {
-        let mut site = Self::registry(root, drafts, only);
-        site.xref_targets = scan_xref_targets(&site.pages, &mut site.warnings);
-        // Fill the cross-PAGE numbers the lightweight source-scan can't know — a figure /
-        // equation / table / listing / theorem number is assigned only during render, so
-        // `scan_xref_targets` left it empty. Harvesting here (not only in `build`) means the
-        // live preview also renders "Theorem 2.1" / "Figure 2.3" for a cross-page ref instead
-        // of a bare label. A pure render pass with no kernel execution, run once per
-        // discover so build, preview, and `check` resolve numbers identically.
-        site.harvest_xref_numbers();
-        site
-    }
-
-    /// The project at `root` as its page registry (published view, drafts excluded):
-    /// config, pages, shared bibliography, discovery warnings and the cross-page
-    /// targets the source scan finds, with no render pass. For the language server, whose
-    /// buffer lint and `siteMap` read nothing else, and which rediscovers on every save of
-    /// any page: the full [`discover`](Self::discover) renders every page.
-    ///
-    /// The target scan stays: the buffer lint runs the page pass every verb runs, which
-    /// resolves `@sec-`/`@fig-` against `xref_targets`, so without it every valid
-    /// cross-page reference read as broken in the editor. Numbers are not needed there
-    /// (they come from the harvest render), only which targets exist.
-    pub fn discover_registry(root: &Path) -> Site {
-        let mut site = Self::registry(root, DraftMode::Exclude, None);
-        site.xref_targets = scan_xref_targets(&site.pages, &mut site.warnings);
-        xref::add_cell_label_targets(&site.pages, &mut site.xref_targets);
-        site
-    }
-
-    /// Everything [`discover_scoped`](Self::discover_scoped) builds before its
-    /// whole-project passes.
-    fn registry(root: &Path, drafts: DraftMode, only: Option<&Path>) -> Site {
         let mut warnings = Vec::new();
         let mut excluded_drafts = Vec::new();
         let config = load_config(root, &mut warnings);
@@ -382,9 +304,8 @@ impl Site {
 
         // A website discovers every `.tmd` and orders by path.
         //
-        // Scoped to one document, the page set is that document and nothing else is read,
-        // so xrefs are built from it rather than filtered after the fact, and no
-        // other page's front matter is parsed to find that out: a loose note beside 4000
+        // Scoped to one document, the page set is that document and nothing else is read.
+        // No other page's front matter is parsed to find that out: a loose note beside 4000
         // others parsed all 4000 and reported each one's problems against it (leads
         // site/mod.rs:340).
         let pages = match only {
@@ -392,23 +313,25 @@ impl Site {
             Some(only) => vec![website_page(root, only.to_path_buf(), &mut warnings)],
         };
 
-        // Once, and against the site root: a project-wide `.bib` path is written
-        // relative to `_site.yml`, not to whichever page happens to be rendering, and a bad
-        // one should be reported once rather than on every page.
-        let bibliography = bibliography::resolve_shared(root, &config.bibliography, &mut warnings);
-
         let standalone = only.is_some();
 
         Site {
             root: root.to_path_buf(),
             config,
             pages,
-            xref_targets: HashMap::new(),
-            bibliography,
             warnings,
             config_warning_count,
             excluded_drafts,
             standalone,
+        }
+    }
+
+    /// What every page of this project inherits from `_site.yml`: the `author:` a dated
+    /// page's byline falls back to. One value, so a render call site names the project once
+    /// instead of listing its policies.
+    pub fn render_defaults(&self) -> crate::render::SiteDefaults {
+        crate::render::SiteDefaults {
+            author: self.config.author.clone(),
         }
     }
 
@@ -873,8 +796,8 @@ impl Site {
         out
     }
 
-    /// Finish a page's blocks in place: site-wide cross-ref resolution (+ broken-ref
-    /// warnings), and site front-matter expansion
+    /// Finish a page's blocks in place: broken-cross-reference warnings and site
+    /// front-matter expansion
     /// (`listing:`). The single block-finishing step shared by the page pass every
     /// verb runs and the live preview, so both produce identical blocks (the preview
     /// used to skip `validate_xrefs`). `page_toc` is computed by
@@ -889,7 +812,7 @@ impl Site {
     /// is computed** (Fable audit FA17). `page_toc` reads the block list, and three callers
     /// asked it before this ran while `serve_site::build_page` asked it after. That was
     /// benign only by accident of the gate's own short-circuit (`page_toc` consults the
-    /// blocks only for a page with no `listing:` and no `hero:`, which was then exactly the
+    /// blocks only for a page with no `listing:`, which was then exactly the
     /// page `expand_page` left alone), i.e. by a coincidence between two functions that do not
     /// know about each other. Returning it here retires the question instead of restating
     /// the convention in four comments.
@@ -901,8 +824,6 @@ impl Site {
         src: Option<&str>,
         toc_explicit: Option<bool>,
     ) -> bool {
-        self.resolve_cross_refs(blocks, &page.url);
-        // Cross-refs that survived the site-wide resolution are genuinely broken.
         warnings.extend(crate::cite::validate_xrefs(blocks, src));
         self.expand_page(page, blocks, warnings, src);
         self.page_toc(page, toc_explicit, blocks)
@@ -970,7 +891,7 @@ impl Site {
             &self.not_found_doc(),
             "Page not found",
             None,
-            render::AssetMode::Inline { mermaid_src: "" },
+            render::AssetMode::Inline,
         )
     }
 
@@ -998,7 +919,7 @@ impl Site {
     /// explicit `toc: false` suppresses it, an explicit `toc: true` forces it on regardless
     /// of length); otherwise it is **automatic**, and an article page earns one by being
     /// long enough — the page's rendered `blocks` are counted by `render::toc_entry_count`,
-    /// and a page below [`MIN_TOC_HEADINGS`] (or a listing / hero page) reads as a single
+    /// and a page below [`MIN_TOC_HEADINGS`] (or a listing page) reads as a single
     /// column instead of getting a near-empty TOC. Used by the static build and preview alike.
     ///
     /// **There is no site-wide `toc:` any more** (retired 2026-08-02). It was a switch in
@@ -1010,208 +931,15 @@ impl Site {
     pub fn page_toc(&self, page: &Page, doc_toc: Option<bool>, blocks: &[Block]) -> bool {
         doc_toc.unwrap_or_else(|| {
             page.listings.is_empty()
-                && page.hero.is_none()
                 // The gate (NN/g: show a TOC only on long, chunkable pages).
                 && render::toc_entry_count(blocks) >= MIN_TOC_HEADINGS
         })
     }
 
-    /// Resolve cross-*page* references in place: a `@sec-x` whose anchor lives on
-    /// another page (left marked `data-tali-xref` by `cite`) is rewritten to link to
-    /// that page and carry its number ("Figure 3") or its heading's text. Same-page refs were
-    /// already resolved by `cite`; an anchor unknown project-wide is left as a label link. Called
-    /// by both the static build and the live preview.
-    pub fn resolve_cross_refs(&self, blocks: &mut [Block], current_url: &str) {
-        xref::resolve_blocks(blocks, &self.xref_targets, current_url);
-    }
-
-    /// Re-derive the whole cross-reference registry from the pages' current sources — the
-    /// source scan *and* the render-harvest that numbers the floats — so a warm preview's
-    /// cross-page refs track edits instead of freezing at discovery. Both producers ran only
-    /// in `discover`, which left `intro.html` serving "Figure 1.2" while `methods.html`
-    /// served "Figure 1.1" for that same figure, and left an anchor added after startup
-    /// permanently unknown (it rendered as a dead same-page link, silently).
-    ///
-    /// Whole-registry rather than per-page, which the numbers alone would allow (a float's
-    /// number depends only on its own page). That is a cost decision and it is
-    /// INSTRUMENTED, not asserted: `tools/live-edit-bench` measures this pass per project, up
-    /// to a 500-page synthetic site, and publishes the rows in its `RESULTS.md`. Buying it
-    /// back with incremental invalidation would have to re-derive the scan's project-wide
-    /// "first definition wins" ordering to know whether a dropped anchor should fall through
-    /// to another page's definition, which is not worth it at these sizes. A page-SET change
-    /// re-runs `discover` anyway.
-    ///
-    /// **Still O(pages) on EVERY save**, but wall clock across `available_parallelism()`
-    /// workers (`fanout::map_ordered`), not per-core cost; a single-core machine gets the
-    /// numbers-only render but not the fan-out. The gate is deliberately absent because a
-    /// wall clock measures the machine, but the bench's per-page slope is the thing to check
-    /// before assuming the published one-document warm-edit figure describes a save in a
-    /// large project.
-    ///
-    /// ALL-OR-NOTHING: a render panic restores the previous registry. The harvest renders
-    /// EVERY page, so a panic partway leaves `xref_targets` holding the raw scan map — every
-    /// float number empty, every cell-labelled anchor missing — and one bad page would
-    /// silently un-number cross-page refs on all the good ones, site-wide. Stale-but-numbered
-    /// beats un-numbered, and the caller can't distinguish them from outside.
-    pub fn refresh_xrefs(&mut self) {
-        // Only the SCAN's duplicate-label warnings are dropped: `self.warnings` is
-        // discovery-scoped (the server logs it once at startup and never re-reads it), so
-        // re-appending them per save would grow it and surface nothing. The harvest still
-        // pushes its own, once per anchor — its `dup_reported` guard reads `self.warnings`,
-        // which this never clears, so it stays idempotent across refreshes.
-        let mut discarded = Vec::new();
-        let scanned = scan_xref_targets(&self.pages, &mut discarded);
-        let prev_targets = std::mem::replace(&mut self.xref_targets, scanned);
-        let harvested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.harvest_xref_numbers();
-        }));
-        if harvested.is_err() {
-            self.xref_targets = prev_targets;
-        }
-    }
-
-    /// Render-harvest: render each page once and fill in the
-    /// CROSS-PAGE facts the lightweight source-scan can't know — a section / figure /
-    /// equation / table / listing number is assigned only during render, so
-    /// `scan_xref_targets` left it empty. This enriches `xref_targets[anchor].number`, so a
-    /// `@fig-x` to another page renders "Figure&nbsp;3" instead of a bare "Figure".
-    ///
-    /// It also *inserts* an anchor the scan cannot see at all: a float labelled by a
-    /// cell directive (`#| label: fig-x`, `%%| label:`) is inside a fence the scan skips
-    /// and is not a brace id, so the render is the only thing that knows it exists.
-    /// Reusing the render's own registry — rather than teaching the scan to parse cell
-    /// options — keeps one source of truth, so the two cannot drift on which fences
-    /// count as cells (the same reason `xref::brace_id` reuses `parse_attrs`).
-    /// It names them too: a target's `title` is the text its heading shows on this render
-    /// (`xref::heading_titles`), which is what an unnumbered cross-page `@sec-` reads.
-    ///
-    /// Called once by `discover`, so build AND the live preview resolve the same numbers.
-    /// A pure render pass (no kernel execution), amortised across the discover it rides on.
-    /// The render is `render::render_numbers_scoped_with_site`, which typesets nothing this
-    /// discards.
-    pub fn harvest_xref_numbers(&mut self) {
-        // Collect during the `&self.pages` pass, then apply — keeps the borrows disjoint.
-        // (anchor, number, defining page url) — the url is needed because an anchor the
-        // source-scan cannot see is *inserted* here, not just enriched.
-        let defaults = self.render_defaults();
-        // Concurrent across pages, but collected back in PAGE order: the duplicate-label
-        // rule below is "first definition wins", so completion order would let the winner
-        // depend on which page rendered fastest. See `fanout::map_ordered`.
-        let per_page = fanout::map_ordered(&self.pages, |page| {
-            let Ok(src) = crate::includes::read_source(&page.input) else {
-                return (Vec::new(), Vec::new());
-            };
-            let base = page.input.parent().unwrap_or(&self.root);
-            let doc = render::render_numbers_scoped_with_site(&src, base, Some(&defaults));
-            let mut mine: Vec<(String, String, String)> = Vec::new();
-            for (anchor, number) in doc.xref_numbers {
-                // These three conditions gate an INSERT, not just an enrich, so each has
-                // to hold on its own rather than lean on the entry already existing:
-                //
-                // A `sec-` number is never taken: a website has no section numbering, and
-                // harvesting the render's flat per-page section counter would fill an
-                // empty target with a bare "1" where the reference names its heading.
-                //
-                // `is_ref_anchor` keeps parity with the scan (`xref.rs`), because the
-                // render registry is LOOSER: the table-caption path registers any id, so
-                // `: cap {#my-table}` arrives here. `@my-table` can never resolve (cite
-                // rejects an unknown prefix), so admitting it would advertise a phantom
-                // target in `taliesin map --format json` and build it a hover card.
-                //
-                // An empty number means the render assigned none, so there is nothing to
-                // enrich the target with and nothing worth inserting one for.
-                if !number.is_empty() && !anchor.starts_with("sec-") && xref::is_ref_anchor(&anchor)
-                {
-                    mine.push((anchor, number, page.url.clone()));
-                }
-            }
-            let titles: Vec<(String, String, String)> = xref::heading_titles(&doc.blocks)
-                .into_iter()
-                .map(|(anchor, title)| (anchor, title, page.url.clone()))
-                .collect();
-            (mine, titles)
-        });
-        let (updates, titles): (Vec<_>, Vec<_>) = per_page.into_iter().unzip();
-        let updates: Vec<(String, String, String)> = updates.into_iter().flatten().collect();
-        // Whether a label defined on two pages is already reported. The source-scan warns
-        // for the anchors IT can see, so the check below covers only the ones it can't (a
-        // cell label), and re-checking the list keeps a scan-warned duplicate from being
-        // announced twice — and a third definition from announcing a fourth time.
-        // Matching the curly-quoted anchor makes it exact, so `fig-a` never matches a
-        // warning about `fig-abc`.
-        let dup_reported = |warnings: &[Warning], anchor: &str| {
-            let quoted = format!("\u{201c}{anchor}\u{201d}");
-            warnings.iter().any(|w| {
-                w.message.contains("duplicate cross-reference label") && w.message.contains(&quoted)
-            })
-        };
-        for (anchor, number, url) in updates {
-            match self.xref_targets.entry(anchor) {
-                std::collections::hash_map::Entry::Occupied(mut e) => {
-                    // A definition on a page other than the one the target points at is a
-                    // duplicate. Report it (unless it already is), and take nothing from
-                    // it: its number belongs to a page this link does not go to, and
-                    // harvesting it would render "Figure 2" on a link to a page where the
-                    // figure reads "Figure 1" — contradicting the warning's own "using …".
-                    if e.get().url != url {
-                        if !dup_reported(&self.warnings, e.key()) {
-                            // A cell-labelled anchor (`#| label:`) has no source line to point
-                            // at (it's harvested from the rendered block, not the source scan),
-                            // so name BOTH colliding pages instead — the first (winning) page
-                            // and the second that redefines it — and locate it on the second.
-                            let mut w = Warning::new(format!(
-                                "duplicate cross-reference label \u{201c}{}\u{201d} defined on both {} and {}; using {}",
-                                e.key(),
-                                e.get().url,
-                                url,
-                                e.get().url
-                            ))
-                            .severity(Severity::Error);
-                            w.file = self
-                                .pages
-                                .iter()
-                                .find(|p| p.url == url)
-                                .map(|p| p.rel.clone());
-                            self.warnings.push(w);
-                        }
-                        continue;
-                    }
-                    // Only fill a gap: the source-scan numbers nothing, so this is every
-                    // number a target has.
-                    if e.get().number.is_empty() {
-                        e.get_mut().number = number;
-                    }
-                }
-                // An anchor the source-scan structurally cannot see: a float labelled by
-                // a CELL directive (`#| label: fig-x`) lives inside a fence, which the
-                // scan skips, and is not a `{#fig-x}` brace id either. Only the render
-                // knows it, so this is its one chance to become a cross-page target —
-                // enriching alone silently dropped it and `@fig-x` from another page
-                // stayed a bare "Figure" pointing at a dead same-page anchor.
-                std::collections::hash_map::Entry::Vacant(e) => {
-                    e.insert(XrefTarget {
-                        url,
-                        number,
-                        title: String::new(),
-                    });
-                }
-            }
-        }
-        // A title only names a target this page defines: it never creates one, and a
-        // duplicate on another page names nothing (the link goes to the first).
-        for (anchor, title, url) in titles.into_iter().flatten() {
-            if let Some(t) = self.xref_targets.get_mut(&anchor)
-                && t.url == url
-            {
-                t.title = title;
-            }
-        }
-    }
-
     // --- listings ---------------------------------------------------------
 
-    /// Apply this page's site-level blocks to its rendered `blocks`, mutating in place: a
-    /// `hero:` block replaces the title block, each `listing:` expands into post cards, and
+    /// Apply this page's site-level blocks to its rendered `blocks`, mutating in place: each
+    /// `listing:` expands into post cards, and
     /// a page that one listing owns opens with a link back to it. Both the static build and
     /// the live preview call this, so the results stay in the block model (mounted + diffed
     /// like any other block). `src` is the page's source when the caller holds it, which
@@ -1223,10 +951,6 @@ impl Site {
         warnings: &mut Vec<Warning>,
         src: Option<&str>,
     ) {
-        // A `hero:` block replaces the title block (a landing-page header treatment).
-        if let Some(hero) = &page.hero {
-            set_title_block(blocks, self.hero_html(page, hero));
-        }
         // A listing's cards are the project's other pages, which a document built on its own
         // does not have: like the navbar it also leaves out, the listing goes, with one note.
         let listings = if self.standalone && !page.listings.is_empty() {
@@ -1493,60 +1217,6 @@ impl Site {
         )
     }
 
-    // --- hero ---------------------------------------------------------------
-
-    /// Render a `hero:` landing header (eyebrow + headline + lead + CTA buttons)
-    /// into the framework's `.hero` primitive — no bespoke HTML on the page. The
-    /// headline falls back to the page `title:`. Replaces the title block.
-    fn hero_html(&self, page: &Page, hero: &HeroSpec) -> String {
-        let headline = hero
-            .headline
-            .clone()
-            .or_else(|| page.title.clone())
-            .unwrap_or_default();
-        let eyebrow = hero
-            .eyebrow
-            .as_deref()
-            .map(|e| format!("<div class=\"hero-eyebrow\">{}</div>", esc(e)))
-            .unwrap_or_default();
-        let lead = hero
-            .lead
-            .as_deref()
-            .map(|l| format!("<p class=\"hero-lead\">{}</p>", esc(l)))
-            .unwrap_or_default();
-        let actions = if hero.actions.is_empty() {
-            String::new()
-        } else {
-            let items: String = hero
-                .actions
-                .iter()
-                .map(|a| {
-                    let cls = if a.primary {
-                        "btn btn-primary btn-lg"
-                    } else {
-                        "btn btn-lg"
-                    };
-                    // Scheme-checked like a markdown link: `javascript:` is blanked.
-                    format!(
-                        "<a class=\"{cls}\" href=\"{}\">{}</a>",
-                        esc(render::safe_url(&a.href, false)),
-                        esc(&a.text)
-                    )
-                })
-                .collect();
-            format!("<div class=\"hero-actions\">{items}</div>")
-        };
-        let src = esc(&page.rel);
-        let headline = esc(&headline);
-        let inner = format!("{eyebrow}<h1>{headline}</h1>{lead}{actions}");
-        // The hero banner is type, not a figure. `hero.image:`/`image-alt:` were retired on
-        // 2026-08-02 and the two-column portrait layout they drove was deleted on
-        // 2026-08-08; this is byte-identical to the emission that predated the slot.
-        format!(
-            "<header class=\"hero\" data-block-id=\"tali-title-block\" data-tali-src=\"{src}\">{inner}</header>"
-        )
-    }
-
     // --- chrome -----------------------------------------------------------
 }
 
@@ -1574,26 +1244,6 @@ fn listing_block(id: String, cards_html: String) -> Block {
         html: cards_html,
         cell: None,
         nested: Vec::new(),
-    }
-}
-
-/// Set the page's title-block content to `html` (a `hero:` header): reuse
-/// the existing `tali-title-block` so source-mapping + diffing are preserved, or
-/// insert it at the top if the page has no title block.
-fn set_title_block(blocks: &mut Vec<Block>, html: String) {
-    match blocks.iter_mut().find(|b| b.id == "tali-title-block") {
-        Some(tb) => tb.html = html,
-        None => blocks.insert(
-            0,
-            Block {
-                id: "tali-title-block".to_string(),
-                sourcepos: String::new(),
-                source_file: None,
-                html,
-                cell: None,
-                nested: Vec::new(),
-            },
-        ),
     }
 }
 
@@ -1628,7 +1278,6 @@ pub(crate) mod tests {
         app_css: "_assets/app.css",
         katex_css: "_assets/katex.css",
         app_js: "_assets/app.js",
-        mermaid_js: "_assets/mermaid.js",
         jslibs_js: "_assets/jslibs.js",
         font_preload: "",
     };
@@ -1995,8 +1644,7 @@ pub(crate) mod tests {
     /// "newest first is the only order now, so delete the key" — but `parse_listing_spec`
     /// went on reading it until 2026-08-13, so `sort: "date asc"` really did reverse the
     /// cards while the tool said the key did not exist. The register entry cannot say the
-    /// parser stopped consuming it; this does (the sibling of
-    /// `parse_hero_ignores_the_retired_image_keys`).
+    /// parser stopped consuming it; this does.
     ///
     /// Both surfaces, because `feed_hosts` calls the same `collection`: a document claim is
     /// at least the author's to make, but the Atom feed's order is not, and it was coming
@@ -2312,7 +1960,6 @@ pub(crate) mod tests {
             app_css: "_assets/app.1.css",
             katex_css: "_assets/katex.2.css",
             app_js: "_assets/app.3.js",
-            mermaid_js: "_assets/mermaid.4.js",
             jslibs_js: "_assets/jslibs.5.js",
             font_preload: "_assets/font.6.woff2",
         };
@@ -2375,238 +2022,6 @@ pub(crate) mod tests {
         assert!(urls(&home).iter().any(|v| v == "_assets/app.1.css"));
         assert!(urls(&home).iter().any(|v| v == "blog.html"));
 
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    /// A three-page site whose `methods` page cross-references a figure defined in
-    /// `intro` — the smallest shape that exercises the xref registry's whole seam.
-    fn xref_site(tag: &str) -> std::path::PathBuf {
-        write_site(
-            tag,
-            &[
-                ("_site.yml", "title: B\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nWelcome.\n"),
-                (
-                    "intro.tmd",
-                    "---\ntitle: Intro\n---\n\n![The structure.](a.svg){#fig-structure}\n",
-                ),
-                (
-                    "methods.tmd",
-                    "---\ntitle: Methods\n---\n\n## Setup {#sec-setup}\n\n\
-                     Refines the overview from @fig-structure into steps.\n",
-                ),
-            ],
-        )
-    }
-
-    /// The other end of the same seam: the registry is filled ONLY in `discover`, so a warm
-    /// preview's cross-page numbers freeze at startup. Measured on a live server before this
-    /// existed: after inserting a figure above `fig-structure`, `intro.html` served
-    /// "Figure 2" while `methods.html` served "Figure 1" for the same figure — one
-    /// preview contradicting itself — and an anchor created after startup stayed unknown
-    /// forever, rendering as a dead same-page link.
-    #[test]
-    fn refresh_xrefs_reflects_a_renumber_and_a_new_anchor() {
-        use std::fs;
-        let root = xref_site("xref-refresh");
-        let mut site = Site::discover(&root);
-        assert_eq!(site.xref_targets["fig-structure"].number, "1");
-        assert!(!site.xref_targets.contains_key("fig-new"));
-
-        // Insert a figure ABOVE the referenced one: `fig-structure` becomes 2, and
-        // `fig-new` is an anchor the registry has never seen.
-        fs::write(
-            root.join("intro.tmd"),
-            "---\ntitle: Intro\n---\n\n![A new first.](a.svg){#fig-new}\n\n\
-             ![The structure.](a.svg){#fig-structure}\n",
-        )
-        .unwrap();
-        site.refresh_xrefs();
-        assert_eq!(
-            site.xref_targets["fig-structure"].number, "2",
-            "the renumber must reach the registry"
-        );
-        assert_eq!(
-            site.xref_targets.get("fig-new").map(|t| t.url.as_str()),
-            Some("intro.html"),
-            "an anchor born after startup must become resolvable"
-        );
-        // A dropped anchor must LEAVE the registry, or a stale target outlives its source
-        // and `@fig-structure` keeps resolving to a figure that no longer exists.
-        fs::write(
-            root.join("intro.tmd"),
-            "---\ntitle: Intro\n---\n\n![A new first.](a.svg){#fig-new}\n",
-        )
-        .unwrap();
-        site.refresh_xrefs();
-        assert!(
-            !site.xref_targets.contains_key("fig-structure"),
-            "a deleted anchor must not linger: {:?}",
-            site.xref_targets
-        );
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    /// The harvest renders every page on every save and keeps only the numbers and the
-    /// heading text, so a paragraph's math and a block's code are typeset for nothing: they
-    /// were most of a harvest render, and past a memo's capacity every save redid the whole
-    /// project's (10.7 s per save at 9,693 math expressions, audit 2026-09-24, F1). A
-    /// heading's math is still typeset, because its text names an unnumbered `@sec-` link.
-    /// Witnessed through the memos: what nothing typeset is not in them.
-    #[test]
-    fn the_harvest_numbers_a_page_without_typesetting_its_body_math() {
-        let root = write_site(
-            "harvest-math",
-            &[
-                ("_site.yml", "title: B\n"),
-                ("index.tmd", "# Preface\n\nSee @sec-probe.\n"),
-                (
-                    "one.tmd",
-                    "# One\n\n## The $x_{h7731}$ case {#sec-probe}\n\n\
-                     Body $y_{b7731}$ text.\n\n$$ z_{e7731} $$ {#eq-probe}\n\n\
-                     ```python\nprobe_7731 = 1\n```\n\n\
-                     ```{python}\n#| label: lst-probe\n#| lst-cap: A listing.\nlisted_7731 = 2\n```\n",
-                ),
-            ],
-        );
-        let mut site = Site::discover_registry(&root);
-        site.harvest_xref_numbers();
-        assert_eq!(site.xref_targets["eq-probe"].number, "1");
-        assert_eq!(site.xref_targets["lst-probe"].number, "1");
-        for code in ["probe_7731 = 1\n", "listed_7731 = 2\n"] {
-            assert!(
-                !crate::highlight::is_memoized(code, "python"),
-                "the harvest highlighted `{code}`, which only the served page shows"
-            );
-        }
-        assert!(
-            crate::math::is_memoized("x_{h7731}", false),
-            "a heading's math names its section, so the harvest typesets it"
-        );
-        for (latex, display) in [("y_{b7731}", false), ("z_{e7731}", true)] {
-            assert!(
-                !crate::math::is_memoized(latex, display),
-                "the harvest typeset `{latex}`, which only the served page shows"
-            );
-        }
-        // The title is what the served page's heading reads, math included.
-        let page = site.page("one.tmd").unwrap();
-        let src = std::fs::read_to_string(&page.input).unwrap();
-        let full =
-            render::render_document_scoped_with_site(&src, &root, Some(&site.render_defaults()));
-        assert_eq!(
-            site.xref_targets["sec-probe"].title,
-            xref::heading_titles(&full.blocks)["sec-probe"]
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Math the harvest leaves untypeset must not reach the KaTeX thread at all. Typesetting
-    /// the empty string in its place is still a request of the one thread KaTeX runs on, and
-    /// in a fresh process that request waits out the thread's QuickJS boot: the preview's
-    /// startup harvest did, on every page with body math, which was 17 ms of `docs/guide`'s
-    /// time to ready (audit 2026-09-24, WP20). Witnessed through the memo every request
-    /// fills; nothing in this crate's tests typesets an empty expression.
-    #[test]
-    fn the_harvest_asks_the_katex_thread_for_nothing() {
-        let root = write_site(
-            "harvest-no-katex",
-            &[
-                ("_site.yml", "title: B\n"),
-                ("index.tmd", "# Preface\n"),
-                (
-                    "one.tmd",
-                    "# One\n\nBody $y$ text.\n\n$$ z $$ {#eq-a}\n\n\
-                     \\begin{align}\nw\n\\end{align}\n",
-                ),
-            ],
-        );
-        let mut site = Site::discover_registry(&root);
-        site.harvest_xref_numbers();
-        assert_eq!(site.xref_targets["eq-a"].number, "1");
-        for display in [false, true] {
-            assert!(
-                !crate::math::is_memoized("", display),
-                "the harvest asked KaTeX to typeset an empty expression (display: {display})"
-            );
-        }
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// The harvest's render skips typesetting, so it must still agree with the served render
-    /// on everything the harvest keeps: every number and every heading title, on every page
-    /// of every project in the corpus.
-    #[test]
-    fn the_numbers_render_agrees_with_the_full_render_on_every_real_page() {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut roots = Vec::new();
-        let mut stack = vec![repo.join("corpus")];
-        while let Some(dir) = stack.pop() {
-            if dir.join("_site.yml").is_file() {
-                roots.push(dir.clone());
-            }
-            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
-                if entry.path().is_dir() {
-                    stack.push(entry.path());
-                }
-            }
-        }
-        let mut pages = 0;
-        for root in roots {
-            let site = Site::discover_registry(&root);
-            let defaults = site.render_defaults();
-            for page in &site.pages {
-                let Ok(src) = crate::includes::read_source(&page.input) else {
-                    continue;
-                };
-                let base = page.input.parent().unwrap();
-                let full = render::render_document_scoped_with_site(&src, base, Some(&defaults));
-                let numbers = render::render_numbers_scoped_with_site(&src, base, Some(&defaults));
-                assert_eq!(
-                    numbers.xref_numbers,
-                    full.xref_numbers,
-                    "{}",
-                    page.input.display()
-                );
-                assert_eq!(
-                    xref::heading_titles(&numbers.blocks),
-                    xref::heading_titles(&full.blocks),
-                    "{}",
-                    page.input.display()
-                );
-                pages += 1;
-            }
-        }
-        assert!(pages > 20, "only {pages} pages compared");
-    }
-
-    /// A refresh must be all-or-nothing about the numbers. The harvest renders EVERY page, so
-    /// a panic partway would otherwise leave the raw scan map behind — floats un-numbered
-    /// site-wide — and one bad page would silently strip the numbers off every good page's
-    /// cross-page refs. Stale-but-numbered beats un-numbered.
-    #[test]
-    fn a_refresh_that_cannot_complete_keeps_the_previous_registry() {
-        use std::fs;
-        let root = xref_site("xref-panic");
-        let mut site = Site::discover(&root);
-        assert_eq!(site.xref_targets["fig-structure"].number, "1");
-
-        // Make the harvest's render unreachable for every page (the sources are gone), which
-        // is the closest a test can get to "the pass did not complete" without a panic: the
-        // numbers it would re-derive are simply not there to find.
-        for p in ["index.tmd", "intro.tmd", "methods.tmd"] {
-            fs::remove_file(root.join(p)).unwrap();
-        }
-        site.refresh_xrefs();
-        // Unreadable sources mean the scan sees no anchors at all — the registry empties
-        // rather than keeping numbers it can no longer justify. What must NOT happen is a
-        // registry that still lists `fig-structure` with its number stripped to "".
-        if let Some(t) = site.xref_targets.get("fig-structure") {
-            assert!(
-                !t.number.is_empty(),
-                "a listed target must never lose its number: {t:?}"
-            );
-        }
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2761,7 +2176,6 @@ pub(crate) mod tests {
             app_css: "_assets/app.a.css",
             katex_css: "_assets/katex.b.css",
             app_js: "_assets/app.c.js",
-            mermaid_js: "_assets/mermaid.d.js",
             jslibs_js: "_assets/jslibs.e.js",
             font_preload: "",
         };
@@ -2775,45 +2189,6 @@ pub(crate) mod tests {
         assert!(
             !html.contains(MARKER_TOC_SPY),
             "toc-spy code must not be re-inlined: {html}"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn website_cross_page_sec_ref_names_its_heading() {
-        // A website has no section numbering, so a cross-page `@sec-` carries no number:
-        // `harvest_xref_numbers` must not fill the empty target with the render's flat
-        // per-page section counter.
-        let root = write_site(
-            "webxref",
-            &[
-                ("_site.yml", "title: Site\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n# Home\n\nSee @sec-topic elsewhere.\n",
-                ),
-                (
-                    "other.tmd",
-                    "---\ntitle: Other\n---\n\n# Other\n\n## A topic {#sec-topic}\n\nHi.\n",
-                ),
-            ],
-        );
-        let site = Site::discover(&root);
-        let (html, _) = render_page(&site, "index.tmd");
-        assert!(
-            html.contains("other.html#sec-topic"),
-            "cross-page @sec-topic should link to the other page: {html}"
-        );
-        // AN-5: "a bare Section" was the *other* half of the same defect. With no number
-        // to carry, the link named nothing at all and the sentence read "See Section
-        // elsewhere." It names its target instead — the information the number would
-        // have carried, in the form a website can supply it.
-        assert!(
-            html.contains(
-                "<a href=\"other.html#sec-topic\" class=\"tali-xref\">Section&nbsp;\u{201c}A \
-                 topic\u{201d}</a>"
-            ),
-            "an unnumbered cross-page @sec- must name its heading: {html}"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3540,34 +2915,6 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn discover_numbers_cross_page_figure_refs() {
-        let root = write_site(
-            "xrefharvest",
-            &[
-                ("_site.yml", "title: Site\n"),
-                (
-                    "a.tmd",
-                    "---\ntitle: Alpha\n---\n\nSee @fig-plot for the result.\n",
-                ),
-                (
-                    "b.tmd",
-                    "---\ntitle: Beta\n---\n\n![A scatter plot](plot.png){#fig-plot}\n",
-                ),
-            ],
-        );
-        // The source-scan knows fig-plot's PAGE but not its NUMBER (figure numbers exist
-        // only after render); `discover`'s harvest fills it, so the cross-page ref is
-        // numbered in the live preview too, not only in the static build.
-        let site = Site::discover(&root);
-        let html = site.render_page("a.tmd").unwrap();
-        assert!(
-            html.contains("<a href=\"b.html#fig-plot\" class=\"tali-xref\">Figure&nbsp;1</a>"),
-            "cross-page figure ref numbered after discover: {html}"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     /// The per-page cross-page link check the preview runs on every save judges only the
     /// page asked about, so a broken link is reported on the page that carries it and not
     /// on the page it points at. (It lived beside the preview's bridge module until that
@@ -3737,38 +3084,6 @@ pub(crate) mod tests {
             "{}",
             found("draft")
         );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// A duplicate label written below an `{{< include >}}` is reported at the line the
-    /// author wrote it on. The scan counted lines of the include-expanded buffer, so it
-    /// named a line past the end of a short page (leads xref.rs:72).
-    #[test]
-    fn a_duplicate_label_below_an_include_is_located_at_its_own_line() {
-        let part: String = (1..=20).map(|i| format!("filler {i}\n\n")).collect();
-        let root = write_site(
-            "dup-after-include",
-            &[
-                ("_site.yml", "title: T\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n## First {#sec-dup}\n",
-                ),
-                (
-                    "posts/one/index.tmd",
-                    "---\ntitle: One\n---\n\n{{< include _part.tmd >}}\n\n## Again {#sec-dup}\n",
-                ),
-                ("posts/one/_part.tmd", &part),
-            ],
-        );
-        let site = Site::discover(&root);
-        let dup = site
-            .warnings
-            .iter()
-            .map(loc)
-            .find(|l| l.contains("duplicate cross-reference label"))
-            .unwrap_or_else(|| panic!("the duplicate is reported: {:?}", site.warnings));
-        assert!(dup.starts_with("posts/one/index.tmd:7: "), "{dup}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

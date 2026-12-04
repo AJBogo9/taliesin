@@ -1,6 +1,5 @@
 ---
 title: "Methods"
-subtitle: "The dataset, the generating process, and the model diagnostics"
 description: "How the Q3 latency dataset is built, what each column means, and the residual diagnostics behind the fitted model."
 toc: true
 ---
@@ -85,12 +84,14 @@ for week in WEEKS:
 
 ## Model diagnostics {#sec-diagnostics}
 
-The readout fits `log(p95) ~ region + channel + week` by least squares in @sec-model:
-the model behind @tbl-coefs, and the reason @fig-p95 is read the way it is. Three
+The readout fits `log(p95) ~ region + channel + week` by least squares in
+[its model section](index.tmd#sec-model): the model behind
+[the coefficient table](index.tmd#tbl-coefs), and the reason
+[the p95 figure](index.tmd#fig-p95) is read the way it is. Three
 assumptions carry it, and the residuals are where they show.
 
 ```{python}
-#| include: false
+#| echo: false
 
 import matplotlib
 import matplotlib.pyplot as plt

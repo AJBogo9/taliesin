@@ -53,9 +53,9 @@ fn local_links_flag_missing_relative_target_only() {
 
 #[test]
 fn local_links_skip_xref_links() {
-    // A `@sec-`/`@fig-` cross-reference renders an `<a … data-tali-xref>`; it is
+    // A `@fig-` cross-reference renders an `<a … data-tali-xref>`; it is
     // validated by `validate_xrefs`, so the link checker must not double-flag it.
-    let doc = render_document("## Sec {#sec-a}\n\nSee @sec-a.\n");
+    let doc = render_document("![A](a.png){#fig-a}\n\nSee @fig-a.\n");
     let ws = validate_local_links(&doc.blocks, Path::new("."));
     assert!(msgs(&ws).is_empty(), "xref link must be skipped: {ws:?}");
 }
@@ -124,9 +124,10 @@ fn js_reactive_graph_flags_dangling_input() {
 /// never reported.
 #[test]
 fn js_reactive_graph_sees_cells_folded_into_a_container() {
-    // The producer is folded into a grid, the consumer is top level. Nothing is wrong here.
+    // The producer is folded into a container, the consumer is top level. Nothing is wrong
+    // here.
     let doc = render_document(
-        "::: {layout-ncol=2}\n```{js}\n//| viewof: n\nreturn html`<input type=range>`;\n```\n\n\
+        "::: {.column-page}\n```{js}\n//| viewof: n\nreturn html`<input type=range>`;\n```\n\n\
          Side.\n:::\n\n```{js}\n//| input: n\nreturn n * 2;\n```\n",
     );
     let m = msgs(&validate_js_reactive_graph(&doc.blocks));
@@ -316,27 +317,6 @@ fn a_define_in_a_display_fence_neither_defines_nor_suppresses() {
     }
 }
 
-/// The define bridge is a side channel, not visible output: the `<script type="tali-define">`
-/// blob survives `include: false`, so a define in an `include: false` cell still publishes
-/// its names. A keyword call defines them, so a typo beside one is still reported, and a
-/// splat still suppresses the check.
-#[test]
-fn an_include_false_define_still_publishes_its_names() {
-    for body in ["define(x=1)", "d = {\"x\": 1}\ndefine(**d)"] {
-        let fence = format!("```{{python}}\n#| include: false\n{body}\n```");
-        assert!(dangling_x_after(&fence).is_empty(), "for {body:?}");
-    }
-    let doc = render_document(
-        "```{python}\n#| include: false\ndefine(x=1)\n```\n\n\
-         ```{js}\n//| input: x, nope\nreturn x;\n```\n",
-    );
-    let m = msgs(&validate_js_reactive_graph(&doc.blocks));
-    assert!(
-        m.len() == 1 && m[0].contains("`nope`"),
-        "`x` is defined and `nope` is reported: {m:?}"
-    );
-}
-
 /// `obj.define(...)` is some object's method, not the kernel bridge.
 #[test]
 fn a_method_named_define_is_not_the_bridge() {
@@ -453,13 +433,13 @@ fn a11y_flags_heading_level_skip_mid_document() {
 /// The outline is every heading ELEMENT on the page, including those a `:::` container
 /// holds: a container is one block whose html carries its children, and the rule asked
 /// only about each block's root element. So an h2 -> h4 skip inside `::: {.foo}` was never
-/// reported, and an h3 in `.column-margin` was invisible, which made the h4 after it a
+/// reported, and an h3 in a container was invisible, which made the h4 after it a
 /// false "skips from h2 to h4". Each skip is located at its own heading.
 #[test]
 fn a11y_walks_every_heading_a_container_holds() {
     let doc = render_document(
         "## Two\n\n::: {.foo}\n#### Four inside\n:::\n\n## Two again\n\n\
-         ::: {.column-margin}\n### Three in margin\n:::\n\n#### Four after\n",
+         ::: {.column-page}\n### Three in a wide block\n:::\n\n#### Four after\n",
     );
     let ws = validate_a11y(&doc.blocks);
     let got: Vec<(String, Option<u32>)> = ws.iter().map(|w| (w.message.clone(), w.line)).collect();
@@ -557,21 +537,19 @@ fn a11y_clean_document_is_silent() {
     assert!(m.is_empty(), "a clean doc must be silent: {m:?}");
 }
 
-/// A page that inherits its project's `_site.yml` `bibliography:` is never told that no
-/// `bibliography:` is declared, even when every one of its citations fails to resolve (one
-/// typo in a one-citation post): the broken-citation warning is the true one, and the
-/// advice sent the author off to declare a file the project already declares (audit
-/// 2026-09-24, bibtex #8).
+/// Citations with no `bibliography:` get the advice. A page that declares one is left to
+/// that file's own diagnostics: the `broken citation` is the true one (audit 2026-09-24,
+/// bibtex #8).
 #[test]
-fn a_page_inheriting_the_project_bibliography_is_not_told_none_is_declared() {
-    let dir = Tmp::new("bib-inherit");
-    std::fs::write(
-        dir.0.join("_site.yml"),
-        "title: S\nbibliography: shared.bib\n",
-    )
-    .unwrap();
-    std::fs::write(dir.0.join("shared.bib"), "@misc{shared1, title={S}}\n").unwrap();
-    let src = "---\ntitle: P\n---\n\nSee [@shared2].\n";
+fn only_a_page_that_declares_no_bibliography_is_told_none_is_declared() {
+    let dir = Tmp::new("bib-none");
+    let src = "---\ntitle: P\n---\n\nSee [@k].\n";
+    let doc = crate::render::render_single_doc(src, &dir.0);
+    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks);
+    assert_eq!(w.len(), 1, "{:?}", msgs(&w));
+
+    std::fs::write(dir.0.join("refs.bib"), "@misc{k1, title={S}}\n").unwrap();
+    let src = "---\ntitle: P\nbibliography: refs.bib\n---\n\nSee [@k2].\n";
     let doc = crate::render::render_single_doc(src, &dir.0);
     assert!(
         doc.warnings
@@ -580,39 +558,8 @@ fn a_page_inheriting_the_project_bibliography_is_not_told_none_is_declared() {
         "the true diagnostic: {:?}",
         doc.warnings
     );
-    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks, &dir.0);
+    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks);
     assert!(w.is_empty(), "{:?}", msgs(&w));
-
-    // A project bibliography that yields nothing (here: not UTF-8) is no inheritance at all.
-    // Checked on its own, the page must not read clean: nothing else on this surface says
-    // why every reference is a raw key.
-    let unread = Tmp::new("bib-unread");
-    std::fs::write(
-        unread.0.join("_site.yml"),
-        "title: S\nbibliography: shared.bib\n",
-    )
-    .unwrap();
-    std::fs::write(
-        unread.0.join("shared.bib"),
-        b"@misc{shared2, title={M\xfcller}}\n",
-    )
-    .unwrap();
-    let doc = crate::render::render_single_doc(src, &unread.0);
-    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks, &unread.0);
-    assert_eq!(w.len(), 1, "{:?}", msgs(&w));
-    assert!(
-        w[0].message
-            .starts_with("citations are present but no `bibliography:`")
-            && w[0].message.contains("_site.yml"),
-        "{}",
-        w[0].message
-    );
-
-    // The control: a page with no bibliography anywhere still gets the advice.
-    let bare = Tmp::new("bib-none");
-    let doc = crate::render::render_single_doc(src, &bare.0);
-    let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks, &bare.0);
-    assert_eq!(w.len(), 1, "{:?}", msgs(&w));
 }
 
 // The bare-`@key` tests moved to `cite::tests` with the check itself, which now runs in
@@ -648,8 +595,8 @@ fn the_asset_check_reads_tags_not_a_substring_scan() {
             "<img alt=\"width > height\" src=\"case-a-missing.png\">\n\n",
             // Raw HTML is in the trust model: the author's quoting is theirs to choose.
             "<img src='case-b-missing.png'>\n\n",
-            // Script TEXT is not markup. The mermaid and Plot bundles every page inlines
-            // build `<img src="${e}">` out of string fragments exactly like this.
+            // Script TEXT is not markup: an inlined script can build `<img src="${e}">` out
+            // of string fragments exactly like this.
             "<script>\nfunction card(e) { return '<img src=\"' + e + '\">'; }\n</script>\n",
         ),
         &dir.0,

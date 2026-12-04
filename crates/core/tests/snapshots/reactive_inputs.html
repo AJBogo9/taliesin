@@ -11,33 +11,21 @@ lists the name in <code>//| input:</code> re-runs when the control changes, incl
 p.textContent = "k doubled (transitively) = " + tali.get("doubled");
 return p;
 </script></div>
-<p data-block-id="b-3941f083fd9f" data-sourcepos="26:1-26:78">A number, a checkbox, a text box, and a dropdown, each driving their own cell:</p>
-<div class="tali-input" data-block-id="b-463bbe9eb4f8" data-sourcepos="28:1-28:208"><label class="tali-input-label" for="tali-in-n">n</label><input id="tali-in-n" class="tali-input-control" data-tali-input="n" type="number" min="0" max="100" step="5" value="20"></div>
+<p data-block-id="b-7b8dd1bdf48e" data-sourcepos="26:1-26:55">A checkbox and a dropdown, each driving their own cell:</p>
+<div class="tali-input" data-block-id="b-24b4bf1e3dd3" data-sourcepos="28:1-28:189"><label class="tali-input-label" for="tali-in-on">enabled</label><input id="tali-in-on" class="tali-input-control" data-tali-input="on" type="checkbox" checked></div>
 
-<div data-block-id="b-6a43b3c7a5c4" data-sourcepos="30:1-35:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-6a43b3c7a5c4"></div><script type="application/tali-js" data-target="tali-js-b-6a43b3c7a5c4" data-inputs="n">const p = document.createElement("p");
-p.textContent = "n = " + tali.value("n");
-return p;
-</script></div>
-<div class="tali-input" data-block-id="b-24b4bf1e3dd3" data-sourcepos="37:1-37:189"><label class="tali-input-label" for="tali-in-on">enabled</label><input id="tali-in-on" class="tali-input-control" data-tali-input="on" type="checkbox" checked></div>
-
-<div data-block-id="b-6762b02f2098" data-sourcepos="39:1-44:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-6762b02f2098"></div><script type="application/tali-js" data-target="tali-js-b-6762b02f2098" data-inputs="on">const p = document.createElement("p");
+<div data-block-id="b-6762b02f2098" data-sourcepos="30:1-35:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-6762b02f2098"></div><script type="application/tali-js" data-target="tali-js-b-6762b02f2098" data-inputs="on">const p = document.createElement("p");
 p.textContent = tali.value("on") ? "enabled" : "disabled";
 return p;
 </script></div>
-<div class="tali-input" data-block-id="b-cdbdfcd09bea" data-sourcepos="46:1-46:186"><label class="tali-input-label" for="tali-in-q">query</label><input id="tali-in-q" class="tali-input-control" data-tali-input="q" type="text" value="hello"></div>
+<div class="tali-input" data-block-id="b-15476339010e" data-sourcepos="37:1-37:246"><label class="tali-input-label" for="tali-in-c">channel</label><select id="tali-in-c" class="tali-input-control" data-tali-input="c"><option>alpha</option><option selected>beta</option><option>gamma</option></select></div>
 
-<div data-block-id="b-18d81d7c8df2" data-sourcepos="48:1-53:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-18d81d7c8df2"></div><script type="application/tali-js" data-target="tali-js-b-18d81d7c8df2" data-inputs="q">const p = document.createElement("p");
-p.textContent = "query: " + tali.value("q");
-return p;
-</script></div>
-<div class="tali-input" data-block-id="b-15476339010e" data-sourcepos="55:1-55:246"><label class="tali-input-label" for="tali-in-c">channel</label><select id="tali-in-c" class="tali-input-control" data-tali-input="c"><option>alpha</option><option selected>beta</option><option>gamma</option></select></div>
-
-<div data-block-id="b-df15770ca45a" data-sourcepos="57:1-62:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-df15770ca45a"></div><script type="application/tali-js" data-target="tali-js-b-df15770ca45a" data-inputs="c">const p = document.createElement("p");
+<div data-block-id="b-df15770ca45a" data-sourcepos="39:1-44:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-df15770ca45a"></div><script type="application/tali-js" data-target="tali-js-b-df15770ca45a" data-inputs="c">const p = document.createElement("p");
 p.textContent = "channel: " + tali.value("c");
 return p;
 </script></div>
-<p data-block-id="b-4f513ba9f7ec" data-sourcepos="64:1-64:40">One cell reading several inputs at once:</p>
-<div data-block-id="b-69780b60edce" data-sourcepos="66:1-71:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-69780b60edce"></div><script type="application/tali-js" data-target="tali-js-b-69780b60edce" data-inputs="k,n,on">const p = document.createElement("p");
-p.textContent = `k=${tali.value("k")} n=${tali.value("n")} on=${tali.value("on")}`;
+<p data-block-id="b-4f513ba9f7ec" data-sourcepos="46:1-46:40">One cell reading several inputs at once:</p>
+<div data-block-id="b-89b67b4dc935" data-sourcepos="48:1-53:3" class="cell tali-js-cell"><div class="tali-js-out" id="tali-js-b-89b67b4dc935"></div><script type="application/tali-js" data-target="tali-js-b-89b67b4dc935" data-inputs="k,on">const p = document.createElement("p");
+p.textContent = `k=${tali.value("k")} on=${tali.value("on")}`;
 return p;
 </script></div>

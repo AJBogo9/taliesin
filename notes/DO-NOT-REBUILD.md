@@ -38,21 +38,6 @@ session to rediscover.
   did-you-mean misfires too (`thm` is exactly edit distance 2 from `tbl`). This was the open
   question under FA31; the seven theorem prefixes that used to paper over it for seven names went
   with it. Do not re-file "an unknown `@ref` should be diagnosed".
-- **The site-preview save is O(pages) and that is accepted, with an instrument (FA23, 2026-08-18;
-  re-measured 2026-09-24).** `refresh_xrefs` renders every page (numbers only: no math, no
-  highlighting) on every save that does not re-discover the project (a save is classified by
-  `site::discovery_digest`, what discovery reads of a page, not by its event kind): 3.0 ms for
-  `docs/guide` (16 pages) and 24 ms for the bench's synthetic 500-page book, wall clock across
-  cores. The remaining O(pages) term was costed again on 2026-08-27 and **cut a second
-  time**: content-hashing each page's harvest would make it flat, and is worth ~3 ms on the
-  largest project here against a cache field on `Site` whose key must cover source, includes,
-  chapter number and site defaults or it silently serves stale float numbers. Do not re-file it
-  without a project big enough to feel it.
-  `tools/live-edit-bench` carries the per-project row so the number cannot rot in prose,
-  and `docs/guide/using/choosing.tmd` states the scaling next to the one-document warm-edit
-  figure. NOT gated: a wall clock measures the machine, so it carries a date. The proposed
-  registry-diff gate was declined at current scale — the comment above `refresh_xrefs` records
-  two past bugs from gating that pass on the wrong signal.
 - **No backwards compatibility, ever — the author's standing ruling of 2026-08-17.** *"I have
   no previous users. I want to completely commit to all design decisions that I make with
   taliesin and then rewrite every single document to fit those decisions."* **Design every
@@ -194,7 +179,129 @@ was overruled; Atom shipped with autodiscovery).
 them:** `lsp_refs.rs` and `lsp_select.rs` (cut wave 10, 2026-08-09), the MCP server with its
 resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `features_cli.rs` (cut
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
-2026-08-08), `taliesin new` (cut 2026-08-17) and books (cut 2026-12-04).
+2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04), cross-page references
+(cut 2026-12-04), Mermaid diagrams (cut 2026-12-04), subtitles and page authors (cut
+2026-12-04), the `hero:` banner (cut 2026-12-04), `#| include` (cut 2026-12-04),
+`execute:` with `#| cache` (cut 2026-12-04), nav `right:`, footer `center:` and four social
+icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
+`warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04),
+`{layout-ncol=N}` (cut 2026-12-04), the `number` and `text` inputs (cut 2026-12-04), figure
+`width=`, `height=` and `dark=` (cut 2026-12-04), `code-fold: show` (cut 2026-12-04),
+`.column-margin` (cut 2026-12-04) and `@sec-` references (cut 2026-12-04).
+
+- **2026-12-04 `@sec-` references were cut** (owner ruling 2026-12-04: build the smallest
+  product; no blog page cites a section). `sec` is gone from `XREF_LABELS`, so `@sec-x` is
+  literal text that reports nothing, like any unknown prefix, and a heading's `{#sec-x}` is a
+  plain id that a `[text](#sec-x)` link reaches. Gone with it: the flat section numbering, the
+  hoisting of a heading's id onto a callout title, and `sec` in the editor's completion and
+  grammar. **Do not re-add numbered section references.**
+
+- **2026-12-04 `.column-margin` was cut** (owner ruling 2026-12-04: build the smallest
+  product; no blog page has one). A footnote is the margin note: it floats into the same
+  column, which is reserved only on a page that has one. A leftover `::: {.column-margin}` is
+  a custom-class div, silent and unstyled, like any class Taliesin does not own. Gone with it:
+  its CSS (the grid placement, the shared note typography, the print reset), its editor
+  completion and its half of the escapes page. **Do not re-add an authored margin aside.**
+
+- **2026-12-04 `code-fold: show` was cut** (owner ruling 2026-12-04: build the smallest
+  product; every folded cell on the blog uses `code-fold: true`). `true` is the one value that
+  folds, into a `<details>` that starts closed; `show` now leaves the listing unfolded, as any
+  other value always did. **Do not re-add a start-open fold.**
+
+- **2026-12-04 figure `width=`, `height=` and `dark=` were cut** (owner ruling 2026-12-04:
+  build the smallest product; no figure on any blog branch sets one). None is read: a figure is
+  its image at its intrinsic size (which the build still measures for `width`/`height`
+  attributes), one `<img>`, centred. Gone with them: the inline `style`, the
+  `tali-img-light`/`tali-img-dark` pair and its CSS, `corpus/media/themed-figure.tmd` and
+  `corpus/render-fixes/`. **Do not re-add a per-figure size or theme variant.**
+
+- **2026-12-04 the `number` and `text` input types were cut** (owner ruling 2026-12-04: build
+  the smallest product; the blog's one `{{< input >}}` page uses `slider`, `select` and
+  `checkbox`). Either is an unknown input type, diagnosed, and builds no control. A `{js}` cell
+  that wants another field builds it and binds it through `viewof`, as the Fourier post does.
+  `readValue` in `tali-js.js` lost its `number` branch with them. **Do not re-add an input
+  type no page uses.**
+
+- **2026-12-04 `{layout-ncol=N}` was cut** (owner ruling 2026-12-04: build the smallest
+  product; no branch of the blog writes one). A `layout-ncol` div is a plain div now, its
+  children stacked. It had replaced `.columns`/`.column` on 2026-08-02. Gone with it: the
+  grid arm of `render/divs.rs`, `.tali-layout` and the editor's one generic-div attribute (with
+  `DivScope::Generic`). `corpus/media/gallery.tmd` went with it. **Do not re-add a column
+  grid.**
+
+- **2026-12-04 the `tip` and `warning` callout kinds, callout `title=` and `collapse="false"`
+  were cut** (owner ruling 2026-12-04: build the smallest product; every blog callout on every
+  branch is `.callout-note`, titled by a leading `## ` heading, folded with `collapse="true"` or
+  not at all). `note` is the one kind; another kind renders with its class and the
+  unknown-kind diagnostic. A title is a leading heading, and only `collapse="true"` folds. The
+  `--tali-callout-tip`/`-warning` tokens stay: the status colours and `.tali-stderr` use them.
+  **Do not re-add a callout kind or a second way to title one.**
+
+- **2026-12-04 the project-wide `bibliography:` in `_site.yml` was cut** (owner ruling
+  2026-12-04: build the smallest product; ten blog posts cite, and each names its own
+  `references.bib`). It is an unknown config key, and a page that cites declares its own
+  `.bib`. Gone with it: `site/bibliography.rs` (`resolve_shared`, `shared_for_single_doc`,
+  `validate_shared_bibliography`), `Site::bibliography`, `SiteDefaults::bibliography`,
+  `Bibliography::overlay`, the "nothing in the project's `.bib` loaded" advice and
+  `corpus/shared-bib`. **Do not re-add a bibliography layer a page inherits.**
+
+- **2026-12-04 nav `right:`, footer `center:` and the x/twitter, mastodon, bluesky and email
+  icons were cut** (owner ruling 2026-12-04: build the smallest product; the blog's `_site.yml`,
+  the same on every branch, writes nav `left:`, footer `left:` and `right:`, and the github,
+  linkedin and rss icons). A cut section is an unknown section and a cut icon an unknown icon.
+  Gone with them: `Navbar::right`, `Footer::center` and the `.tali-nav-spacer` and
+  `.tali-foot-center` markup and CSS. **Do not re-add a chrome slot or an icon no site uses.**
+
+- **2026-12-04 `execute:` and `#| cache` were cut** (owner ruling 2026-12-04: build the smallest
+  product; no branch of the blog sets either). `execute:` is an unknown front-matter key and
+  `cache` an unknown cell option. Every cell a cold kernel runs without error is persisted to
+  `_freeze/`. A cell that reads a file the key cannot see picks up a changed file through
+  "Restart kernel" or `TALIESIN_NO_CACHE=1`. Gone with them: `EXECUTE_KEYS`,
+  `FrontMatter::exec_cache`, `Cell::cache`, `first_uncacheable` and `plan`'s
+  uncacheable-tail rules. **Do not re-add a per-cell or per-page cache opt-out.**
+
+- **2026-12-04 the `#| include` cell option was cut** (owner ruling 2026-12-04: build the
+  smallest product; no branch of the blog sets it). It is an unknown cell option. A setup cell
+  that prints nothing hides with `#| echo: false`, and a cell with output the reader should not
+  see does not belong on the page. Gone with it: the hidden-cell branches of the figure, table
+  and listing arms, `unreferenceable_hidden_label`, the executor's hidden-failure diagnostic,
+  the bridge-only `_freeze` entries and their `:hidden` key, and `Output::Bridge` (the `define()`
+  blob is ordinary rich output again). **Do not re-add a run-but-hide-everything option.**
+
+- **2026-12-04 the `hero:` banner was cut** (owner ruling 2026-12-04: build the smallest
+  product; the blog's home page dropped its `hero:` on 2026-10-29 and no branch sets one). `hero:`
+  is an unknown front-matter key. A landing page is a page: its title block, or
+  `title-block-style: none` and its own prose. Gone with it: `HeroSpec`, `HERO_KEYS`,
+  `HERO_ACTION_KEYS` and the action-key lint, the masthead CSS and the `btn-primary`/`btn-lg`
+  buttons. The outline `a.btn btn-outline-secondary btn-sm` stays: the blog's project pages
+  write it by hand. **Do not re-add a front-matter page header.**
+
+- **2026-12-04 subtitles and page-level authors were cut** (owner ruling 2026-12-04: build the
+  smallest product; no branch of the blog sets `subtitle:` or a page `author:`). Both are
+  unknown front-matter keys now. The byline, the Scholar `citation_author` tag and the feed's
+  `<author>` take the one trimmed name in `_site.yml`'s `author:`. Gone with them: `author.rs`
+  and its structured spelling (`name`, `affiliation`, `url`, `equal`, `contribution`), the list
+  spelling, the affiliation line, the equal-contribution note, the Author Contributions
+  appendix and their CSS. **Do not re-add per-page authors or an author schema.**
+
+- **2026-12-04 Mermaid diagrams were cut** (owner ruling 2026-12-04: build the smallest product;
+  no branch of the blog draws one). A `{mermaid}` cell or a ```` ```mermaid ```` fence is now a
+  plain highlighted code block, and `%%|` is no longer a cell-option prefix. Gone with it: the
+  vendored `mermaid.min.js` (3.5 MB), its loader, its four deliveries (inline, `--out` sibling,
+  `_assets/mermaid.<hash>.js`, the preview's `/_taliesin/mermaid.min.js` route),
+  `TALIESIN_MERMAID_URL`, the diagram CSS and the print-from-dark inversion. A diagram is an
+  image the author draws in a tool made for it. **Do not re-vendor a diagram engine.**
+
+- **2026-12-04 cross-page references were cut** (owner ruling 2026-12-04: build the smallest
+  product, and no reference in any blog branch crosses a page). An `@fig-`/`@tbl-`/`@eq-`/`@lst-`
+  resolves only on its own page (its includes count as the page); another page's anchor is a
+  broken reference. To point at another page's figure, write a link,
+  `[Figure 2](other.tmd#fig-x)`, which the cross-page link check validates. Gone with it: the
+  project-wide registry (`Site::xref_targets`), its source scan and numbers-only render harvest,
+  `refresh_xrefs` on every preview save, the moved-anchor rebuild, `discover_registry`,
+  `site/fanout.rs`, and the LSP's project anchor walk (go-to-definition and hover now reach the
+  page and its partials only). An executed caption's `@ref` resolves against the page's own
+  numbers (`cite::resolve_xref_markers`). **Do not re-add a project-wide reference registry.**
 
 - **2026-12-04 books were cut** (owner ruling 2026-11-27: only the blog, a website, is real).
   `chapters:` is an unknown `_site.yml` key, every project is a website that builds to `_site/`,

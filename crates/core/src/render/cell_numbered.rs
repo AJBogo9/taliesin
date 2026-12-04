@@ -53,7 +53,7 @@ pub fn markdown_fragment(md: &str) -> String {
 /// This is the ONE part of a caption the tool wrote; everything after the colon is the
 /// author's own sentence. Without the wrapper the two are one flat string and CSS cannot
 /// set the number upright against the italic sentence beside it. Shared by the figure,
-/// listing, mermaid and `{js}`-figure emitters here and by the executed-table captions in
+/// listing and `{js}`-figure emitters here and by the executed-table captions in
 /// `crates/server`.
 pub fn caption_label(label: &str, num: &str) -> String {
     format!("<span class=\"tali-caption-label\">{label}&nbsp;{num}</span>")
@@ -61,7 +61,7 @@ pub fn caption_label(label: &str, num: &str) -> String {
 
 /// A numbered figure/listing/table caption: the label span, with `": <caption>"` appended
 /// (rendered as inline markdown) when a non-empty caption is given. THE caption function:
-/// the figure, listing, mermaid and `{js}`-figure emitters here and the executed figure and
+/// the figure, listing and `{js}`-figure emitters here and the executed figure and
 /// table captions in `crates/server` all go through it, so one `fig-cap:` renders the same
 /// whatever kind of cell carries it.
 pub fn numbered_caption(label: &str, num: &str, caption: Option<&str>) -> String {
@@ -192,8 +192,7 @@ pub(super) fn emit_code_listing(
     // `code-fold` collapses the listing's source behind its summary.
     let code_html = match fold {
         Some(f) => format!(
-            "<details class=\"tali-code-fold\"{}>{}<pre><code{class}>{code_html}</code></pre></details>",
-            if f.open { " open" } else { "" },
+            "<details class=\"tali-code-fold\">{}<pre><code{class}>{code_html}</code></pre></details>",
             f.summary_html(),
         ),
         None => format!("<pre><code{class}>{code_html}</code></pre>"),

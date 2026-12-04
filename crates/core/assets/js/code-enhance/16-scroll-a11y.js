@@ -55,12 +55,7 @@
   var roots = [];
   /** @param {ParentNode | null} [root] */
   function scan(root) {
-    (root || document).querySelectorAll('pre, table').forEach(function (el) {
-      // A mermaid diagram gets its own `overflow-x: auto` in base.css and is skipped
-      // here to avoid double-tagging it; only tag the actual scroll box.
-      if (el.classList && el.classList.contains('mermaid')) return;
-      sync(el);
-    });
+    (root || document).querySelectorAll('pre, table').forEach(sync);
   }
   var raf = 0;
   function onResize() {

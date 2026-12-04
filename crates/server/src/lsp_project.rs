@@ -1,36 +1,26 @@
-//! What the enclosing `_site.yml` project contains, for the editor surfaces that reach past
-//! the open buffer: cross-file go-to-definition and hover, the buffer lint's page registry,
-//! and `siteMap`.
+//! What the editor reads past the open buffer: the enclosing `_site.yml` project's page
+//! registry (the buffer lint and `siteMap`), behind a stat-validated memo, and the anchors one
+//! page defines, located in the file the author wrote them in (go-to-definition into a
+//! partial).
 //!
-//! **Why a walk behind a memo, and not an index.** Every consumer of the anchor walk fires on
-//! a *user gesture* (F12, a hover), never per keystroke, so none of them needs a live index.
-//! An index would put file watching, invalidation and background state into a component
-//! whose statelessness is why it is reliable. Instead the
-//! walk is cached and validated by `stat`ing every page and comparing `(mtime, len)`: a stat
-//! is orders of magnitude cheaper than the read-plus-parse it guards, and the failure mode is
-//! "re-walked when it need not have", never "served stale data".
-//!
-//! The per-keystroke diagnostic path does NOT use [`ProjectCache`]. It uses [`SiteCache`]
-//! below, which is the same stat-validated shape holding a different thing (the page
-//! registry) for a caller with the opposite cost profile; see the note there for what it
-//! holds and why.
+//! **Why a memo, and not an index.** The registry is read on every keystroke, and a file
+//! watcher would put invalidation and background state into a component whose statelessness
+//! is why it is reliable. Instead the registry is cached and validated by `stat`ing every
+//! page and comparing `(mtime, len)`: a stat is orders of magnitude cheaper than the
+//! read-plus-parse it guards, and the failure mode is "rebuilt when it need not have been",
+//! never "served stale data".
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// A cross-reference target defined somewhere in the project.
-pub(crate) struct ProjectAnchor {
+/// A cross-reference anchor one page defines, located where the author wrote it.
+pub(crate) struct PageAnchor {
     pub id: String,
-    /// The file the author wrote the anchor in — the page, or the `{{< include >}}` partial
+    /// The file the author wrote the anchor in: the page, or the `{{< include >}}` partial
     /// when the anchor lives there. Always paired with a line in THAT file's numbering.
     pub path: PathBuf,
     /// 0-based line of the defining site, in `path`'s own numbering (see [`origin_of`]).
     pub line: u32,
-}
-
-/// One walk's result.
-pub(crate) struct ProjectScan {
-    pub anchors: Vec<ProjectAnchor>,
 }
 
 /// What a page looked like when it was last walked: enough to notice an edit without
@@ -60,8 +50,8 @@ impl<T> StatMemo<T> {
         }
     }
 
-    /// Builds actually performed. Read by `an_unchanged_project_is_not_re_walked` and
-    /// `an_unchanged_project_is_not_re_discovered`; without it a memo that always missed would
+    /// Builds actually performed. Read by `an_unchanged_project_is_not_re_discovered`;
+    /// without it a memo that always missed would
     /// still pass every correctness test.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn builds(&self) -> usize {
@@ -69,10 +59,7 @@ impl<T> StatMemo<T> {
     }
 
     /// The value for `page`'s enclosing project, or `None` when no `_site.yml` sits above it.
-    ///
-    /// Uses the `.git`-crossing walk. The squiggles ([`SiteCache`]) and F12 ([`ProjectCache`])
-    /// both find a page's project here, so neither can resolve a reference the other cannot
-    /// for want of a project.
+    /// Uses the `.git`-crossing walk.
     pub(crate) fn get(&mut self, page: &Path) -> Option<&T> {
         let root = taliesin_core::site::enclosing_site_root_across_git(page.parent()?)?;
         let stamps = stamps_for(&root);
@@ -89,29 +76,13 @@ impl<T> StatMemo<T> {
     }
 }
 
-/// The project's cross-reference anchors ([`ProjectScan`]), for go-to-definition and hover.
-pub(crate) type ProjectCache = StatMemo<ProjectScan>;
-
-impl ProjectCache {
-    pub(crate) fn new() -> Self {
-        Self::with(walk)
-    }
-}
-
-/// The enclosing project's page registry ([`taliesin_core::Site::discover_registry`]),
-/// memoized the same way and for the opposite reason to [`ProjectCache`].
-///
-/// This one **does** sit on the per-keystroke diagnostic path, which is exactly why it has to
-/// exist. Making the editor's buffer lint site-aware needs the page registry: only it knows
-/// that `b.html` is a real page and whether the buffer is one, and it is what `siteMap`
-/// answers from. The registry is all it holds. A full `Site::discover` also builds the
-/// cross-reference numbers by rendering every page, and nothing here reads them; a save of
-/// any page misses this memo, so every save paid that pass with the server answering
-/// nothing meanwhile (audit 2026-09-24, F2).
+/// The enclosing project's page registry ([`taliesin_core::Site::discover`]). It sits on the
+/// per-keystroke diagnostic path: only the registry knows that `b.html` is a real page and
+/// whether the buffer is one, and it is what `siteMap` answers from.
 ///
 /// Validated by the same `(mtime, len)` stamps, so an edit to any page in the project (or to
 /// `_site.yml`) rebuilds it and nothing serves a stale registry. The buffer being edited is
-/// *not* read from disk — `validate_cross_page_links_for_src` takes the live text — so the
+/// *not* read from disk (`validate_cross_page_links_for_src` takes the live text), so the
 /// author's own unsaved typing never invalidates this.
 pub(crate) type SiteCache = StatMemo<taliesin_core::Site>;
 
@@ -123,7 +94,7 @@ impl SiteCache {
     ///
     /// `DraftMode::Exclude` matches `build --check-only`, the parity this whole path claims.
     pub(crate) fn new() -> Self {
-        Self::with(taliesin_core::Site::discover_registry)
+        Self::with(taliesin_core::Site::discover)
     }
 }
 
@@ -173,44 +144,31 @@ fn stamps_for(root: &Path) -> Vec<Stamp> {
         .collect()
 }
 
-/// Read every page once and collect the project's cross-reference anchors. Includes are
-/// resolved first, so an anchor authored in an `_includes/` partial is found through whichever
-/// page includes it, exactly as the render pipeline and the registry's target scan do, and
-/// is then located back to the partial itself by [`origin_of`], because that is where the
-/// author has to go to change it.
-fn walk(root: &Path) -> ProjectScan {
-    let mut inputs = Vec::new();
-    taliesin_core::site::collect_pages(root, &mut inputs);
+/// The cross-reference anchors `page` defines in `text` (its live buffer), its includes
+/// resolved first, so an anchor authored in an `_includes/` partial is found as the render
+/// finds it, then located back to the partial by [`origin_of`], because that is where the
+/// author has to go to change it. First definition wins, as in the render.
+pub(crate) fn page_anchors(page: &Path, text: &str) -> Vec<PageAnchor> {
+    let base = page.parent().unwrap_or_else(|| Path::new("."));
+    // The source map is kept, not discarded: `anchor_sites` counts lines in the EXPANDED
+    // buffer, which is the page's own numbering only until the first `{{< include >}}`
+    // shifts everything below it.
+    let (src, origins) = taliesin_core::includes::resolve(text, base);
+    let mut seen = std::collections::HashSet::new();
     let mut anchors = Vec::new();
-    let mut seen: HashMap<String, ()> = HashMap::new();
-
-    for input in inputs {
-        let Ok(raw) = std::fs::read_to_string(&input) else {
-            continue;
-        };
-        let base = input.parent().unwrap_or_else(|| Path::new("."));
-        // The source map is kept, not discarded: `anchor_sites` counts lines in the
-        // EXPANDED buffer, which is the page's own numbering only until the first
-        // `{{< include >}}` shifts everything below it.
-        let (src, origins) = taliesin_core::includes::resolve(&raw, base);
-
-        for (id, buffer_line, _) in crate::lsp_nav::anchor_sites(&src) {
-            // First definition wins project-wide, matching `scan_xref_targets`. Two owners of
-            // "which page defines `fig-x`" that disagreed would send F12 somewhere the built
-            // page does not link to.
-            if seen.insert(id.clone(), ()).is_none() {
-                let (path, line) = origin_of(&input, base, &origins, buffer_line as usize + 1);
-                anchors.push(ProjectAnchor {
-                    id,
-                    path,
-                    // The source map reports a 1-based line; everything on the LSP wire
-                    // is 0-based.
-                    line: line.saturating_sub(1) as u32,
-                });
-            }
+    for (id, buffer_line, _) in crate::lsp_nav::anchor_sites(&src) {
+        if seen.insert(id.clone()) {
+            let (path, line) = origin_of(page, base, &origins, buffer_line as usize + 1);
+            anchors.push(PageAnchor {
+                id,
+                path,
+                // The source map reports a 1-based line; everything on the LSP wire is
+                // 0-based.
+                line: line.saturating_sub(1) as u32,
+            });
         }
     }
-    ProjectScan { anchors }
+    anchors
 }
 
 /// Map a 1-based **buffer** line of `page`'s expanded source back to the file and 1-based
@@ -257,95 +215,23 @@ mod tests {
         dir
     }
 
-    /// A two-page project: `index.tmd` defines `fig-one` and references `sec-two`;
-    /// `ch/two.tmd` defines `sec-two` and references `fig-one` and a dangling `fig-gone`.
+    /// A two-page project: `index.tmd` defines `fig-one` and references `fig-two`;
+    /// `ch/two.tmd` defines `fig-two` and references `fig-one` and a dangling `fig-gone`.
     fn fixture(name: &str) -> PathBuf {
         let root = scratch(name);
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         std::fs::create_dir_all(root.join("ch")).unwrap();
         std::fs::write(
             root.join("index.tmd"),
-            "# Index\n\n![p](i.png){#fig-one}\n\nSee @sec-two.\n",
+            "# Index\n\n![p](i.png){#fig-one}\n\nSee @fig-two.\n",
         )
         .unwrap();
         std::fs::write(
             root.join("ch/two.tmd"),
-            "# Two {#sec-two}\n\n## Deeper\n\nSee @fig-one and @fig-gone.\n",
+            "# Two\n\n![t](t.png){#fig-two}\n\n## Deeper\n\nSee @fig-one and @fig-gone.\n",
         )
         .unwrap();
         root
-    }
-
-    #[test]
-    fn a_document_outside_any_site_project_scans_to_nothing() {
-        let dir = scratch("solo");
-        let solo = dir.join("solo.tmd");
-        std::fs::write(&solo, "# Solo\n").unwrap();
-        let mut cache = ProjectCache::new();
-        assert!(
-            cache.get(&solo).is_none(),
-            "a standalone document has no project; every consumer must fall back silently"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_walk_finds_the_same_project_the_diagnostics_do() {
-        // The diagnostics' registry (`SiteCache`) and F12's scan (`ProjectCache`) answer
-        // "what project is this page in" for the same editor, and they must answer it
-        // identically: a page whose project one finds and the other does not resolves a
-        // cross-page reference in the squiggle but not under F12. A `.git` between the page
-        // and its `_site.yml` is where the walks can differ, so that is the fixture.
-        let base = scratch("gitboundary");
-        let inner = base.join("repo");
-        std::fs::create_dir_all(inner.join(".git")).unwrap();
-        std::fs::write(base.join("_site.yml"), "title: t\n").unwrap();
-        std::fs::write(base.join("other.tmd"), "# Other {#sec-other}\n").unwrap();
-        let page = inner.join("page.tmd");
-        std::fs::write(&page, "See @sec-other.\n").unwrap();
-
-        let mut sites = SiteCache::new();
-        let site = sites
-            .get(&page)
-            .expect("precondition: the diagnostic path sees across the `.git` boundary");
-        assert!(site.xref_targets.contains_key("sec-other"));
-
-        let mut cache = ProjectCache::new();
-        let scan = cache
-            .get(&page)
-            .expect("the project walk must find the same project the diagnostics did");
-        assert!(scan.anchors.iter().any(|a| a.id == "sec-other"));
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn the_walk_collects_anchors_across_every_page() {
-        let root = fixture("collect");
-        let mut cache = ProjectCache::new();
-        let scan = cache.get(&root.join("index.tmd")).unwrap();
-
-        let mut ids: Vec<&str> = scan.anchors.iter().map(|a| a.id.as_str()).collect();
-        ids.sort_unstable();
-        assert_eq!(ids, vec!["fig-one", "sec-two"], "anchors from BOTH pages");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn an_anchor_carries_the_page_and_line_that_define_it() {
-        let root = fixture("locate");
-        let mut cache = ProjectCache::new();
-        let scan = cache.get(&root.join("index.tmd")).unwrap();
-        let a = scan.anchors.iter().find(|a| a.id == "sec-two").unwrap();
-        assert!(a.path.ends_with("ch/two.tmd"));
-        assert_eq!(a.line, 0, "0-based line of the defining heading");
-
-        // A definition that is NOT on line 1, so an off-by-one cannot pass by coincidence.
-        let f = scan.anchors.iter().find(|a| a.id == "fig-one").unwrap();
-        assert_eq!(
-            f.line, 2,
-            "`{{#fig-one}}` sits on the third line of index.tmd"
-        );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// An anchor's recorded location must be in the AUTHOR's coordinate system, not the
@@ -364,28 +250,28 @@ mod tests {
         // Five lines, so the shift is unmistakable and no off-by-one can pass by luck.
         std::fs::write(
             root.join("_includes/intro.tmd"),
-            "Some intro prose.\n\n## Included {#sec-included}\n\nMore prose.\n",
+            "Some intro prose.\n\n![Included](inc.png){#fig-included}\n\nMore prose.\n",
         )
         .unwrap();
         std::fs::write(
             root.join("chapter.tmd"),
-            "# Chapter {#sec-chapter}\n\n{{< include _includes/intro.tmd >}}\n\n\
-             ## After {#sec-after}\n",
+            "![Chapter](c.png){#fig-chapter}\n\n{{< include _includes/intro.tmd >}}\n\n\
+             ![After](a.png){#fig-after}\n",
         )
         .unwrap();
 
-        let mut cache = ProjectCache::new();
-        let scan = cache.get(&root.join("chapter.tmd")).unwrap();
-        let at = |id: &str| scan.anchors.iter().find(|a| a.id == id).unwrap();
+        let page = root.join("chapter.tmd");
+        let anchors = page_anchors(&page, &std::fs::read_to_string(&page).unwrap());
+        let at = |id: &str| anchors.iter().find(|a| a.id == id).unwrap();
 
         // Above the include: unchanged, and the control that proves the fixture is walked.
-        let before = at("sec-chapter");
+        let before = at("fig-chapter");
         assert!(before.path.ends_with("chapter.tmd"));
         assert_eq!(before.line, 0, "an anchor above the include is untouched");
 
         // Below it: the partial is five lines where the directive was one, so the buffer
         // line is 9 while the author's is 5.
-        let after = at("sec-after");
+        let after = at("fig-after");
         assert!(
             after.path.ends_with("chapter.tmd"),
             "an anchor written in the page belongs to the page: {}",
@@ -393,12 +279,12 @@ mod tests {
         );
         assert_eq!(
             after.line, 4,
-            "`## After` is the 5th line of chapter.tmd (0-based 4); a buffer line would be 8"
+            "`fig-after` is on the 5th line of chapter.tmd (0-based 4); a buffer line would be 8"
         );
 
         // Inside it: the anchor belongs to the partial that defines it, at the partial's
         // own line. Naming the page here would be a real, openable file at a wrong line.
-        let inside = at("sec-included");
+        let inside = at("fig-included");
         assert!(
             inside.path.ends_with("_includes/intro.tmd"),
             "an anchor authored in a partial must resolve to the partial: {}",
@@ -406,13 +292,13 @@ mod tests {
         );
         assert_eq!(
             inside.line, 2,
-            "`## Included` is the 3rd line of the partial (0-based 2)"
+            "`fig-included` is on the 3rd line of the partial (0-based 2)"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The same property over a real project instead of a fixture: every anchor the walk
-    /// records must actually be written at the file and line it names.
+    /// The same property over a real page instead of a fixture: every anchor recorded must
+    /// actually be written at the file and line it names.
     ///
     /// `corpus/single-page-report` is the shape that motivated this: seven
     /// `{{< include >}}`s, with three `{#fig-}` anchors inside the third partial, and cells
@@ -422,12 +308,9 @@ mod tests {
     fn every_recorded_anchor_is_written_where_the_walk_says_it_is() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../corpus/single-page-report");
-        let mut cache = ProjectCache::new();
-        let scan = cache
-            .get(&root.join("index.tmd"))
-            .expect("the corpus report is a project");
+        let page = root.join("index.tmd");
         let mut checked = 0;
-        for a in &scan.anchors {
+        for a in &page_anchors(&page, &std::fs::read_to_string(&page).unwrap()) {
             let body = std::fs::read_to_string(&a.path).unwrap_or_default();
             let line = body.lines().nth(a.line as usize).unwrap_or("");
             let label = taliesin_core::render::option_directive(line)
@@ -445,22 +328,21 @@ mod tests {
         assert!(checked > 0, "no anchor in the report to check");
     }
 
-    /// The walk takes what defines an anchor on the built page (audit 2026-09-24, scanners
-    /// #6c): a cell's `#| label:` too, which the diagnostics already resolved across pages
-    /// while F12 found nothing, and never an anchor shown in a sample, commented out or in
-    /// indented code.
+    /// A page's anchors are what defines one on the built page (audit 2026-09-24, scanners
+    /// #6c): a cell's `#| label:` too, and never an anchor shown in a sample, commented out
+    /// or in indented code.
     #[test]
-    fn the_walk_takes_cell_labels_and_skips_what_the_page_does_not_define() {
+    fn a_page_defines_its_cell_labels_and_nothing_it_only_shows() {
         let root = scratch("defines");
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         std::fs::write(
             root.join("two.tmd"),
             [
-                "# Two {#sec-two}",
+                "![Two](t.png){#fig-two}",
                 "",
-                "<!-- ## Old {#sec-old} -->",
+                "<!-- ![Old](o.png){#fig-old} -->",
                 "",
-                "    ## Indented {#sec-indented}",
+                "    ![Indented](i.png){#fig-indented}",
                 "",
                 "```markdown",
                 "#| label: fig-shown",
@@ -474,92 +356,11 @@ mod tests {
             .join("\n"),
         )
         .unwrap();
-        std::fs::write(root.join("one.tmd"), "See @fig-cell.\n").unwrap();
-        let mut cache = ProjectCache::new();
-        let scan = cache.get(&root.join("one.tmd")).unwrap();
-        let mut got: Vec<(&str, u32)> = scan
-            .anchors
-            .iter()
-            .map(|a| (a.id.as_str(), a.line))
-            .collect();
+        let page = root.join("two.tmd");
+        let anchors = page_anchors(&page, &std::fs::read_to_string(&page).unwrap());
+        let mut got: Vec<(&str, u32)> = anchors.iter().map(|a| (a.id.as_str(), a.line)).collect();
         got.sort_unstable();
-        assert_eq!(got, [("fig-cell", 11), ("sec-two", 0)]);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn the_memo_re_walks_when_a_page_changes_on_disk() {
-        // The one test that must not be vacuous: this memo is what the design chose INSTEAD
-        // of a file watcher, so its invalidation is the whole risk.
-        let root = fixture("invalidate");
-        let probe = root.join("index.tmd");
-        let mut cache = ProjectCache::new();
-        assert!(
-            !cache
-                .get(&probe)
-                .unwrap()
-                .anchors
-                .iter()
-                .any(|a| a.id == "fig-late")
-        );
-
-        // Rewrite a page with a longer body, so both mtime and length differ.
-        std::fs::write(
-            root.join("ch/two.tmd"),
-            "# Two {#sec-two}\n\n## Deeper\n\nSee @fig-one.\n\n![q](q.png){#fig-late}\n",
-        )
-        .unwrap();
-
-        assert!(
-            cache
-                .get(&probe)
-                .unwrap()
-                .anchors
-                .iter()
-                .any(|a| a.id == "fig-late"),
-            "the memo served a stale scan after a page changed on disk"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_new_page_appearing_invalidates_the_memo() {
-        // Length and mtime of the EXISTING pages are unchanged here, so a memo keyed only on
-        // the pages it already knew would miss this entirely.
-        let root = fixture("newpage");
-        let probe = root.join("index.tmd");
-        let mut cache = ProjectCache::new();
-        cache.get(&probe).unwrap();
-
-        std::fs::write(root.join("three.tmd"), "# Three {#sec-three}\n").unwrap();
-        assert!(
-            cache
-                .get(&probe)
-                .unwrap()
-                .anchors
-                .iter()
-                .any(|a| a.id == "sec-three"),
-            "a page added to the project must invalidate the memo"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn an_unchanged_project_is_not_re_walked() {
-        // The other half: if this never hits, the memo is decoration and every gesture pays
-        // a full walk.
-        let root = fixture("memo");
-        let probe = root.join("index.tmd");
-        let mut cache = ProjectCache::new();
-        cache.get(&probe).unwrap();
-        let first = cache.builds();
-        cache.get(&probe).unwrap();
-        assert_eq!(
-            cache.builds(),
-            first,
-            "a second get on an unchanged project re-walked"
-        );
-        assert_eq!(first, 1, "the first get must actually have walked");
+        assert_eq!(got, [("fig-cell", 11), ("fig-two", 0)]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -591,48 +392,19 @@ mod tests {
             2,
             "a page added to the project must invalidate the site memo"
         );
-        let _ = std::fs::remove_dir_all(&root);
-    }
 
-    /// The page registry is all the LSP reads from its project (audit 2026-09-24, F2):
-    /// `page_for_input`, the cross-page link check and `siteMap` read pages, config and
-    /// drafts, never the cross-reference numbers. Discovering those renders every page, and
-    /// a save of any page misses this memo, so every save paid a whole-project render pass
-    /// (the LSP answering nothing meanwhile). The cache holds the registry the full
-    /// discovery would, and nothing else.
-    #[test]
-    fn the_site_cache_holds_the_registry_without_rendering_a_page() {
-        let root = fixture("registry");
-        std::fs::write(root.join("draft.tmd"), "---\ndraft: true\n---\n# D\n").unwrap();
-        let mut cache = SiteCache::new();
-        let site = cache
-            .get(&root.join("index.tmd"))
-            .expect("the fixture is a project");
-        let full = taliesin_core::Site::discover(&root);
-        let rels = |s: &taliesin_core::Site| -> Vec<(String, String)> {
-            s.pages
-                .iter()
-                .map(|p| (p.rel.clone(), p.url.clone()))
-                .collect()
-        };
-        assert_eq!(rels(site), rels(&full));
-        assert_eq!(site.excluded_drafts, full.excluded_drafts);
-        assert_eq!(site.warnings, full.warnings);
-        // No render pass: the targets carry no numbers (the harvest render is what numbers
-        // them). Which targets exist does come from the source, so the buffer lint can tell
-        // a valid cross-page reference from a broken one.
-        assert!(
-            site.xref_targets.values().all(|t| t.number.is_empty()),
-            "no render pass: numbered targets {:?}",
-            site.xref_targets
-                .iter()
-                .filter(|(_, t)| !t.number.is_empty())
-                .map(|(k, _)| k)
-                .collect::<Vec<_>>()
+        // An existing page rewritten with a longer body, so both mtime and length differ.
+        std::fs::write(
+            root.join("ch/two.tmd"),
+            "# Two\n\n![t](t.png){#fig-two}\n\n## Deeper\n\nSee @fig-one.\n\n![q](q.png){#fig-late}\n",
+        )
+        .unwrap();
+        cache.get(&probe).unwrap();
+        assert_eq!(
+            cache.builds(),
+            3,
+            "a page changed on disk must invalidate the site memo"
         );
-        let mut ids: Vec<&String> = site.xref_targets.keys().collect();
-        ids.sort();
-        assert_eq!(ids, ["fig-one", "sec-two"], "every target the pages define");
         let _ = std::fs::remove_dir_all(&root);
     }
 

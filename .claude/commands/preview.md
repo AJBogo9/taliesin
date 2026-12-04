@@ -14,8 +14,7 @@ Preview and verify a `.tmd` document end to end. Steps:
    from `http://127.0.0.1:4388/`.
 4. Verify in the browser with the chrome-devtools MCP (`mcp__chrome-devtools__*`, never the
    plugin's twins), or with the `chrome-devtools` CLI when it takes more than two steps:
-   open the page, wait about 1.5 s for the client to mount and mermaid diagrams to render,
-   then take a viewport screenshot.
+   open the page, wait about 1.5 s for the client to mount, then take a viewport screenshot.
 5. Report: any console errors, any failed network requests, and any diagnostics the
    preview shows. `{python}` cells need a Python with `ipykernel` (a project `.venv` is
    found on its own, or set `TALIESIN_PYTHON`); without one they render as source and the

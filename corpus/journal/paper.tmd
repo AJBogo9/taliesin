@@ -1,0 +1,8 @@
+---
+title: "On the Analytical Engine"
+date: 2026-03-09
+bibliography: refs.bib
+---
+
+A worked publication page. It sets a `date:` and a `bibliography:`, so it carries the
+site's byline and its own citations [@lovelace1843].

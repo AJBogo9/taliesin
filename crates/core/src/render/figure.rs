@@ -1,5 +1,5 @@
 //! Standalone-image figures: detect an image-only paragraph as a `<figure>`,
-//! emit the numbered figure / figcaption, and the mermaid-diagram variant.
+//! emit the numbered figure / figcaption.
 //! Split out of the render module; `use super::*` reaches the shared AST types
 //! and helpers (AstNode, NodeValue, emit_children, parse_attrs, html escaping).
 
@@ -70,7 +70,8 @@ pub(super) fn figure_parts<'a>(node: &'a AstNode<'a>) -> Option<FigureParts> {
 }
 
 /// Render a recognized figure as a numbered `<figure>` carrying the block data
-/// attributes, honoring `width=` and `height=`.
+/// attributes. The image keeps its intrinsic size: `width=`, `height=` and `dark=` were cut on
+/// 2026-12-04 at zero use, and none is read.
 ///
 /// A figure is centred, full stop. `fig-align=` was cut on 2026-08-09: it took three values
 /// and only `right` had a stylesheet rule to its name. `left` emitted `tali-figure-left`,
@@ -84,23 +85,6 @@ pub(super) fn figure_parts<'a>(node: &'a AstNode<'a>) -> Option<FigureParts> {
 pub(super) fn emit_figure(fig: &FigureParts, block_attrs: &str, num: &str) -> String {
     let id_attr = id_attr(fig.attrs.id.as_deref());
     let align_class = " tali-figure-center";
-    // Honor `width=` and `height=` (each escaped) in the inline style; either, both,
-    // or neither may be present.
-    let mut dims = String::new();
-    if let Some(w) = fig.attrs.get("width") {
-        dims.push_str(&format!("width:{}", escape_attr(w)));
-    }
-    if let Some(hgt) = fig.attrs.get("height") {
-        if !dims.is_empty() {
-            dims.push(';');
-        }
-        dims.push_str(&format!("height:{}", escape_attr(hgt)));
-    }
-    let style = if dims.is_empty() {
-        String::new()
-    } else {
-        format!(" style=\"{dims}\"")
-    };
     // `alt=""`: the figcaption is the image's description, so repeating it as alt made a
     // screen reader read the same sentence twice (audit images #9). The executed-figure
     // path has always done this (`kernel::render_media`).
@@ -110,27 +94,10 @@ pub(super) fn emit_figure(fig: &FigureParts, block_attrs: &str, num: &str) -> St
         "" => String::new(),
         t => format!(" title=\"{}\"", escape_attr(t)),
     };
-    let img = |src: &str, class: &str| {
-        let cls = if class.is_empty() {
-            String::new()
-        } else {
-            format!(" class=\"{class}\"")
-        };
-        format!(
-            "<img{cls} src=\"{}\" alt=\"{alt}\"{title}{style} />",
-            escape_attr(safe_url(src, true))
-        )
-    };
-    // With `dark=`, ship a light + dark <img> pair (like `{{< video dark= >}}`); CSS shows
-    // the one matching `html[data-theme]`. Without it, a single unclassed <img> as before.
-    let imgs = match fig.attrs.get("dark") {
-        Some(dark) => format!(
-            "{}{}",
-            img(&fig.url, "tali-img-light"),
-            img(dark, "tali-img-dark")
-        ),
-        None => img(&fig.url, ""),
-    };
+    let img = format!(
+        "<img src=\"{}\" alt=\"{alt}\"{title} />",
+        escape_attr(safe_url(&fig.url, true))
+    );
     // `fig.caption` is already rendered HTML (the image's alt content), so it does not go
     // through `numbered_caption`, which parses markdown — but the generated label is the same
     // span, from the same helper, and like it drops the colon when there is no caption, so
@@ -142,28 +109,7 @@ pub(super) fn emit_figure(fig: &FigureParts, block_attrs: &str, num: &str) -> St
     };
     format!(
         "<figure{block_attrs}{id_attr} class=\"tali-figure{align_class}\">\
-         {imgs}\
-         <figcaption>{figcap}</figcaption></figure>"
-    )
-}
-
-/// Render a labelled/captioned `{mermaid}` cell as a numbered `<figure>` wrapping
-/// the diagram `<pre>`, carrying the block attrs and (when labelled) the `#fig-`
-/// anchor so `@fig-x` cross-references resolve and click-to-zoom still works.
-pub(super) fn emit_mermaid_figure(
-    code: &str,
-    anchor: Option<&str>,
-    caption: Option<&str>,
-    block_attrs: &str,
-    num: &str,
-) -> String {
-    let id_attr = id_attr(anchor);
-    let mut diagram = String::new();
-    escape_html(code, &mut diagram);
-    let figcap = numbered_caption("Figure", num, caption);
-    format!(
-        "<figure{block_attrs}{id_attr} class=\"tali-figure tali-figure-center\">\
-         <pre class=\"mermaid\">{diagram}</pre>\
+         {img}\
          <figcaption>{figcap}</figcaption></figure>"
     )
 }

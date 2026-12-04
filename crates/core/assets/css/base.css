@@ -32,11 +32,10 @@
      line-heights), pre/code (monospace), .katex, and tables are untouched. */
   body p, body li, body dd, body blockquote, body figcaption {
     line-height: 1.55; }
-  /* Re-pin chrome that wraps prose in <li>/<p> with its own leading, so the prose leading above
-     never leaks into navigation (TOC, navbar — all <nav>), search results,
-     or margin notes. `inherit` restores each element's own leading. */
-  nav li, [role="listbox"] li,
-  .column-margin p {
+  /* Re-pin chrome that wraps prose in <li> with its own leading, so the prose leading above
+     never leaks into navigation (TOC, navbar — all <nav>) or search results. `inherit`
+     restores each element's own leading. */
+  nav li, [role="listbox"] li {
     line-height: inherit; }
   /* Reading-typography polish. Global: text-wrap/orphans are no-ops on short chrome
      (nav/TOC), and global scope also covers no-TOC build pages (no <main> wrapper). */
@@ -77,7 +76,7 @@
      `currentColor` at full weight — the design's one link treatment, defined and unread.
      Chrome links (nav, cards, footer, `a.btn`) set `text-decoration: none` and are untouched. */
   a { color: var(--tali-link); text-decoration-color: var(--tali-underline); }
-  /* button-style links: `hero:`'s `actions:`, or a raw `<a class="btn btn-outline-* btn-sm">` */
+  /* button-style links: a raw `<a class="btn btn-outline-* btn-sm">` */
   a.btn { display: inline-block; font: var(--tali-font-body); font-size: .85rem; line-height: 1.2;
     text-decoration: none;
     padding: .4rem .95rem; border-radius: var(--tali-radius); border: 1px solid var(--tali-accent);
@@ -86,39 +85,6 @@
   a.btn-outline-secondary { border-color: var(--tali-border-strong); color: var(--tali-muted); }
   a.btn-outline-secondary:hover { background: var(--tali-fg); color: var(--tali-bg); border-color: var(--tali-fg); }
   a.btn-sm { font-size: .8rem; padding: .25rem .7rem; }
-  /* Filled + large button variants, layered on `.btn` (a landing-page primary CTA is a
-     `hero:` action, which emits `class="btn btn-primary btn-lg"`; base `.btn` is outline). */
-  a.btn-primary { background: var(--tali-accent-fill); border-color: var(--tali-accent-fill); color: var(--tali-on-accent); }
-  /* A filled button is already the ink, so hover has no second ground to move to — which
-     is why this reached for `filter: brightness()`, a colour nobody chose and nothing
-     scores. Spec §3 allows a hover to change an underline OR a ground; with the ground
-     taken, it is the underline. */
-  a.btn-primary:hover { background: var(--tali-accent-fill); color: var(--tali-on-accent);
-    text-decoration: underline; text-underline-offset: 3px; }
-  a.btn-lg { font-size: 1.02rem; padding: .62rem 1.35rem; border-radius: var(--tali-radius); }
-  /* THE MASTHEAD. Spec §15.2, an author decision: a landing page is an editorial masthead
-     and prose — no centred hero, no letterspaced all-caps eyebrow, no three-card feature
-     grid, no repeated bottom CTA. The left-aligned form already existed here for
-     reading-measure pages and is now the only form, which is what deletes the centred
-     branch, its viewport-scaled headline (the last `vw` type size on the site) and the
-     centred actions row.
-
-     The eyebrow is the AUTHOR's word (`hero.eyebrow:` in front matter), set in the serif,
-     italic and muted. It shipped as 600 weight, .8rem, .12em tracking, uppercase: the
-     letterspaced all-caps eyebrow this masthead exists to avoid. */
-  .hero { padding: calc(2 * var(--tali-u)) 0 var(--tali-u); }
-  .hero h1, .hero h2 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -.008em;
-    margin: 0 0 calc(.5 * var(--tali-u)); }
-  .hero p, .hero .hero-lead { font-size: 1.25rem; color: var(--tali-muted);
-    max-width: none; margin: 0 0 var(--tali-u); line-height: 1.5; }
-  .hero-eyebrow { font: var(--tali-font-body); font-size: .92rem; font-style: italic;
-    color: var(--tali-muted); margin: 0 0 calc(.5 * var(--tali-u)); }
-  /* The hairline under the eyebrow is the masthead's one mark, and it is the ink: a rule
-     the width of a word, not a coloured band. */
-  .hero-eyebrow::after { content: ""; display: block; width: 2.5rem; height: 2px;
-    background: var(--tali-fg); margin-top: calc(.25 * var(--tali-u)); }
-  .hero-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: var(--tali-u); }
-  .hero a.btn, .hero-actions a.btn { margin: 0; }
   /* Heading scale on the vertical-rhythm unit (`--tali-u`, tokens.css): h1-h3 ease down in
      size and inherit Literata (no font-family override, no third face). Sizes are re-derived
      against the 1.25rem (20px) body: the first cut of this scale (2/1.35/1.12rem) was carried
@@ -143,7 +109,7 @@
   /* Prose rhythm: an explicit paragraph bottom-margin (was the browser default) and a
      flat, tokenised `<hr>` (was the browser's beveled default). List margins are left to
      the UA default so a low-specificity rule can't leak into chrome nav/TOC `<li>`s;
-     `.hero p` etc. keep their own tighter margins by specificity. */
+     chrome keeps its own tighter margins by specificity. */
   p { margin: 0 0 var(--tali-u); }
   hr { border: 0; border-top: 1px solid var(--tali-border); margin: calc(2 * var(--tali-u)) 0; }
   h1 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -.008em; margin: 0 0 calc(.5 * var(--tali-u)); }
@@ -157,69 +123,18 @@
   /* The title block sits on the same re-derived scale as h1-h6, and the re-derivation stopped
      one selector short of it. The document's own title is the ONE element allowed above the
      heading scale: `.title` is an `<h1>`, so a class-specificity `2.1rem` here made it render
-     SMALLER (33.6px) than any body `#` heading (36px). The subtitle was 1.15rem — 18.4px,
-     under the 20px body — which is the defect the h3 fix names: a subtitle is never
-     set smaller than the body it heads. It now sits between `h3` and `h2`.
-     (The `max-width: 30rem` block below steps both down again, against that breakpoint's own
+     SMALLER (33.6px) than any body `#` heading (36px).
+     (The `max-width: 30rem` block below steps it down again, against that breakpoint's own
      16px body.) */
   .tali-title-block .title { margin: 0 0 .3rem; font-size: 2.5rem; line-height: 1.15; }
-  .tali-title-block .subtitle { margin: .2rem 0; font-size: 1.4rem; color: var(--tali-muted); font-weight: 400; }
   .tali-title-block .description { margin: .4rem 0; color: var(--tali-fg); }
   .tali-title-block .tali-title-meta { margin-top: .6rem; display: flex; flex-wrap: wrap; gap: .25rem 1rem;
     font: var(--tali-font-body); font-size: .85rem; line-height: 1.2;
     color: var(--tali-muted); }
-  /* Structured byline (item 184). The byline is ONE flex item on the meta line, so a
-     multi-author list wraps as a unit and never interleaves with the date — the names
-     stay together and the separators stay with them. It inherits the meta line's face and
+  /* The byline is ONE flex item on the meta line. It inherits the meta line's face and
      size. */
   .tali-title-block .tali-byline { display: inline; }
   .tali-title-block .tali-author { white-space: nowrap; }
-  /* A name that carries a `url:` reads as a name, not as a link in a sentence: the
-     underline arrives on hover/focus rather than sitting under every byline. */
-  .tali-title-block .tali-author a { color: inherit; text-decoration: none; }
-  .tali-title-block .tali-author a:hover,
-  .tali-title-block .tali-author a:focus-visible { text-decoration: underline;
-    text-underline-offset: .15em; }
-  /* The superscript tying a name to its affiliation. `line-height: 0` keeps the marker
-     from stretching the byline's line box, the same trick `.tali-fnref` uses. */
-  .tali-author-mark { font-size: .75em; line-height: 0; vertical-align: super;
-    margin-left: .1em; color: var(--tali-accent); }
-  /* The numbered list under the byline. `list-style-position: inside` + inline `<li>`s
-     keeps two or three institutions on one quiet line instead of a stacked block that
-     would out-weigh the title it sits under. An institution's name is authored text too,
-     so it is the serif at the label size, muted (the secondary register carried by
-     size). */
-  .tali-affiliations { margin: .35rem 0 0; color: var(--tali-muted);
-    font: var(--tali-font-body); font-size: .85rem; line-height: 1.2; }
-  /* `list-style: none` because the number is emitted as CONTENT, not drawn by the
-     marker: an inline `<li>` has no marker at all, so relying on it silently dropped
-     every number while the superscripts beside the names kept referring to them. */
-  .tali-affiliation-list { margin: 0; padding: 0; list-style: none; }
-  .tali-affiliation-list li { display: inline; margin-right: .9rem; }
-  .tali-affiliation-num { font-size: .75em; line-height: 0; vertical-align: super;
-    margin-right: .2em; color: var(--tali-accent); }
-  .tali-equal-note { margin: .2rem 0 0; }
-  /* The appendix (author contributions). Set smaller and quieter than the body: it is
-     real content (who did what) but it is not what the reader came for, and a full-size
-     block at the end competes with the conclusion above it. */
-  .tali-appendix { margin: 3rem 0 0; padding-top: 1.25rem;
-    border-top: 1px solid var(--tali-border); font-size: .9em; color: var(--tali-muted); }
-  .tali-appendix-part + .tali-appendix-part { margin-top: 1.25rem; }
-  /* An `<h2>` for the outline (these are real sections a reader may jump to), sized down
-     to the surrounding small print rather than to the document's other H2s. */
-  .tali-appendix h2 { font-weight: 600; font-size: .95em; line-height: 1.3; margin: 0 0 .4rem;
-    color: var(--tali-fg); letter-spacing: 0; }
-  .tali-appendix p { margin: 0; }
-  /* Name / statement pairs. The grid keeps the names in one column so the list scans as a
-     table of who-did-what; it collapses to stacked rows when there is no room for two. */
-  .tali-contributions { display: grid; grid-template-columns: max-content 1fr;
-    gap: .3rem 1rem; margin: 0; }
-  .tali-contributions dt { font-weight: 600; color: var(--tali-fg); }
-  .tali-contributions dd { margin: 0; }
-  @media (max-width: 32rem) {
-    .tali-contributions { grid-template-columns: 1fr; gap: 0; }
-    .tali-contributions dd { margin: 0 0 .5rem; }
-  }
   /* No `font-size` here: the size is the DERIVED `--tali-mono-size` on the `pre, code` rule
      below. A `.9em` sat here and was dead — same element specificity, earlier in the file —
      and reading it made the size look accounted for while the real one applied twice. */
@@ -290,36 +205,6 @@
      `hover_revealed_copy_controls_stay_reachable_without_a_hover` asserts the ORDER. */
   @media (hover: none) {
     .tali-copy { opacity: 1; }
-  }
-  /* A wide diagram scrolls inside its own box (like a wide table / code block) rather than
-     clamping to the reading column and shrinking labels to a few px on a narrow screen. A
-     diagram narrower than the column keeps its natural size, centred. */
-  pre.mermaid { background: transparent; padding: .5rem 0; text-align: center; overflow-x: auto; }
-  pre.mermaid svg { max-width: none; height: auto; }
-  /* ...but on a wide screen, scrolling was the WRONG half of that trade, and it was the
-     common case rather than the exception: dagre lays a `flowchart LR` chain out as one long
-     row, so a 7-node chain measures ~1590px against a ~704px column. The reader saw three
-     nodes, a fourth sliced mid-word, and a scrollbar. Four of the five diagrams on
-     docs/internals/architecture.tmd overflowed, one by 882px.
-
-     The answer to that was to borrow the empty margins by hand — `width: max-content`, a
-     `left: 50%` / `translateX(-50%)` pair to re-centre, `max-width: calc(100vw - 3rem)` to
-     cap at the glass — and it was WRONG in a way only a measurement shows. `left: 50%` is
-     50% of the CONTAINING BLOCK, which is the 640px figure, not the viewport it says it
-     re-centres on. On `docs/internals/architecture.html` at 1600px that put a 1552px diagram
-     at x = -13: 13px of it off the left edge of the page, with `documentElement.scrollWidth`
-     still 1585, so the page did not even scroll to reveal it. Silently clipped, and the
-     four diagrams on that page sat at four different left edges (-13, 230, 338, 599).
-
-     A diagram is band content like a code block, so it takes the band by name — the same
-     empty margins, expressed as the grid track that already describes them, BOUNDED, and
-     sharing its edges with every other wide box on the page. All that is left here is the
-     scale: at 64rem and up `svg { max-width: 100% }` fits the diagram to whatever the band
-     gave it, and below that the band's side tracks have collapsed to nothing anyway, so the
-     `max-width: none` above keeps the scroll-inside-the-box behavior a phone needs (scaling
-     a dagre chain into a phone column is the few-px-label failure, not a fix for it). */
-  @media (min-width: 64rem) {
-    pre.mermaid svg { max-width: 100%; }
   }
   blockquote { border-left: 3px solid var(--tali-border); margin: 0 0 1rem; padding-left: 1rem; color: var(--tali-muted); }
   /* `height: auto` is load-bearing, not tidiness. Every local raster <img> now carries its
@@ -406,8 +291,6 @@
      This is the one place in the furniture with a hue, and spec §5 keeps it deliberately —
      the rule plus the kind word are what distinguish three kinds from each other. */
   .callout-note { border-left-color: var(--tali-callout-note); }
-  .callout-tip { border-left-color: var(--tali-callout-tip); }
-  .callout-warning { border-left-color: var(--tali-callout-warning); }
   .callout-collapse > details > summary.callout-title { cursor: pointer; }
   .callout-collapse > details[open] > summary.callout-title { margin-bottom: 0; }
   /* A folded cell's disclosure label, `#| code-summary:` or the "Code" fallback, set as a
@@ -465,10 +348,8 @@
   .tali-fnref { font-size: .75em; line-height: 0; white-space: nowrap; }
   .tali-fnref a { text-decoration: none; padding: 0 .1em; }
   /* THE MARGIN COLUMN — the collapsed form is the DEFAULT and the column is the addition,
-     because the column is what is conditional. `.tali-sidenote` (a footnote) and
-     `.column-margin` (an author's own marginal aside) share one geometry deliberately, so
-     two notes hanging off the same paragraph occupy ONE column rather than two overlapping
-     ones.
+     because the column is what is conditional. What it holds is `.tali-sidenote`, a
+     footnote.
 
      The note is out of the flow until its own reference reveals it: the `<sup>` is already
      an `<a href="#fn-x">` and the note already carries `id="fn-x"`, so `:target` is the
@@ -507,21 +388,14 @@
        resetting each track — and it is what makes the in-flow note rule below reachable at
        all, since a note that stayed a grid item could not be un-floated back into the text. */
     #tali-main, #tali-root, #tali-main > article { display: block !important; }
-    .tali-sidenote, .tali-sidenote:target, .column-margin {
+    .tali-sidenote, .tali-sidenote:target {
       display: block; float: none; width: auto; margin: .6rem 0;
       padding-left: .9rem; border-left: 2px solid var(--tali-border); background: none; }
     /* Paper has nowhere to go back TO: every note is already in the flow beside its own
        reference, and a printed link is a dead word. */
     .tali-sidenote-back { display: none !important; }
   }
-  /* Margin notes (Tufte/Distill): `::: {.column-margin}` is an author's own marginal aside.
-     Same two forms and the same geometry as the footnote note above, so the two share one
-     column. It is a normal block, so click-to-source works. */
-  .column-margin { margin: 1rem 0; padding-left: .9rem;
-    border-left: 2px solid var(--tali-accent); }
-  .column-margin > :first-child { margin-top: 0; }
-  .column-margin > :last-child { margin-bottom: 0; }
-  .tali-sidenote, .column-margin {
+  .tali-sidenote {
     font: var(--tali-font-body); font-size: .82rem; font-weight: 400; line-height: 1.5;
     color: var(--tali-muted); text-align: left; }
   /* ENGAGED */
@@ -552,7 +426,7 @@
 
      AND ONLY ON A PAGE THAT HAS A NOTE, which is what `:has()` buys. The column used to be
      reserved on every non-rail page whether or not one note existed on it, and the count is
-     not close: 2 of the 46 pages the four sites publish carry a `.column-margin` or a
+     not close: 2 of the 46 pages the four sites publish carry a margin note or a
      footnote (measured 2026-08-19). On the other 44 the grid held 20rem + 3.75rem empty for
      nobody, and that reservation is exactly what the code band could not have. Reserving it
      on demand is what lets the band be symmetric on almost every page instead of always
@@ -569,7 +443,7 @@
      paragraph push each other DOWN the column in document order, where absolutely
      positioned notes would stack on top of one another. */
   @media (min-width: 66rem) {
-    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc)):has(.column-margin, .tali-sidenote) {
+    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc)):has(.tali-sidenote) {
       --tali-note-w: 20rem; --tali-note-gap: 3.75rem;
       /* The margin column IS the right side band, so the band cannot keep it. The whole
          width moves to the left side instead and the anchor moves with it: a box narrower
@@ -582,16 +456,6 @@
       margin: .3rem calc(-1 * (var(--tali-note-w) + var(--tali-note-gap)))
               var(--tali-u) var(--tali-note-gap);
       padding-left: 0; border-left: 0; }
-    /* An author's `::: {.column-margin}` is a TOP-LEVEL BLOCK, so it is a grid item — and
-       `float` has no effect on a grid item (CSS Grid §4). It therefore takes the reserved
-       track by name instead, which is the mechanism the grid exists for. The footnote note
-       above cannot do the same: it is a `<span>` inside a paragraph, so it is not an item of
-       this grid at all and a float with a negative margin is the only way it reaches the
-       band. Two mechanisms, one geometry, and the reason is structural rather than
-       stylistic. */
-    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc))
-      :is(#tali-main, #tali-root, #tali-main > article) > .column-margin {
-      grid-column: note; margin: 0 0 var(--tali-u); padding-left: 0; border-left: 0; }
   }
   /* ===== THE READING GRID ====================================================
      ONE definition of where a block sits horizontally. It replaces three near-identical
@@ -680,7 +544,7 @@
      by the rule that was meant to enforce it. */
   :is(#tali-main, #tali-root, #tali-main > article)
     > :is(pre, .column-page, details.tali-code-fold, figure.tali-listing, .tali-output,
-          table, figure.tali-figure:has(> pre.mermaid)) {
+          table) {
     grid-column: var(--tali-band-span); }
   /* FILLED versus FITTED. The band is a CEILING, not a size, and almost nothing in it wants
      to be the ceiling.
@@ -716,10 +580,9 @@
      `docs/guide/reference/frontmatter.html` lost 12.3% of its page height and
      `cheatsheet.html` 16.4% purely from letting its tables have the room.
 
-     `.column-page` and a diagram figure are the exceptions that stay FILLED, and both are
-     `justify-self`'s own default rather than a declaration: `.column-page` is the author
-     saying "make this wide", which fitting would refuse, and the mermaid figure is the box
-     that BOUNDS an oversized diagram, so shrinking it to content is circular.
+     `.column-page` is the exception that stays FILLED, and that is `justify-self`'s own
+     default rather than a declaration: `.column-page` is the author saying "make this
+     wide", which fitting would refuse.
 
      `border-box` because the global reset is content-box: without it `pre`'s own 2 x .5U of
      padding is added OUTSIDE the track and the box overhangs by 31px. */
@@ -856,12 +719,6 @@
   figure.tali-figure video { display: block; width: 100%; height: auto;
     border: 1px solid var(--tali-border); border-radius: var(--tali-radius);
     background: var(--tali-code-bg); }
-  /* A `dark=` figure ships a light + dark <img> pair; show the one matching the theme.
-     Figure images render inline (centred by `text-align`), so the shown variant reverts
-     to inline, not block. */
-  figure.tali-figure img.tali-img-dark { display: none; }
-  html[data-theme="dark"] figure.tali-figure img.tali-img-light { display: none; }
-  html[data-theme="dark"] figure.tali-figure img.tali-img-dark { display: inline; }
   figure.tali-figure figcaption { margin-top: calc(.5 * var(--tali-u)); }
   /* A `#| label: tbl-` cell whose output is NOT an HTML table (an R `kable()` string
      printed as text, a fixed-width data.frame repr, a cell that never ran) carries its
@@ -942,7 +799,6 @@
     /* custom multi-column layouts collapse to one column (inline style ⇒ !important).
        minmax(0,1fr), not 1fr: the 0 floor lets wide children (figures/images) shrink
        to the column instead of forcing their intrinsic width and overflowing the page. */
-    .tali-layout { grid-template-columns: minmax(0, 1fr) !important; }
   }
   /* Under 480px the body steps 20px -> 16px, a factor of 0.8, and every serif size steps with
      it so the ladder keeps its desktop proportions. It did not before: `h1` had no override at
@@ -955,7 +811,6 @@
   @media (max-width: 30rem) {
     body { font-size: 16px; }
     .tali-title-block .title { font-size: 2rem; }        /* 32px   = 2.5rem  x .8 */
-    .tali-title-block .subtitle { font-size: 1.12rem; }  /* 17.9px = 1.4rem  x .8 */
     h1 { font-size: 1.8rem; }                            /* 28.8px = 2.25rem x .8 */
     h2 { font-size: 1.28rem; }                           /* 20.5px = 1.6rem  x .8 */
     h3 { font-size: 1.04rem; }                           /* 16.6px = 1.3rem  x .8 */
@@ -1050,9 +905,6 @@
        button is a dead control and their links dead words. */
     #tali-controls, #tali-diagnostics, .tali-copy, .tali-site-nav,
     .tali-listing-backnav { display: none !important; }
-    /* A diagram rendered in the dark theme keeps its baked-in colours on paper, since
-       mermaid cannot re-render in the print job's time; invert it back to light. */
-    html.tali-print-from-dark pre.mermaid svg { filter: invert(1) hue-rotate(180deg); }
     body { max-width: none !important; margin: 0 !important; }
     body.has-toc { display: grid !important; grid-template-columns: 1fr !important; gap: 0 !important; }
     body.has-toc > #TOC {

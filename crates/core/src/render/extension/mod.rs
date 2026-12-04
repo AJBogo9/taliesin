@@ -180,7 +180,7 @@ fn shortcode_named(args: &[String], key: &str) -> Option<String> {
 /// The built-in `{{< input name="k" type="slider" … >}}` reactive control: a static,
 /// keyboard-accessible labeled control whose value feeds the `{js}` reactive graph
 /// (tali-js.js registers `[data-tali-input]` and reuses the same `registerInput`/`scheduleFrom`
-/// path as `//| viewof` cells). Five types (slider/range, number, checkbox, text, select);
+/// path as `//| viewof` cells). Three types (slider, checkbox, select);
 /// the slider gets a live `<output>` readout. Emits located diagnostics (missing name,
 /// unknown type with a did-you-mean, select without options) via `validate_input`. Raw-HTML,
 /// passed through — the block model assigns it an id/sourcepos like any HTML block. Read-only:
@@ -253,23 +253,14 @@ fn input_shortcode(
                 "<input id=\"{ctrl_id}\" class=\"tali-input-control\" data-tali-input=\"{name_a}\" type=\"checkbox\"{checked}>"
             )
         }
-        "text" => format!(
-            "<input id=\"{ctrl_id}\" class=\"tali-input-control\" data-tali-input=\"{name_a}\" type=\"text\"{}>",
+        // A slider is HTML's `type="range"`.
+        _ => format!(
+            "<input id=\"{ctrl_id}\" class=\"tali-input-control\" data-tali-input=\"{name_a}\" type=\"range\"{}{}{}{}>",
+            num_attr("min"),
+            num_attr("max"),
+            num_attr("step"),
             num_attr("value")
         ),
-        other => {
-            // slider/number: numeric, sharing min/max/step/value. A `slider` is HTML's
-            // `type="range"`; the two are the same control under different names, which is
-            // why offering both spellings to the author bought nothing.
-            let html_type = if other == "number" { "number" } else { "range" };
-            format!(
-                "<input id=\"{ctrl_id}\" class=\"tali-input-control\" data-tali-input=\"{name_a}\" type=\"{html_type}\"{}{}{}{}>",
-                num_attr("min"),
-                num_attr("max"),
-                num_attr("step"),
-                num_attr("value")
-            )
-        }
     };
     // A slider's value is not visible in the control itself, so it gets a readout. `for`
     // ties it to the control it reflects, so AT announces them together.
@@ -332,10 +323,10 @@ mod unknown_shortcode_tests {
     fn a_nested_code_fence_does_not_desync_the_shortcode_pass() {
         // Forwards: the shortcode inside the nested sample is an example, so it stays
         // literal. The toggle expanded it into live markup (and diagnosed it).
-        let src = "````markdown\n```\n{{< input type=number name=inner >}}\n```\n````\n";
+        let src = "````markdown\n```\n{{< input type=slider name=inner >}}\n```\n````\n";
         let (html, warnings) = expand_shortcodes(src);
         assert!(
-            html.contains("{{< input type=number name=inner >}}"),
+            html.contains("{{< input type=slider name=inner >}}"),
             "{html}"
         );
         assert!(!html.contains("data-tali-input"), "not expanded: {html}");
@@ -344,7 +335,7 @@ mod unknown_shortcode_tests {
         // Backwards, and this is the silent one: an ODD number of fence lines in the
         // mis-classified region left the flag stuck "inside code" for the whole rest of the
         // document, so a genuine control below was never expanded and never diagnosed.
-        let src = "````markdown\n```\nunclosed inner sample\n````\n\n{{< input type=number name=real >}}\n";
+        let src = "````markdown\n```\nunclosed inner sample\n````\n\n{{< input type=slider name=real >}}\n";
         let (html, warnings) = expand_shortcodes(src);
         assert!(
             html.contains("data-tali-input=\"real\""),

@@ -15,10 +15,10 @@
 //! left it answered `Null` in silence twice (`theoremKinds`, `frontmatterValues`).
 //!
 //! The offer is the accepted set except where a vocabulary is open or narrowed on purpose:
-//! div classes (an open vocabulary), div attributes (`width` is not offered), cell languages
+//! div classes (an open vocabulary), div attributes, cell languages
 //! and math commands.
 
-use crate::frontmatter::{EXECUTE_KEYS, HERO_ACTION_KEYS, HERO_KEYS, KNOWN_KEYS, LISTING_KEYS};
+use crate::frontmatter::{KNOWN_KEYS, LISTING_KEYS};
 
 pub use crate::math_vocab::MathCommand;
 
@@ -80,13 +80,10 @@ impl Vocab {
 /// `render::DIV_FEATURE_CLASSES` (the near-miss anchor for the div-class did-you-mean); the
 /// `div_classes_are_a_subset_of_the_validator_vocab` test pins that so the two can't drift.
 /// Keep in sync with the `.class` dispatch in `render/divs.rs`.
-const DIV_CLASS_NAMES: Vocab = Vocab(&[
-    Term::new("column-margin", "Place content in the margin."),
-    Term::new(
-        "column-page",
-        "Widen content past the text column, up to the page width.",
-    ),
-]);
+const DIV_CLASS_NAMES: Vocab = Vocab(&[Term::new(
+    "column-page",
+    "Widen content past the text column, up to the page width.",
+)]);
 
 /// The structural div classes offered, with their descriptions.
 pub fn div_classes() -> Vec<Named> {
@@ -95,11 +92,6 @@ pub fn div_classes() -> Vec<Named> {
 
 /// Which classes read a given fenced-div attribute.
 enum DivScope {
-    /// A div carrying no feature class. `layout-ncol` also wins over the width escapes in
-    /// the dispatch chain (it is tested second, right after the callout arm), but offering it
-    /// on a `.column-page` would recommend silently replacing the escape with a grid — a
-    /// footgun, not a feature — so it is offered only where it is the intended gesture.
-    Generic,
     /// Every `callout-<kind>`.
     Callouts,
 }
@@ -113,10 +105,6 @@ enum DivScope {
 /// recommend a no-op. Front matter had its own version of that failure until 2026-08-20,
 /// when the one recognized-but-inert key (`csl:`) was withdrawn rather than kept
 /// offered-but-excluded, and `UNSUPPORTED_KEYS` went with it.
-///
-/// `width` is deliberately ABSENT. `validate::validate_column_width` warns that the
-/// equal-width grid ignores it, so completing it would recommend the exact thing `check`
-/// flags.
 pub struct DivAttribute {
     pub name: &'static str,
     pub description: &'static str,
@@ -137,39 +125,20 @@ pub struct DivAttribute {
 /// The attribute vocabulary, derived from the `attrs.get(…)` dispatch in `render/divs.rs`.
 /// An attribute no branch reads is a no-op the editor must not recommend, which
 /// [`tests::every_div_attribute_is_live`] enforces by rendering every pair below.
-const DIV_ATTRIBUTES: &[DivAttribute] = &[
-    DivAttribute {
-        name: "title",
-        description: "Heading text for the box (else a leading heading, else the kind).",
-        value: "$1",
-        scope: &[DivScope::Callouts],
-        probe: "T",
-    },
-    DivAttribute {
-        name: "collapse",
-        description: "Fold into a `<details>`: `true` starts closed, `false` starts open.",
-        value: "${1|true,false|}",
-        scope: &[DivScope::Callouts],
-        probe: "true",
-    },
-    DivAttribute {
-        name: "layout-ncol",
-        description: "Lay the div's content out as an N-column grid.",
-        value: "$1",
-        scope: &[DivScope::Generic],
-        probe: "3",
-    },
-];
+const DIV_ATTRIBUTES: &[DivAttribute] = &[DivAttribute {
+    name: "collapse",
+    description: "Fold into a `<details>` that starts closed.",
+    value: "true",
+    scope: &[DivScope::Callouts],
+    probe: "true",
+}];
 
 impl DivAttribute {
-    /// The class names this attribute is offered on. **Empty means "a div with no feature
-    /// class"** ([`DivScope::Generic`]), which is how the editor reads it — no entry below
-    /// mixes `Generic` with a named class, so the two readings cannot collide.
+    /// The class names this attribute is offered on.
     pub fn classes(&self) -> Vec<String> {
         let mut out = Vec::new();
         for s in self.scope {
             match s {
-                DivScope::Generic => {}
                 DivScope::Callouts => out.extend(
                     crate::render::CALLOUT_KINDS
                         .names()
@@ -207,7 +176,6 @@ pub const CELL_LANGUAGES: &[Named] = &[
         "js",
         "Reactive cell, run in the reader's browser (no kernel).",
     ),
-    ("mermaid", "Diagram rendered at build time."),
     ("bash", "Highlighted only; not executed."),
     ("sql", "Highlighted only; not executed."),
     ("julia", "Highlighted only; not executed."),
@@ -225,18 +193,12 @@ pub fn xref_prefixes() -> &'static [Named] {
     crate::cite::XREF_LABELS
 }
 
-/// The nested front-matter blocks whose children have their own vocabulary, as `(path,
-/// keys)`. `hero.actions` is a path into `hero:` (one entry of its `actions:` list), not a
-/// parent word.
-const NESTED: &[(&str, Vocab)] = &[
-    ("execute", EXECUTE_KEYS),
-    ("listing", LISTING_KEYS),
-    ("hero", HERO_KEYS),
-    ("hero.actions", HERO_ACTION_KEYS),
-];
+/// The nested front-matter blocks whose children have their own vocabulary, as `(parent,
+/// keys)`.
+const NESTED: &[(&str, Vocab)] = &[("listing", LISTING_KEYS)];
 
 /// The front-matter keys offered at the top level (`parent` is `None`) or inside a nested
-/// block (`"execute"`, `"hero.actions"`, …), or `None` for a parent with no vocabulary.
+/// block (`"listing"`), or `None` for a parent with no vocabulary.
 ///
 /// Every known key is offered. There was an exclusion here until 2026-08-20, for the one key
 /// taliesin recognized but ignored (`csl:`) -- completing it would have been the tool
@@ -252,10 +214,9 @@ pub fn frontmatter_keys(parent: Option<&str>) -> Option<Vec<Named>> {
     }
 }
 
-/// The top-level keys whose immediate children have their own vocabulary (`execute`,
-/// `listing`, `hero`).
+/// The top-level keys whose immediate children have their own vocabulary (`listing`).
 pub fn nested_parents() -> impl Iterator<Item = &'static str> {
-    NESTED.iter().map(|(k, _)| *k).filter(|k| !k.contains('.'))
+    NESTED.iter().map(|(k, _)| *k)
 }
 
 /// The value set of a boolean key.
@@ -263,8 +224,7 @@ pub(crate) const ON_OFF: &[Named] = &[("true", "Turn it on."), ("false", "Turn i
 
 /// The closed value set of front-matter key `key`, or `&[]` when its value is free. A key is
 /// matched by name at any depth, which is sound because each name occurs once across the
-/// front-matter tables: `cache` only under `execute:`, `type` only under `listing:`,
-/// `primary` only in a `hero.actions` entry.
+/// front-matter tables: `type` only under `listing:`.
 pub fn frontmatter_values(key: &str) -> &'static [Named] {
     std::iter::once(KNOWN_KEYS)
         .chain(NESTED.iter().map(|(_, keys)| *keys))
@@ -349,7 +309,7 @@ mod tests {
     #[test]
     fn every_nested_parent_is_an_offered_key() {
         let parents: Vec<&str> = nested_parents().collect();
-        assert_eq!(parents, ["execute", "listing", "hero"]);
+        assert_eq!(parents, ["listing"]);
         for p in parents {
             assert!(
                 KNOWN_KEYS.contains(&p),
@@ -431,15 +391,7 @@ mod tests {
     #[test]
     fn every_div_attribute_is_live() {
         for a in DIV_ATTRIBUTES {
-            let classes = a.classes();
-            // An empty scope is `Generic`: a div with no feature class, where the dispatch
-            // chain falls through to the generic arm.
-            let targets = if classes.is_empty() {
-                vec!["tali-probe-generic".to_string()]
-            } else {
-                classes
-            };
-            for class in targets {
+            for class in a.classes() {
                 let plain = div_html(&class, "");
                 let with = div_html(&class, &format!(" {}=\"{}\"", a.name, a.probe));
                 assert_ne!(
@@ -458,9 +410,6 @@ mod tests {
     #[test]
     fn narrowed_div_attributes_are_no_ops_off_their_class() {
         for (class, attr, probe) in [
-            // `layout-ncol` is offered on a plain div only: the callout arm is tested FIRST
-            // in the dispatch chain, so it wins and the grid never fires.
-            ("callout-note", "layout-ncol", "3"),
             // Callout attributes on a width escape: it falls through to the generic arm,
             // which reads neither.
             ("column-page", "collapse", "true"),

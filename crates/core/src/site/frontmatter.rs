@@ -1,5 +1,5 @@
 //! What discovery keeps of a page's front matter ([`FrontInfo`]: title, date, description,
-//! authors, image, categories, listings, hero, draft), read from the one parse,
+//! image, categories, listings, draft), read from the one parse,
 //! [`crate::frontmatter::FrontMatter`].
 
 use super::*;
@@ -8,14 +8,11 @@ pub(crate) struct FrontInfo {
     pub(crate) title: Option<String>,
     pub(crate) date: Option<String>,
     pub(crate) description: Option<String>,
-    /// Front-matter `author:`, for the Scholar `citation_author` tags (`meta.rs`).
-    pub(crate) authors: Vec<crate::author::Author>,
     pub(crate) image: Option<String>,
     /// Front-matter `image-alt`: alt text for the listing card image.
     pub(crate) image_alt: Option<String>,
     pub(crate) categories: Vec<String>,
     pub(crate) listings: Vec<ListingSpec>,
-    pub(crate) hero: Option<HeroSpec>,
     /// `draft: true`: held out of the published view (`DraftMode::Exclude`: `build` and
     /// `--check-only`): no output, nav or listing entry, and the build reports
     /// it as "not published". The live preview (`DraftMode::Include`) keeps it, badged.
@@ -26,11 +23,7 @@ pub(crate) struct FrontInfo {
 /// caller has read once (it reads the leading `# H1` from the same text). Tolerant: a
 /// missing or malformed block just yields defaults. `label` (the page rel) locates any
 /// warning (`warnings`) raised while parsing, e.g. a `listing:` with no `contents:`, at
-/// the line of the page that wrote it.
-///
-/// Only what discovery alone decides is reported here. An `author:` sub-key typo was too,
-/// and the page's own render reports it again, located, so every project lint printed it
-/// twice: once from here, pinned on `_site.yml`.
+/// the line of the page that wrote it. Only what discovery alone decides is reported here.
 pub(crate) fn parse_front_matter(src: &str, label: &str, warnings: &mut Vec<Warning>) -> FrontInfo {
     let fm = crate::frontmatter::FrontMatter::of(src);
     // A warning about a top-level key of this page, at the line that key is written on.
@@ -48,13 +41,10 @@ pub(crate) fn parse_front_matter(src: &str, label: &str, warnings: &mut Vec<Warn
         title: fm.scalar("title"),
         date: fm.scalar("date"),
         description: fm.scalar("description"),
-        // The parse's warnings are dropped: the page's own render reports them, located.
-        authors: crate::author::parse(fm.get("author")).0,
         image: fm.scalar("image"),
         image_alt: fm.scalar("image-alt"),
         categories: fm.list("categories"),
         listings,
-        hero: parse_hero(fm.get("hero")),
         draft,
     }
 }
@@ -93,35 +83,6 @@ fn draft_flag(v: Option<&serde_yaml::Value>, warn: &mut dyn FnMut(String)) -> bo
          `draft: false`"
     ));
     true
-}
-
-pub(crate) fn parse_hero(v: Option<&serde_yaml::Value>) -> Option<HeroSpec> {
-    let map = match v? {
-        serde_yaml::Value::Mapping(_) => v?,
-        _ => return None,
-    };
-    let actions = match map.get("actions") {
-        Some(serde_yaml::Value::Sequence(seq)) => seq
-            .iter()
-            .filter_map(|it| {
-                Some(HeroAction {
-                    text: scalar(it.get("text"))?,
-                    href: scalar(it.get("href"))?,
-                    // A boolean like every other; `class: primary` is not a key, so it is
-                    // reported as unknown and not read.
-                    primary: it.get("primary").and_then(crate::frontmatter::value_bool)
-                        == Some(true),
-                })
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    Some(HeroSpec {
-        eyebrow: scalar(map.get("eyebrow")),
-        headline: scalar(map.get("headline")),
-        lead: scalar(map.get("lead")),
-        actions,
-    })
 }
 
 /// Parse a `listing:` value: a single map, or a sequence of maps. A map with
@@ -187,57 +148,5 @@ mod tests {
         assert!(!spec("grid").with_image, "`type: grid` is no longer read");
         assert!(spec("list").with_image, "`type: list` keeps the thumbnails");
         assert!(!spec("default").with_image, "`default` stays text-only");
-    }
-
-    /// `class: primary` on a hero action is not in `HERO_ACTION_KEYS`, so the lint calls it
-    /// unknown, yet the parser still honoured it and the button rendered filled. The read is
-    /// gone with the key: this is the parser-side pin. `primary:` itself is a boolean read
-    /// like every other, so `primary: yes` and `primary: "true"` take effect too.
-    #[test]
-    fn parse_hero_reads_primary_as_a_bool_and_not_the_retired_class() {
-        let v: serde_yaml::Value = serde_yaml::from_str(
-            "hero:\n  actions:\n    - { text: C, href: a, class: primary }\n    \
-             - { text: Y, href: a, primary: yes }\n    - { text: S, href: a, primary: \"true\" }\n    \
-             - { text: T, href: a, primary: true }\n    - { text: N, href: a, primary: no }\n",
-        )
-        .unwrap();
-        let h = parse_hero(v.get("hero")).expect("hero parses");
-        let primary: Vec<(&str, bool)> = h
-            .actions
-            .iter()
-            .map(|a| (a.text.as_str(), a.primary))
-            .collect();
-        assert_eq!(
-            primary,
-            [
-                ("C", false),
-                ("Y", true),
-                ("S", true),
-                ("T", true),
-                ("N", false)
-            ]
-        );
-    }
-
-    /// `hero.image:`/`image-alt:` were retired on 2026-08-02 and their two-column layout
-    /// deleted on 2026-08-08, so `parse_hero` no longer reads either key. Dropping a key
-    /// from `HERO_KEYS` only makes it *diagnosed*; this pins that the parser really stopped
-    /// consuming it, which is the half no vocabulary list can say.
-    #[test]
-    fn parse_hero_ignores_the_retired_image_keys() {
-        let v: serde_yaml::Value = serde_yaml::from_str(
-            "hero:\n  headline: H\n  image: profile.webp\n  image-alt: A face\n",
-        )
-        .unwrap();
-        let h = parse_hero(v.get("hero")).expect("hero parses");
-        assert_eq!(
-            h.headline.as_deref(),
-            Some("H"),
-            "the live keys still parse"
-        );
-        assert!(
-            !format!("{h:?}").contains("profile.webp"),
-            "a retired `hero.image:` must not reach HeroSpec: {h:?}"
-        );
     }
 }

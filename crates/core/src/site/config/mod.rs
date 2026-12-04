@@ -8,9 +8,9 @@
 //! url: "https://…"            # site URL
 //! favicon: favicon.svg
 //! logo: logo.svg             # brand image in the navbar
-//! nav:                       # a list ⇒ left side; or { left: […], right: […] }
+//! nav:                       # a list, or { left: […] }
 //!   - { text: Blog, href: blog.tmd }
-//! footer:                    # a string ⇒ left text; or { left/center/right }
+//! footer:                    # a string ⇒ left text; or { left, right }
 //!   right: [{ icon: github, href: "…" }]
 //! ```
 //!
@@ -30,11 +30,9 @@ use crate::suggest::closest;
 #[derive(Debug, Clone, Default)]
 pub struct SiteConfig {
     pub title: Option<String>,
-    /// `author:` as a scalar (`author: Ada`) or a sequence (`author: [Ada, Alan]`),
-    /// normalized the same way a page's `author:` is (`frontmatter::string_list`). Held
-    /// as a list, not a raw scalar, because reading a sequence as a scalar silently
-    /// yielded nothing and published the site *title* as the author instead.
-    pub(crate) authors: Vec<crate::author::Author>,
+    /// `author:`, the one name the byline of a dated page, the Scholar `citation_author`
+    /// tag and the Atom feed's `<author>` publish.
+    pub(crate) author: Option<String>,
     pub description: Option<String>,
     pub url: Option<String>,
     pub favicon: Option<String>,
@@ -49,30 +47,21 @@ pub struct SiteConfig {
     /// Project-pinned Python interpreter (`python:` in `_site.yml`), highest
     /// precedence in interpreter resolution. `None` falls back to `.venv`/env/default.
     pub python: Option<String>,
-    /// Project-wide `bibliography:` — `.bib` path(s) relative to the site root, shared by
-    /// every page. It is a layer *under* each page's own `bibliography:`, so a post can
-    /// cite a shared key and still add or override entries locally
-    /// (`Site::shared_bibliography`).
-    ///
-    /// Empty = no shared bibliography, which is the pre-existing per-document-only world.
-    pub bibliography: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Navbar {
     pub left: Vec<NavItem>,
-    pub right: Vec<NavItem>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Footer {
     pub left: Vec<NavItem>,
-    pub center: Vec<NavItem>,
     pub right: Vec<NavItem>,
 }
 
 /// A navbar/footer entry. `text` is the label; `href` the link; `icon` a bundled
-/// social glyph name (github / linkedin / rss / …) rendered as an inline SVG.
+/// social glyph name (github, linkedin or rss) rendered as an inline SVG.
 #[derive(Debug, Clone, Default)]
 pub struct NavItem {
     pub text: Option<String>,
@@ -110,14 +99,14 @@ pub(crate) const NATIVE_KEYS: &[&str] = &[
     "python",
     // No `theorems:`. The book-wide numbering policy went with front-matter
     // `theorems.numbered` on 2026-08-02; `shared:` is per-chapter and stays there.
-    "bibliography",
+    // No `bibliography:`, cut 2026-12-04 at zero use: a page that cites names its own `.bib`.
 ];
 
-/// `nav:` section keys (the `{ left, right }` mapping form). A typo here silently drops
-/// the whole side, so it warns.
-const NAV_SECTION_KEYS: &[&str] = &["left", "right"];
-/// `footer:` section keys (the `{ left, center, right }` mapping form).
-const FOOTER_SECTION_KEYS: &[&str] = &["left", "center", "right"];
+/// `nav:` section keys (the `{ left }` mapping form). A typo here silently drops the
+/// whole nav, so it warns.
+const NAV_SECTION_KEYS: &[&str] = &["left"];
+/// `footer:` section keys (the `{ left, right }` mapping form).
+const FOOTER_SECTION_KEYS: &[&str] = &["left", "right"];
 /// The keys of a single nav/footer item (`{ text, href, icon }`).
 const NAV_ITEM_KEYS: &[&str] = &["text", "href", "icon"];
 
@@ -149,7 +138,7 @@ pub(super) fn config_warning(
 }
 
 /// `_site.yml`'s text, a leading byte-order mark stripped: the one reader of the file
-/// (the project load below, and `bibliography::shared_for_single_doc`). YAML takes a BOM
+/// ([`load_config`]). YAML takes a BOM
 /// as the start of a second document, so the whole config used to be rejected with "more
 /// than one document", and every setting silently defaulted.
 pub(super) fn read_site_yml(root: &Path) -> std::io::Result<String> {
@@ -200,11 +189,11 @@ pub(in crate::site) fn load_config(root: &Path, warnings: &mut Vec<Warning>) -> 
 }
 
 /// The `_site.yml` `author:` for a document invoked on its own (`build post.tmd`), so its
-/// byline is the one the project build gives it. Empty with no `_site.yml`. The config's
-/// own diagnostics are dropped, as `bibliography::shared_for_single_doc` drops its own:
-/// they belong to the project, not to whichever page is open.
-pub(crate) fn authors_for_single_doc(root: &Path) -> Vec<crate::author::Author> {
-    load_config(root, &mut Vec::new()).authors
+/// byline is the one the project build gives it. `None` with no `_site.yml`. The config's
+/// own diagnostics are dropped: they belong to the project, not to whichever page is
+/// open.
+pub(crate) fn author_for_single_doc(root: &Path) -> Option<String> {
+    load_config(root, &mut Vec::new()).author
 }
 
 /// Whether a discovery warning is the malformed-`_site.yml` marker: nothing in the file
@@ -248,7 +237,9 @@ fn parse_native(
     let str_of = |k: &str| scalar(value.get(k));
     SiteConfig {
         title: str_of("title"),
-        authors: crate::author::parse(value.get("author")).0,
+        author: str_of("author")
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty()),
         description: str_of("description"),
         url: str_of("url"),
         favicon: str_of("favicon"),
@@ -256,7 +247,6 @@ fn parse_native(
         nav: nav_from(value.get("nav")),
         footer: footer_from(value.get("footer")),
         python: str_of("python"),
-        bibliography: crate::frontmatter::string_list(value.get("bibliography")),
     }
 }
 
@@ -348,7 +338,7 @@ fn validate_keys(value: &serde_yaml::Value, warnings: &mut Vec<Warning>, src: Co
     }
 }
 
-/// Validate a `nav:`/`footer:` value: a `{ left/right/center }` mapping (section keys
+/// Validate a `nav:`/`footer:` value: a `{ left/right }` mapping (section keys
 /// checked, then each section's items), a bare list of items, or a string label
 /// (nothing to check).
 fn validate_nav_like(
@@ -452,28 +442,25 @@ fn validate_items(
     }
 }
 
-/// `nav:` is a list of items (the left side) or `{ left: […], right: […] }`.
+/// `nav:` is a list of items or `{ left: […] }`.
 fn nav_from(v: Option<&serde_yaml::Value>) -> Navbar {
     match v {
         Some(v) if v.is_mapping() => Navbar {
             left: items(v.get("left")),
-            right: items(v.get("right")),
         },
         Some(v) => Navbar {
             left: items(Some(v)),
-            right: Vec::new(),
         },
         None => Navbar::default(),
     }
 }
 
-/// `footer:` is a string (a single left label) or `{ left/center/right }`, each of
+/// `footer:` is a string (a single left label) or `{ left/right }`, each of
 /// which is a string, a single item, or a list.
 fn footer_from(v: Option<&serde_yaml::Value>) -> Option<Footer> {
     match v {
         Some(v) if v.is_mapping() => Some(Footer {
             left: items(v.get("left")),
-            center: items(v.get("center")),
             right: items(v.get("right")),
         }),
         Some(v) => Some(Footer {
@@ -587,38 +574,15 @@ mod config_tests {
         );
     }
 
+    /// The project-wide `bibliography:` was cut on 2026-12-04 at zero use. It is an
+    /// unknown config key and nothing reads it: a page that cites names its own `.bib`.
     #[test]
-    fn parses_a_site_level_bibliography_in_both_shapes() {
-        // A shared `.bib` declared once in `_site.yml` instead of retyped in every post's
-        // front matter. Accepts the same two shapes a page's `bibliography:` does.
-        for (yaml, want) in [
-            ("title: X\nbibliography: refs.bib\n", vec!["refs.bib"]),
-            (
-                "title: X\nbibliography: [a.bib, b.bib]\n",
-                vec!["a.bib", "b.bib"],
-            ),
-            (
-                "title: X\nbibliography:\n  - a.bib\n  - b.bib\n",
-                vec!["a.bib", "b.bib"],
-            ),
-        ] {
-            let mut w = Vec::new();
-            let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-            let cfg = parse_native(&v, &mut w, ConfigSource(None));
-            let w: Vec<String> = w.iter().map(located).collect();
-            assert_eq!(cfg.bibliography, want, "shape {yaml:?}");
-            assert!(
-                w.iter().all(|m| !m.contains("config key")),
-                "bibliography is a recognized _site.yml key: {w:?}"
-            );
-        }
-        let mut w = Vec::new();
-        let v: serde_yaml::Value = serde_yaml::from_str("title: X\n").unwrap();
+    fn a_site_level_bibliography_is_not_a_config_key() {
+        let w = cfg_warnings("title: X\nbibliography: refs.bib\n");
         assert!(
-            parse_native(&v, &mut w, ConfigSource(None))
-                .bibliography
-                .is_empty(),
-            "an absent bibliography: is an empty list"
+            w.iter()
+                .any(|w| w.contains("unknown config key `bibliography`")),
+            "{w:?}"
         );
     }
 
@@ -854,25 +818,54 @@ mod config_tests {
             "nav item typo: {w:?}"
         );
 
-        // A `footer:` center is valid; a bogus footer section warns.
-        let w = cfg_warnings("footer:\n  centre:\n    - text: hi\n");
+        // A bogus footer section warns.
+        let w = cfg_warnings("footer:\n  rigth:\n    - text: hi\n");
         assert!(
             w.iter()
-                .any(|w| w.contains("footer section `centre`") && w.contains("`center`")),
+                .any(|w| w.contains("footer section `rigth`") && w.contains("`right`")),
             "footer section typo: {w:?}"
         );
     }
 
     #[test]
     fn valid_nested_nav_footer_have_no_warnings() {
-        // The real corpus shape: `{ left: [...], right: [...] }` with text/href items and
-        // a footer with left/center/right. Neither may warn.
+        // The real corpus shape: `nav: { left: [...] }` with text/href items and a footer
+        // with left/right. Neither may warn.
         let w = cfg_warnings(concat!(
             "title: Site\n",
-            "nav:\n  left:\n    - text: Blog\n      href: blog.tmd\n  right:\n    - icon: github\n      href: 'https://x'\n",
-            "footer:\n  left:\n    - text: © 2026\n  center:\n    - text: mid\n  right:\n    - text: end\n",
+            "nav:\n  left:\n    - text: Blog\n      href: blog.tmd\n",
+            "footer:\n  left:\n    - text: © 2026\n  right:\n    - icon: github\n      href: 'https://x'\n",
         ));
         assert!(w.iter().all(|w| !w.contains("unknown")), "{w:?}");
+    }
+
+    /// Nav `right:`, footer `center:` and the x/twitter, mastodon, bluesky and email icons
+    /// were cut on 2026-12-04 at zero use. None is read: each is diagnosed, and what it
+    /// named renders nothing.
+    #[test]
+    fn nav_right_footer_center_and_the_cut_icons_are_not_read() {
+        let mut w = Vec::new();
+        let v: serde_yaml::Value = serde_yaml::from_str(
+            "nav:\n  right:\n    - { text: A, href: a.tmd }\nfooter:\n  center:\n    - text: mid\n  right:\n    - { icon: mastodon, href: 'https://m' }\n",
+        )
+        .unwrap();
+        let cfg = parse_native(&v, &mut w, ConfigSource(None));
+        assert!(cfg.nav.left.is_empty(), "{:?}", cfg.nav);
+        let footer = cfg.footer.expect("a footer");
+        assert!(
+            footer.left.is_empty() && footer.right.len() == 1,
+            "{footer:?}"
+        );
+        let w: Vec<String> = w.iter().map(|w| w.message.clone()).collect();
+        for needle in [
+            "nav section `right`",
+            "footer section `center`",
+            "icon `mastodon`",
+        ] {
+            assert!(w.iter().any(|m| m.contains(needle)), "{needle}: {w:?}");
+        }
+        assert!(super::super::chrome::social_icon("x").is_none());
+        assert!(super::super::chrome::social_icon("email").is_none());
     }
 
     #[test]
@@ -963,17 +956,16 @@ mod config_tests {
         let dir = tmp("bom");
         std::fs::write(
             dir.join("_site.yml"),
-            "\u{feff}title: With BOM\nbibliography: refs.bib\n",
+            "\u{feff}title: With BOM\nauthor: Ada\n",
         )
         .unwrap();
-        std::fs::write(dir.join("refs.bib"), "@misc{k, title={T}}\n").unwrap();
         let mut warnings = Vec::new();
         let cfg = load_config(&dir, &mut warnings);
         assert_eq!(cfg.title.as_deref(), Some("With BOM"), "{warnings:?}");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
-            crate::site::shared_for_single_doc(&dir).len(),
-            1,
+            author_for_single_doc(&dir).as_deref(),
+            Some("Ada"),
             "the single-document reader of `_site.yml` strips it too"
         );
         let _ = std::fs::remove_dir_all(&dir);

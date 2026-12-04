@@ -19,16 +19,16 @@ print("from inside a callout")
 ```
 :::
 
-## A cell in a layout grid
+## Two cells in a custom-class div
 
-::: {layout-ncol=2}
+::: {.side-by-side}
 
 ```{python}
-print("left column")
+print("first cell")
 ```
 
 ```{python}
-print("right column")
+print("second cell")
 ```
 
 :::
@@ -48,7 +48,9 @@ print("| 1 | 2 |")
 
 ## A cell in a titled callout
 
-::: {.callout-tip title="Sum of the first n integers"}
+::: {.callout-note}
+## Sum of the first n integers
+
 The sum $\sum_{i=1}^{n} i$ equals $n(n+1)/2$.
 
 ```{python}
@@ -62,7 +64,7 @@ A container folds another container, and the cells keep their slots at the depth
 were written. This is also the shape that used to warn: nothing nested could run.
 
 ::: {.column-page}
-::: {.callout-tip}
+::: {.callout-note}
 ```{python}
 print("two levels down")
 ```

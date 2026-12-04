@@ -1,7 +1,5 @@
 ---
 title: "Queue latency, Q3: the regional readout"
-subtitle: "Three regions, two release channels, thirteen weeks"
-author: "Platform analytics"
 date: 2026-10-06
 description: "A quarterly latency readout: what p95 did in each region, whether the canary channel is still paying a penalty, and what the incident in week 33 cost us."
 toc: true
@@ -158,9 +156,9 @@ trends gently downward: that is the caching work that landed in week 27. The can
 penalty is the other visible pattern. Early in the quarter the dashed lines sit well
 above their solid counterparts, and by week 39 they have converged. That is the shape
 we would expect if the canary build started with a regression that was fixed
-incrementally, and it is the claim @sec-model is written to test.
+incrementally, and it is the claim [the model](#sec-model) is written to test.
 
-::: {.callout-warning}
+::: {.callout-note}
 ## Week 33 is an outage, not a data point
 
 The storage layer in `ap-south` degraded for most of week 33 and the queue backed up
@@ -183,11 +181,11 @@ $$ {#eq-model}
 
 with `eu-west` and `stable` as the reference levels, $w_i$ the ISO week centred on
 week 27, and $\varepsilon_i \sim \mathcal{N}(0, \sigma^2)$. This is deliberately the
-simplest model that can answer the question; @sec-next says what it does not cover.
+simplest model that can answer the question; [the last section](#sec-next) says what it
+does not cover.
 
 ```{python}
 #| echo: false
-#| include: false
 
 import numpy as np
 from scipy import stats

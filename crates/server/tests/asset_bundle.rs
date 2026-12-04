@@ -1,6 +1,6 @@
 //! A multi-page `build <dir>` externalizes the shared framework CSS/JS into content-hashed
 //! `_assets/` files instead of inlining a copy into every page: pages link them (depth-
-//! adjusted), and math/mermaid/`{js}`-cell libs stay conditional per page.
+//! adjusted), and the math and `{js}`-cell libs stay conditional per page.
 
 use std::process::Command;
 
@@ -116,11 +116,6 @@ fn site_build_externalizes_shared_assets() {
 /// Same behavior, pinned against the REAL `corpus/tech-blog` instead of a synthetic
 /// two-page fixture: dedup, no-inline, conditional katex, and a depth-relative href all
 /// hold once real content (math-dense posts, code cells, a prose-only CV) is in the mix.
-///
-/// Mermaid is NOT exercised here: no corpus document contains a mermaid diagram (`grep -rl
-/// 'class="mermaid"\|```mermaid' corpus/` finds nothing), so the mermaid-conditional link
-/// stays pinned only by the unit test `external_assets_link_instead_of_inlining` in
-/// `crates/core/src/render/page.rs`, not by a corpus build.
 #[test]
 fn tech_blog_shares_one_hashed_css_across_pages() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/tech-blog");
@@ -484,9 +479,8 @@ fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
     let _ = std::fs::remove_dir_all(&out);
 }
 
-/// Item 137: `mermaid.js` (3.57 MB) + `jslibs.js` (487 KB) + `katex.css` (369 KB) were
-/// written into every site build, referenced by zero pages on a prose-only project — 85%
-/// of `_assets/` bytes on a 113-page build, 92% on another. The author's own hand already
+/// Item 137: `jslibs.js` (487 KB) and `katex.css` (369 KB) were written into every site
+/// build, referenced by zero pages on a prose-only project. The author's own hand already
 /// gated the (now-retired) deck pair this way in `AssetBundle`, with the comment "a site
 /// without a deck should not pay for a file nothing links".
 ///
@@ -537,7 +531,7 @@ fn the_conditional_bundles_are_written_only_when_a_page_links_them() {
     // A second prose page, so the project shape matches the feature build exactly and the
     // only difference between the two runs is what the page CONTAINS.
     let prose = names("prose", "---\ntitle: More\n---\n\nStill just prose.\n");
-    for stem in ["mermaid.", "jslibs.", "katex."] {
+    for stem in ["jslibs.", "katex."] {
         assert!(
             !has(&prose, stem),
             "no page links {stem}<hash>, so it must not be written: {prose:?}"
@@ -557,9 +551,9 @@ fn the_conditional_bundles_are_written_only_when_a_page_links_them() {
     // The other direction, which is the one that would be a live 404 if it broke.
     let feature = names(
         "feature",
-        "---\ntitle: More\n---\n\nMath $x=1$.\n\n```{mermaid}\ngraph TD;\n  A-->B;\n```\n\n```{js}\n1 + 1;\n```\n",
+        "---\ntitle: More\n---\n\nMath $x=1$.\n\n```{js}\n1 + 1;\n```\n",
     );
-    for stem in ["mermaid.", "jslibs.", "katex."] {
+    for stem in ["jslibs.", "katex."] {
         assert!(
             has(&feature, stem),
             "a page links {stem}<hash>, so it must be written: {feature:?}"

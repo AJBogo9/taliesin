@@ -110,8 +110,8 @@ fn splice_img_attrs(
         // `tag.text` is `<` through the `>` that closes it. Split off any self-closing
         // slash so `<img … />` stays `… />`. Both the head and the slash are re-spaced
         // from scratch rather than preserved: the two emitters differ in their trailing
-        // whitespace (figure.rs leaves one before `/>`, and an empty `{style}` leaves
-        // two), so splicing at the raw offset produced `alt="x"  width="1"` and
+        // whitespace (figure.rs leaves one before `/>`, and an empty `{style}` used to
+        // leave two), so splicing at the raw offset produced `alt="x"  width="1"` and
         // `"high"/>`.
         let inner = &tag.text[..tag.text.len() - 1];
         let (head, tail) = match inner.trim_end().strip_suffix('/') {

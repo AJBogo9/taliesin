@@ -19,7 +19,6 @@ pub const TEST_ASSETS: taliesin_core::ExternalAssets<'static> = taliesin_core::E
     app_css: "_assets/app.css",
     katex_css: "_assets/katex.css",
     app_js: "_assets/app.js",
-    mermaid_js: "_assets/mermaid.js",
     jslibs_js: "_assets/jslibs.js",
     font_preload: "",
 };

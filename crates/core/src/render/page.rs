@@ -100,7 +100,7 @@ pub struct PageParts<'a> {
     pub title: &'a str,
     /// A pre-built `<link rel="icon" …>` (inlined data URI, a path, or a route).
     pub favicon: &'a str,
-    /// Also ship the multi-page site chrome CSS (navbar / footer / prev-next).
+    /// Also ship the multi-page site chrome CSS (navbar / footer).
     pub with_site_css: bool,
     /// Ship the KaTeX stylesheet. The static build sets this only when the page
     /// has math; a live preview always sets it (a doc can gain math any edit).
@@ -146,7 +146,7 @@ impl<'a> PageParts<'a> {
             body: "",
             scripts_pre: "",
             scripts_post: "",
-            assets: AssetMode::Inline { mermaid_src: "" },
+            assets: AssetMode::Inline,
         }
     }
 }
@@ -167,7 +167,7 @@ static INLINE_APP_CSS: LazyLock<String> = LazyLock::new(|| {
         "{FONTS_CSS}{TOKENS_CSS}{TOKENS_DARK_CSS}{BASE_CSS}{DARK_CSS}"
     ))
 });
-/// The multi-page site chrome (navbar / footer / prev-next), appended when `with_site_css`.
+/// The multi-page site chrome (navbar / footer), appended when `with_site_css`.
 static INLINE_SITE_CSS: LazyLock<String> = LazyLock::new(|| crate::minify_css(SITE_CSS));
 
 /// Whether this page must carry the vendored `{js}` libraries (d3 + Observable Plot).
@@ -239,7 +239,7 @@ pub fn assemble_html_page(p: &PageParts) -> String {
     // inline bundle) still no-ops exactly as it did before.
     let enhancer_registry = format!("<script>{REGISTRY_JS}</script>\n");
     let (style_block, katex_block, js_head_html, framework_scripts) = match &p.assets {
-        AssetMode::Inline { mermaid_src } => {
+        AssetMode::Inline => {
             let site_css: &str = if p.with_site_css {
                 &INLINE_SITE_CSS
             } else {
@@ -262,7 +262,7 @@ pub fn assemble_html_page(p: &PageParts) -> String {
             } else {
                 String::new()
             };
-            let framework_scripts = code_scripts_in(p.body, p.mode, mermaid_src);
+            let framework_scripts = code_scripts_for(p.body, p.mode);
             (style_block, katex_block, js_head_html, framework_scripts)
         }
         AssetMode::External(a) => {
@@ -293,11 +293,6 @@ pub fn assemble_html_page(p: &PageParts) -> String {
             } else {
                 String::new()
             };
-            let mermaid = if has_mermaid(p.body) {
-                format!("\n<script src=\"{}\" defer></script>", a.mermaid_js)
-            } else {
-                String::new()
-            };
             // The `{js}`-cell runtime stays INLINE even in External mode, exactly as on the
             // inline path. It runs each cell via `new AsyncFunction(..., src)`, and a dynamic
             // `import()` in that body resolves relative to the SCRIPT that ran the constructor:
@@ -324,7 +319,7 @@ pub fn assemble_html_page(p: &PageParts) -> String {
             // tali-js + any extension); the deferred jslibs (d3/Plot) have executed by then, so
             // `{js}` cells still run correctly.
             let framework_scripts = format!(
-                "<script src=\"{}\" defer></script>{tali_js_inline}{mermaid}\n{SPECULATION_RULES}",
+                "<script src=\"{}\" defer></script>{tali_js_inline}\n{SPECULATION_RULES}",
                 a.app_js
             );
             (style_block, katex_block, js_head_html, framework_scripts)
@@ -467,14 +462,6 @@ pub(crate) fn site_page_title(
 ///   build, the preview's 404); [`AssetMode::External`] links the shared `_assets/` files
 ///   (the site build, the build's 404, whose caller must hand it **root-absolute** hrefs:
 ///   a static host serves it for any unknown path at any depth).
-///
-/// An inline page with a non-empty `mermaid_src` fetches the vendored mermaid library from
-/// that href beside the page instead of inlining it. **The caller owns the href and has
-/// undertaken to write that file**, the same contract `_assets/` has. That is
-/// `build <file.tmd> --out <dir>`, whose contract is a folder rather than a file: measured
-/// 2026-08-09, a 2-node diagram took that page from 230,751 B to 3,803,736 B. Plain
-/// `build <file.tmd>` passes `""` and keeps inlining, since one self-contained file is its
-/// whole point.
 pub fn render_doc_to_page(
     doc: &RenderedDoc,
     fallback_title: &str,
@@ -515,7 +502,7 @@ pub fn render_doc_to_page(
         String::new()
     } else {
         match &assets {
-            AssetMode::Inline { .. } => toc_scripts(),
+            AssetMode::Inline => toc_scripts(),
             // External: the shared toc JS is in app.js.
             AssetMode::External(_) => String::new(),
         }
@@ -659,7 +646,6 @@ mod tests {
                 app_css: "_assets/app.aaaa.css",
                 katex_css: "_assets/katex.bbbb.css",
                 app_js: "_assets/app.cccc.js",
-                mermaid_js: "_assets/mermaid.dddd.js",
                 jslibs_js: "_assets/jslibs.eeee.js",
                 font_preload: "",
             };
@@ -720,12 +706,10 @@ mod tests {
             app_css: "_assets/app.aaaa.css",
             katex_css: "_assets/katex.bbbb.css",
             app_js: "_assets/app.cccc.js",
-            mermaid_js: "_assets/mermaid.dddd.js",
             jslibs_js: "_assets/jslibs.eeee.js",
             font_preload: "",
         };
         let body = "<main id=\"tali-main\"><span class=\"katex\">x</span>\
-                    <pre class=\"mermaid\">g</pre>\
                     <script type=\"application/tali-js\">1</script></main>";
         let html = assemble_html_page(&PageParts {
             mode: OutputMode::Build,
@@ -751,7 +735,6 @@ mod tests {
         );
         // Scripts as deferred external refs.
         assert!(html.contains("<script src=\"_assets/app.cccc.js\" defer></script>"));
-        assert!(html.contains("src=\"_assets/mermaid.dddd.js\" defer"));
         assert!(html.contains("src=\"_assets/jslibs.eeee.js\" defer"));
     }
 
@@ -761,7 +744,6 @@ mod tests {
             app_css: "a.css",
             katex_css: "k.css",
             app_js: "a.js",
-            mermaid_js: "m.js",
             jslibs_js: "j.js",
             font_preload: "",
         };
@@ -788,10 +770,6 @@ mod tests {
         assert!(
             !html.contains("href=\"k.css\""),
             "no katex link on a math-free page"
-        );
-        assert!(
-            !html.contains("m.js"),
-            "no mermaid link on a diagram-free page"
         );
         assert!(
             !html.contains("j.js"),
@@ -832,7 +810,6 @@ mod tests {
             app_css: "a.css",
             katex_css: "k.css",
             app_js: "a.js",
-            mermaid_js: "m.js",
             jslibs_js: "j.js",
             font_preload: "",
         };

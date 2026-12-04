@@ -33,7 +33,7 @@ pub fn validate_a11y(blocks: &[Block]) -> Vec<Warning> {
 
     // (1) Heading-level skips, over every heading element through the walker. A container
     // block's html carries its children, and asking only about a block's ROOT element
-    // missed a skip inside `::: {.foo}` and, worse, took the h3 in a `.column-margin` for
+    // missed a skip inside `::: {.foo}` and, worse, took an h3 inside a container for
     // absent, so the h4 after it was a false skip.
     {
         let mut prev = 0u8;
@@ -72,8 +72,8 @@ pub fn validate_a11y(blocks: &[Block]) -> Vec<Warning> {
         // (3) Raw `<img>` with no `alt` attribute. Walked, not scanned: the hand-rolled
         // version ended each tag at the first `>`, so `<img alt="width > height" …>` was
         // truncated before its `src` and the sibling asset check went silent on it; it also
-        // read the `<img src="${e}">` fragments inside the mermaid and Plot bundles every
-        // page inlines, which are script text and not images at all.
+        // read `<img src="${e}">` fragments inside an inlined script, which are script text
+        // and not images at all.
         for tag in tags(&b.html) {
             if !tag.name.eq_ignore_ascii_case("img") {
                 continue;

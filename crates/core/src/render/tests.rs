@@ -5,17 +5,23 @@ use super::*;
 
 /// The page `build <file.tmd>` writes for a finished doc: standalone, everything inline.
 fn built_page(doc: &RenderedDoc, fallback_title: &str) -> String {
-    render_doc_to_page(
-        doc,
-        fallback_title,
-        None,
-        AssetMode::Inline { mermaid_src: "" },
-    )
+    render_doc_to_page(doc, fallback_title, None, AssetMode::Inline)
 }
 
 /// [`built_page`] for a source string.
 fn render_html_page(src: &str, fallback_title: &str) -> String {
     built_page(&render_document(src), fallback_title)
+}
+
+/// Read the value of an HTML attribute off a block's LEADING start tag (e.g. `id="..."`).
+///
+/// Bounded to that one tag, and matched as a name, through [`tags`]/[`attrs`]: a bare
+/// `find(" id=\"")` over a whole block would answer with an id from an element nested
+/// inside it, or from a code sample merely showing one — and would miss an author's
+/// single-quoted spelling of the real thing.
+fn extract_attr(html: &str, name: &str) -> Option<String> {
+    let tag = tags(html).next()?;
+    attr_value(&tag, name).map(std::borrow::Cow::into_owned)
 }
 
 #[test]
@@ -112,7 +118,7 @@ fn title_block_style_none_injects_a_hidden_h1_but_no_visible_block() {
 
 #[test]
 fn title_block_style_none_does_not_duplicate_an_existing_h1() {
-    // A `hero:` landing (or any page with its own `# Heading`) already has an `<h1>`, so the
+    // A page with its own `# Heading` already has an `<h1>`, so the
     // hidden-title injection must stay out — one `<h1>` per page.
     let doc =
         render_document("---\ntitle: Home\ntitle-block-style: none\n---\n\n# Welcome\n\nHi.\n");
@@ -128,183 +134,14 @@ fn title_block_style_none_does_not_duplicate_an_existing_h1() {
 }
 
 #[test]
-fn title_block_includes_subtitle_date_and_description() {
-    let doc = render_document(
-        "---\ntitle: T\nsubtitle: S\ndate: 2026-05-15\nauthor: A\ndescription: D\n---\n\nx\n",
-    );
+fn title_block_includes_date_and_description() {
+    let doc = render_document("---\ntitle: T\ndate: 2026-05-15\ndescription: D\n---\n\nx\n");
     let h = &doc.blocks[0].html;
     assert!(h.contains("class=\"tali-title-block\""));
-    assert!(h.contains("<p class=\"subtitle\">S</p>"), "got: {h}");
     assert!(h.contains("<p class=\"description\">D</p>"), "got: {h}");
     assert!(
-        h.contains("<span class=\"tali-author\">A</span>")
-            && h.contains("<time datetime=\"2026-05-15\">15 May 2026</time>"),
+        h.contains("<time datetime=\"2026-05-15\">15 May 2026</time>"),
         "got: {h}"
-    );
-    // A plain scalar `author:` gains no affiliation furniture: the title block a page
-    // without affiliations emits is the one it always emitted, plus a class name.
-    assert!(!h.contains("tali-affiliations"), "got: {h}");
-}
-
-#[test]
-fn a_structured_author_list_renders_a_byline_with_numbered_affiliations() {
-    // The whole point of item 184: `author:` carries more than a name, and the byline is
-    // the first of the three consumers to show it. The numbers are DERIVED from the
-    // affiliation strings (first appearance wins), so nothing in the source names an
-    // index and nothing can drift out of sync.
-    let doc = render_document(concat!(
-        "---\n",
-        "title: T\n",
-        "author:\n",
-        "  - name: Ada Lovelace\n",
-        "    affiliation: Analytical Engine Institute\n",
-        "    url: https://example.org/ada\n",
-        "    equal: true\n",
-        "  - name: Charles Babbage\n",
-        "    affiliation: [Analytical Engine Institute, Somewhere Else]\n",
-        "---\n\nx\n",
-    ));
-    let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("<a href=\"https://example.org/ada\">Ada Lovelace</a>"),
-        "a `url:` links the name: {h}"
-    );
-    assert!(
-        h.contains("<sup class=\"tali-author-mark\">1,*</sup>"),
-        "Ada is at institution 1 and claims equal contribution: {h}"
-    );
-    assert!(
-        h.contains("<sup class=\"tali-author-mark\">1,2</sup>"),
-        "Charles shares institution 1 and adds 2: {h}"
-    );
-    assert!(
-        h.contains(
-            "<li><sup class=\"tali-affiliation-num\">1</sup>Analytical Engine Institute</li>\
-             <li><sup class=\"tali-affiliation-num\">2</sup>Somewhere Else</li>"
-        ),
-        "the numbers are emitted as content, in first-appearance order: {h}"
-    );
-    assert!(h.contains("* Equal contribution"), "equal note: {h}");
-    // One entry for an institution two authors share — the reason the strings are the
-    // key rather than an author-written index.
-    assert_eq!(
-        h.matches("Analytical Engine Institute").count(),
-        1,
-        "a shared affiliation is listed once: {h}"
-    );
-}
-
-#[test]
-fn the_appendix_renders_each_authors_contribution() {
-    // Item 187. Contributions are declared BESIDE the name (an `author:` sub-key), not in
-    // a separate map keyed by name: a map has to match a name string back to an author and
-    // silently drops the entry when the two spellings differ.
-    //
-    // Contributions are the whole appendix since 2026-08-03; its other two parts
-    // (`acknowledgments:` and `doi:`) went with the academic-publishing cluster.
-    let doc = render_document(concat!(
-        "---\n",
-        "title: T\n",
-        "author:\n",
-        "  - name: Ada Lovelace\n",
-        "    contribution: Designed the study.\n",
-        "  - name: Charles Babbage\n",
-        "    contribution: Built the engine.\n",
-        "  - name: Anon Nobody\n",
-        "---\n\nx\n",
-    ));
-    let h = &doc
-        .blocks
-        .iter()
-        .find(|b| b.id == crate::render::APPENDIX_BLOCK_ID)
-        .expect("appendix block emitted")
-        .html;
-    assert!(
-        h.contains("<dt>Ada Lovelace</dt><dd>Designed the study.</dd>")
-            && h.contains("<dt>Charles Babbage</dt><dd>Built the engine.</dd>"),
-        "each contributor pairs with what they did: {h}"
-    );
-    assert!(
-        !h.contains("Anon Nobody"),
-        "an author who declared no contribution contributes no row: {h}"
-    );
-    // It lands after the content, not before it.
-    let idx = doc
-        .blocks
-        .iter()
-        .position(|b| b.id == crate::render::APPENDIX_BLOCK_ID)
-        .unwrap();
-    assert!(idx > 0, "the appendix is appended, not prepended");
-}
-
-/// The appendix is opt-in furniture: a page whose authors declare no `contribution:` must
-/// emit no appendix at all. Load-bearing since 2026-08-03, when contributions became its
-/// only part — before that an `acknowledgments:` or a `doi:` could still carry the block,
-/// so "contributors empty" did not mean "no appendix".
-#[test]
-fn no_contributions_emits_no_appendix() {
-    let doc = render_document("---\ntitle: T\nauthor: Ada Lovelace\ndate: 2026-05-15\n---\n\nx\n");
-    assert!(
-        !doc.blocks
-            .iter()
-            .any(|b| b.id == crate::render::APPENDIX_BLOCK_ID),
-        "no contribution -> no appendix"
-    );
-}
-
-#[test]
-fn a_page_declaring_none_of_the_appendix_keys_emits_no_appendix() {
-    // Opt-in furniture: an ordinary post gains no trailing block. Keyed on the block ID
-    // rather than a class substring, since the bundled CSS names the class on every page.
-    let doc = render_document("---\ntitle: T\nauthor: A\ndate: 2026-05-15\n---\n\nx\n");
-    assert!(
-        !doc.blocks
-            .iter()
-            .any(|b| b.id == crate::render::APPENDIX_BLOCK_ID),
-        "no appendix keys -> no appendix block"
-    );
-}
-
-#[test]
-fn the_appendix_is_deterministic_across_renders() {
-    // The rule `cite_this` documents and this block inherits: a generated block that read
-    // a clock would change on every build, breaking the byte-identical build AND
-    // invalidating the freeze cache on every run. Nothing here reads one, and this is the
-    // test that keeps it that way.
-    let src = concat!(
-        "---\n",
-        "title: T\n",
-        "doi: 10.5281/zenodo.1234\n",
-        "acknowledgments: Thanks.\n",
-        "author:\n",
-        "  - name: Ada\n",
-        "    contribution: Everything.\n",
-        "---\n\nx\n",
-    );
-    let a = render_document(src);
-    let b = render_document(src);
-    let pick = |d: &crate::render::RenderedDoc| {
-        d.blocks
-            .iter()
-            .find(|b| b.id == crate::render::APPENDIX_BLOCK_ID)
-            .map(|b| b.html.clone())
-            .expect("appendix emitted")
-    };
-    assert_eq!(pick(&a), pick(&b), "two renders must be byte-identical");
-}
-
-#[test]
-fn a_structured_author_still_reaches_the_byline_at_all() {
-    // The regression this design is most exposed to. The byline used to be read by
-    // `extract_field`, a LINE SCAN that skips indented lines — so a structured
-    // `author:` (whose name sits on a sub-line) returned None and the byline vanished
-    // with no error. Nothing else would catch it: a title block is generated, so no
-    // document's source mentions the author's name.
-    let doc = render_document("---\ntitle: T\nauthor:\n  - name: Ada Lovelace\n---\n\nx\n");
-    assert!(
-        doc.blocks[0].html.contains("Ada Lovelace"),
-        "structured author must still produce a byline: {}",
-        doc.blocks[0].html
     );
 }
 
@@ -312,8 +149,7 @@ fn a_structured_author_still_reaches_the_byline_at_all() {
 /// `author: Ada Lovelace`.
 fn title_block_in_site_by_ada(src: &str) -> String {
     let site = SiteDefaults {
-        authors: vec![crate::author::Author::named("Ada Lovelace")],
-        ..SiteDefaults::default()
+        author: Some("Ada Lovelace".to_string()),
     };
     let doc = render_document_scoped_with_site(src, &std::env::temp_dir(), Some(&site));
     doc.blocks
@@ -323,10 +159,9 @@ fn title_block_in_site_by_ada(src: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A post on the tech blog sets `date:` and no `author:`; the site sets the author. Google
-/// Scholar wants the author's name visible near the title, and the head's
-/// `citation_author` already follows the page -> site chain, so the dated title block
-/// shows the site author in the same byline slot a page's own `author:` fills.
+/// A post on the tech blog sets `date:`; the site sets the author. Google Scholar wants the
+/// author's name visible near the title, beside the head's `citation_author`, so the dated
+/// title block shows the site author beside the date.
 #[test]
 fn a_dated_page_with_no_author_shows_the_site_author_in_its_byline() {
     let h = title_block_in_site_by_ada("---\ntitle: T\ndate: 2026-05-15\n---\n\nx\n");
@@ -351,22 +186,6 @@ fn an_undated_page_does_not_borrow_the_site_author() {
         !h.contains("tali-byline"),
         "no byline on an undated page: {h}"
     );
-}
-
-/// A page's own `author:` replaces the site's, dated or not, exactly as before the fallback.
-#[test]
-fn a_page_author_replaces_the_site_author_in_the_byline() {
-    for src in [
-        "---\ntitle: T\ndate: 2026-05-15\nauthor: Grace Hopper\n---\n\nx\n",
-        "---\ntitle: T\nauthor: Grace Hopper\n---\n\nx\n",
-    ] {
-        let h = title_block_in_site_by_ada(src);
-        assert!(h.contains("Grace Hopper"), "{h}");
-        assert!(
-            !h.contains("Ada Lovelace"),
-            "the site author stays out: {h}"
-        );
-    }
 }
 
 /// `build post.tmd` renders the same title block as `build <dir>`: the single-document
@@ -397,15 +216,15 @@ fn a_project_post_built_on_its_own_shows_the_site_author_too() {
 }
 
 /// The page renderer reads its front matter as YAML, the same parse the site layer uses
-/// for og:title, the listing card and the feed. It used to read `title`, `subtitle`,
-/// `date` and `description` with a line scan that trimmed every quote character from both
+/// for og:title, the listing card and the feed. It used to read `title`, `date` and
+/// `description` with a line scan that trimmed every quote character from both
 /// ends, so one page carried two titles (`It''s here` in `<h1>`, `It's here` in og:title),
 /// a `# comment` was published as part of the value, and a folded `>-` block published
 /// the two characters `>-`, all with `--check-only --strict` green.
 #[test]
 fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
     let doc = render_document(
-        "---\ntitle: 'It''s here'\nsubtitle: \"Say \\\"hi\\\"\"\ndate: 2026-05-15 # updated\n\
+        "---\ntitle: 'It''s here'\ndate: 2026-05-15 # updated\n\
          description: >-\n  A folded\n  description.\n---\n\nBody.\n",
     );
     assert_eq!(
@@ -414,7 +233,9 @@ fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
         "YAML single-quote escape"
     );
     assert_eq!(
-        doc.subtitle.as_deref(),
+        render_document("---\ntitle: \"Say \\\"hi\\\"\"\n---\n\nx\n")
+            .title
+            .as_deref(),
         Some("Say \"hi\""),
         "YAML double-quote escape"
     );
@@ -431,12 +252,12 @@ fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
     // A plain scalar wrapped onto a second line is one value, and a trailing quoted word
     // keeps its closing quote.
     let wrapped = render_document(
-        "---\ntitle: On \"Worse is Better\"\nsubtitle: A title that\n  wraps onto a second line\n---\n\nx\n",
+        "---\ntitle: On \"Worse is Better\"\ndescription: A summary that\n  wraps onto a second line\n---\n\nx\n",
     );
     assert_eq!(wrapped.title.as_deref(), Some("On \"Worse is Better\""));
     assert_eq!(
-        wrapped.subtitle.as_deref(),
-        Some("A title that wraps onto a second line")
+        wrapped.description.as_deref(),
+        Some("A summary that wraps onto a second line")
     );
     // A comment after a plain title is a comment, and `~` is YAML's null (no title at all).
     assert_eq!(
@@ -450,8 +271,7 @@ fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
 
 /// The settings the renderer acts on come from the same YAML value, so a trailing comment
 /// or quotes no longer turn them into no-ops: `toc: false  # no rail` showed the TOC,
-/// `title-block-style: "none"` showed the title block, and `execute: cache: false  # live
-/// data` kept the freeze cache on.
+/// and `title-block-style: "none"` showed the title block.
 #[test]
 fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
     let toc = |fm: &str| render_document(&format!("---\n{fm}---\n\nx\n")).toc_explicit;
@@ -467,7 +287,10 @@ fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
     assert_eq!(toc("toc: OFF\n"), Some(false));
     // Only the TOP-LEVEL key is the document's: a `toc:` nested under another block is
     // that block's sub-key.
-    assert_eq!(toc("title: X\nhero:\n  headline: Hi\n  toc: true\n"), None);
+    assert_eq!(
+        toc("title: X\nlisting:\n  contents: posts\n  toc: true\n"),
+        None
+    );
     assert_eq!(
         toc("format:\n  html:\n    toc: false\ntoc: true\n"),
         Some(true)
@@ -484,21 +307,6 @@ fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
         nested.blocks.iter().any(|b| b.id == "tali-title-block"),
         "a nested title-block-style is a sub-key, not the document's"
     );
-
-    let cache = |fm: &str| {
-        render_document(&format!("---\n{fm}---\n\n```{{python}}\nx = 1\n```\n"))
-            .blocks
-            .iter()
-            .find_map(|b| b.cell.as_ref().map(|c| c.cache))
-            .expect("a python cell")
-    };
-    assert!(!cache("execute:\n  cache: false  # live data\n"));
-    assert!(!cache("execute: {cache: off}\n"));
-    assert!(!cache("execute:\n  cache: no\n"));
-    assert!(cache("execute:\n  cache: true\n"));
-    assert!(cache("title: X\n"), "absent: on");
-    // A retired `echo:`/`include:` changes nothing about `cache`.
-    assert!(cache("execute:\n  echo: off\n  include: no\n"));
 }
 
 /// ONE splitter decides what the front matter is. comrak's own front-matter extension
@@ -667,38 +475,40 @@ fn callout_wraps_content_using_leading_heading_as_title() {
 }
 
 #[test]
-fn callout_uses_explicit_title_and_default_title() {
-    let titled = render_document("::: {.callout-tip title=\"Pro tip\"}\nDo this.\n:::\n");
-    assert!(titled.blocks[0].html.contains("callout-tip"));
+fn callout_takes_its_title_from_a_leading_heading_else_its_kind() {
+    let titled = render_document("::: {.callout-note}\n## Pro tip\n\nDo this.\n:::\n");
     assert!(
         titled.blocks[0].html.contains(">Pro tip</div>"),
         "got: {}",
         titled.blocks[0].html
     );
 
-    let bare = render_document("::: {.callout-warning}\nBe careful.\n:::\n");
+    let bare = render_document("::: {.callout-note}\nBe careful.\n:::\n");
     assert!(
-        bare.blocks[0].html.contains(">Warning</div>"),
+        bare.blocks[0].html.contains(">Note</div>"),
         "got: {}",
         bare.blocks[0].html
     );
 }
 
+/// `title=` and `collapse="false"` were cut on 2026-12-04 at zero use: neither is read. A
+/// title is a leading heading, and only `collapse="true"` folds a callout.
 #[test]
-fn layout_ncol_div_becomes_grid() {
-    let doc = render_document("::: {layout-ncol=2}\n![](a.png)\n\n![](b.png)\n:::\n");
-    assert_eq!(doc.blocks.len(), 1);
-    let h = &doc.blocks[0].html;
-    assert!(h.contains("tali-layout"), "got: {h}");
-    assert!(h.contains("repeat(2,"), "got: {h}");
+fn a_callout_reads_no_title_attribute_and_folds_only_on_collapse_true() {
+    let h = &render_document("::: {.callout-note title=\"Pro tip\"}\nBody.\n:::\n").blocks[0].html;
+    assert!(!h.contains("Pro tip") && h.contains(">Note</div>"), "{h}");
+    let h = &render_document("::: {.callout-note collapse=\"false\"}\nBody.\n:::\n").blocks[0].html;
+    assert!(!h.contains("<details"), "{h}");
+    let h = &render_document("::: {.callout-note collapse=\"true\"}\nBody.\n:::\n").blocks[0].html;
+    assert!(h.contains("<details><summary"), "{h}");
 }
 
 #[test]
-fn a_leftover_columns_div_builds_no_grid_and_layout_ncol_still_works() {
+fn a_leftover_columns_or_layout_ncol_div_builds_no_grid() {
     // `.columns`/`.column` were withdrawn on 2026-08-02: two mechanisms for one job, and
     // six weeks of daily writing adopted the other one. What matters is that the classes
     // stopped being READ — a leftover one is a custom class like any other now, styled by
-    // whatever CSS the author brings.
+    // whatever CSS the author brings. `{layout-ncol=N}` followed on 2026-12-04, at zero use.
     let doc = render_document(
         "::: {.columns}\n::: {.column}\nLeft\n:::\n\n::: {.column}\nRight\n:::\n:::\n",
     );
@@ -708,18 +518,11 @@ fn a_leftover_columns_div_builds_no_grid_and_layout_ncol_still_works() {
         "`.columns` no longer builds a grid: {h}"
     );
 
-    // The control: the surviving spelling still lays out side by side, so this test
-    // cannot pass by the grid having broken everywhere.
-    let kept = render_document("::: {layout-ncol=2}\nLeft\n\nRight\n:::\n");
-    let kh: String = kept.blocks.iter().map(|b| b.html.as_str()).collect();
+    let ncol = render_document("::: {layout-ncol=2}\nLeft\n\nRight\n:::\n");
+    let nh: String = ncol.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
-        kh.contains("tali-layout") && kh.contains("repeat(2,"),
-        "`{{layout-ncol=2}}` is still the two-column grid: {kh}"
-    );
-    assert!(
-        kept.warnings.is_empty(),
-        "and it is silent: {:?}",
-        kept.warnings
+        !nh.contains("tali-layout") && !nh.contains("grid-template-columns"),
+        "`{{layout-ncol=2}}` no longer builds a grid: {nh}"
     );
 }
 
@@ -732,8 +535,8 @@ fn a_leftover_columns_div_builds_no_grid_and_layout_ncol_still_works() {
 #[test]
 fn a_block_open_above_a_div_marker_ends_at_it() {
     let doc = render_document(
-        "::: {layout-ncol=2}\n::: {}\n- Alpha item\n:::\n::: {}\n- Beta item\n:::\n:::\n\n\
-         ::: {.callout-note}\n    code one\n:::\n::: {.callout-tip}\n    code two\n:::\n",
+        "::: {.column-page}\n::: {}\n- Alpha item\n:::\n::: {}\n- Beta item\n:::\n:::\n\n\
+         ::: {.callout-note}\n    code one\n:::\n::: {.callout-note}\n    code two\n:::\n",
     );
     let h: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     let columns: Vec<&str> = h.split("<div class=\"tali-div\"").skip(1).collect();
@@ -801,8 +604,7 @@ fn a_block_after_an_empty_div_nested_in_a_container_keeps_its_own_wrapper() {
     //
     // Nothing reports it: the callout has content, so the empty-div check skips it, and
     // `.foo` is a custom class, so its own check is silent. The published page loses the
-    // callout's wrapper, its title bar and its class. The same shape breaks a `layout-ncol`
-    // grid whose first column is an empty placeholder.
+    // callout's wrapper, its title bar and its class.
     let doc =
         render_document("::: {.outer}\n::: {.foo}\n:::\n::: {.callout-note}\nInside.\n:::\n:::\n");
     let h: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
@@ -961,7 +763,7 @@ fn text_and_attributes_share_one_escaper_that_escapes_the_quote() {
 
 #[test]
 fn toc_href_matches_an_explicit_heading_id_containing_an_entity() {
-    // The `id` reaches `toc_html` via `extract_attr` over ALREADY-escaped heading HTML,
+    // The `id` reaches `toc_html` via `attr_value` over ALREADY-escaped heading HTML,
     // exactly like the entry text above — so escaping it a second time produced a TOC
     // href of `#r&amp;amp;d-notes` against an anchor of `r&amp;d-notes`: a dead link in
     // the *published build*, not just the preview. Auto-slugs strip `&`, which is why
@@ -982,58 +784,6 @@ fn toc_href_matches_an_explicit_heading_id_containing_an_entity() {
     assert!(
         !toc.contains("&amp;amp;"),
         "TOC double-escaped the id: {toc}"
-    );
-}
-
-#[test]
-fn mermaid_block_emits_pre_mermaid_without_code() {
-    // Both the executable cell form and a plain fence become a mermaid pre.
-    for src in [
-        "```{mermaid}\nflowchart LR\n  A --> B\n```\n",
-        "```mermaid\nflowchart LR\n  A --> B\n```\n",
-    ] {
-        let doc = render_document(src);
-        let h = &doc.blocks[0].html;
-        assert!(h.contains("<pre data-block-id"), "got: {h}");
-        assert!(h.contains("class=\"mermaid\""), "got: {h}");
-        assert!(
-            !h.contains("<code"),
-            "mermaid must not wrap a <code> element: {h}"
-        );
-        assert!(h.contains("flowchart LR"), "got: {h}");
-        assert!(
-            h.contains("A --&gt; B"),
-            "diagram source should be escaped: {h}"
-        );
-    }
-}
-
-#[test]
-fn mermaid_library_inlined_into_build_pages_only() {
-    // A static Build page WITH a diagram inlines the vendored mermaid library (it sets
-    // globalThis.mermaid, which the loader short-circuits on) so the diagram renders
-    // fully offline — no CDN fetch.
-    let body = "<pre class=\"mermaid\">flowchart LR\n A --&gt; B</pre>";
-    let build = code_scripts_for(body, OutputMode::Build);
-    assert!(
-        build.contains("__esbuild_esm_mermaid") && build.contains("globalThis.mermaid"),
-        "Build must inline the vendored mermaid library for a diagram page"
-    );
-    assert!(
-        build.contains("__taliMermaidLoading"),
-        "Build still ships the loader (uses the inlined global)"
-    );
-    // Content-gated: a Build page with NO diagram inlines nothing.
-    let build_plain = code_scripts_for("<p>no diagram</p>", OutputMode::Build);
-    assert!(
-        !build_plain.contains("__esbuild_esm_mermaid"),
-        "Build must NOT inline mermaid on a diagram-less page"
-    );
-    // Preview keeps the lean lazy loader (inlining 3,565,102 B on every save would bloat it).
-    let preview = code_scripts_for(body, OutputMode::Preview);
-    assert!(
-        !preview.contains("__esbuild_esm_mermaid") && preview.contains("__taliMermaidLoading"),
-        "Preview keeps only the lazy loader, not the inlined library"
     );
 }
 
@@ -1078,15 +828,14 @@ fn js_cell_source_can_neither_close_nor_swallow_its_script_element() {
 /// The page-assembly gates decide from MARKUP, never from text that merely shows it. Each
 /// read the finished body with a substring `contains`, so prose documenting the construct
 /// shipped its payload: `<span class="katex">` in inline code cost a math-free page 369 KB
-/// of KaTeX, `<pre class="mermaid">` cost 3.5 MB of mermaid, `<script
-/// type="application/tali-js">` cost d3, Plot and the cell runtime, and `<nav id="TOC">` on
+/// of KaTeX, `<script type="application/tali-js">` cost d3, Plot and the cell runtime, and `<nav id="TOC">` on
 /// a `toc: false` page drew a "Skip to table of contents" link to an anchor that is not
 /// there. The last document is the control: the real constructs still ship everything.
 #[test]
 fn page_payload_gates_read_markup_and_not_text_that_shows_it() {
     let shows = render_document(
         "---\ntitle: Docs\ntoc: false\n---\n\n\
-         KaTeX wraps math in `<span class=\"katex\">`, mermaid reads `<pre class=\"mermaid\">`, \
+         KaTeX wraps math in `<span class=\"katex\">`, \
          a cell ships as `<script type=\"application/tali-js\">`, and the rail is \
          `<nav id=\"TOC\">`.\n",
     );
@@ -1094,10 +843,6 @@ fn page_payload_gates_read_markup_and_not_text_that_shows_it() {
     let skip_to_toc =
         |page: &str| tags(page).any(|t| attr_value(&t, "href").as_deref() == Some("#TOC"));
     assert!(!page.contains(&KATEX_CSS[..400]), "KaTeX shipped for text");
-    assert!(
-        !page.contains("__esbuild_esm_mermaid"),
-        "mermaid shipped for text"
-    );
     assert!(!page.contains("d3js.org"), "d3 shipped for text");
     assert!(
         !page.contains("tali-js cell error:"),
@@ -1110,89 +855,14 @@ fn page_payload_gates_read_markup_and_not_text_that_shows_it() {
 
     let real = render_document(
         "---\ntitle: Real\ntoc: true\n---\n\n## One\n\n$x^2$\n\n## Two\n\n\
-         ```mermaid\nflowchart LR\n  A --> B\n```\n\n## Three\n\n\
+         ## Three\n\n\
          ```{js}\nconst x = 1;\n```\n",
     );
     let page = built_page(&real, "real");
     assert!(page.contains(&KATEX_CSS[..400]), "real math ships KaTeX");
-    assert!(page.contains("__esbuild_esm_mermaid"), "a real diagram");
     assert!(page.contains("d3js.org"), "a real cell ships d3");
     assert!(page.contains("tali-js cell error:"), "and its runtime");
     assert!(skip_to_toc(&page), "a real TOC keeps its skip link");
-}
-
-/// The third delivery, between the two above: a Build page whose caller has undertaken to
-/// write the library BESIDE it. `build <file.tmd> --out <dir>` produces a folder whose
-/// contract already permits sibling assets, so inlining there bought nothing and cost 16.5x
-/// the page. The caller owns the href form, exactly as `ExternalAssets` already does for the
-/// multi-page build.
-#[test]
-fn a_named_mermaid_file_is_linked_instead_of_inlined() {
-    let doc = render_document("```mermaid\nflowchart LR\n  A --> B\n```\n");
-    let inlined = built_page(&doc, "stem");
-    assert!(
-        inlined.contains("__esbuild_esm_mermaid"),
-        "the single-file build still inlines"
-    );
-
-    let linked = render_doc_to_page(
-        &doc,
-        "stem",
-        None,
-        AssetMode::Inline {
-            mermaid_src: "mermaid.min.js",
-        },
-    );
-    assert!(
-        !linked.contains("__esbuild_esm_mermaid"),
-        "a named sibling file must replace the inlined library, not accompany it"
-    );
-    assert!(
-        linked.contains("s.src = 'mermaid.min.js'"),
-        "the lazy loader must fetch the sibling the caller named"
-    );
-    assert!(
-        linked.contains("__taliMermaidLoading"),
-        "the loader itself still ships (it is what fetches the sibling)"
-    );
-    assert!(
-        linked.len() * 10 < inlined.len(),
-        "linked {} B vs inlined {} B: the library is still in the page",
-        linked.len(),
-        inlined.len()
-    );
-}
-
-#[test]
-fn labelled_mermaid_becomes_numbered_referenceable_figure() {
-    let doc = render_document(
-        "See @fig-flow.\n\n```{mermaid}\n%%| label: fig-flow\n%%| fig-cap: \"The pipeline\"\nflowchart LR\n  A --> B\n```\n",
-    );
-    let body = doc.body_html();
-    // the diagram is wrapped in a numbered figure with the #fig- anchor
-    assert!(
-        body.contains("id=\"fig-flow\""),
-        "figure anchor missing: {body}"
-    );
-    assert!(
-        body.contains("class=\"tali-figure"),
-        "mermaid not wrapped in a figure: {body}"
-    );
-    assert!(
-        body.contains("<pre class=\"mermaid\">"),
-        "diagram pre missing: {body}"
-    );
-    assert!(
-        body.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;1</span>: The pipeline</figcaption>"),
-        "got: {body}"
-    );
-    // the `%%|` option lines are stripped from the diagram source
-    assert!(!body.contains("%%|"), "mermaid cell options leaked: {body}");
-    // and `@fig-flow` resolves to the numbered link
-    assert!(
-        body.contains("<a href=\"#fig-flow\" class=\"tali-xref\">Figure&nbsp;1</a>"),
-        "cross-reference did not resolve: {body}"
-    );
 }
 
 #[test]
@@ -1217,10 +887,10 @@ fn math_in_option_string_caption_renders_katex() {
     // `$...$` in a `fig-cap:`/`lst-cap:` option string must render as KaTeX, exactly
     // like an image-alt caption does — not survive as literal `$E=mc^2$` text.
     let doc = render_document(
-        "```{mermaid}\n%%| label: fig-e\n%%| fig-cap: \"Energy is $E=mc^2$ ok\"\nflowchart LR\n  A --> B\n```\n",
+        "```{python}\n#| label: lst-e\n#| lst-cap: \"Energy is $E=mc^2$ ok\"\nprint(1)\n```\n",
     );
     let body = doc.body_html();
-    let cap_start = body.find("<figcaption>").expect("no figcaption");
+    let cap_start = body.find("<figcaption").expect("no figcaption");
     let cap_end = body[cap_start..].find("</figcaption>").unwrap() + cap_start;
     let caption = &body[cap_start..cap_end];
     assert!(
@@ -1241,7 +911,7 @@ fn math_in_option_string_caption_renders_katex() {
 #[test]
 fn spaced_option_directives_are_recognized() {
     // The parser tolerates whitespace between the comment marker and the pipe (`# |`,
-    // `// |`, `%% |`); taliesin must too, or the spaced lines leak into the displayed
+    // `// |`); taliesin must too, or the spaced lines leak into the displayed
     // source AND their options (echo/label/...) are silently ignored.
     // Regression: the tech blog's pca-geometry post once wrote `# | label:` / `# | echo: false`.
     // No corpus document uses the spaced form since the 2026-09-23 sync, so this test is its
@@ -1270,22 +940,21 @@ fn spaced_option_directives_are_recognized() {
         b.html
     );
 
-    // 3. A spaced `%% |` label registers the figure + resolves its cross-reference
-    //    (mirrors the canonical-form mermaid test, exercised in the no-exec path).
-    let fig = render_document(
-        "See @fig-x.\n\n```{mermaid}\n%% | label: fig-x\n%% | fig-cap: \"Cap\"\nflowchart LR\n  A --> B\n```\n",
+    // 3. A spaced `# |` label registers the listing + resolves its cross-reference.
+    let lst = render_document(
+        "See @lst-x.\n\n```{python}\n# | label: lst-x\n# | lst-cap: \"Cap\"\nprint(1)\n```\n",
     );
-    let body = fig.body_html();
+    let body = lst.body_html();
     assert!(
-        body.contains("id=\"fig-x\""),
-        "spaced label did not register the figure anchor: {body}"
-    );
-    assert!(
-        !body.contains("%% |"),
-        "spaced mermaid options leaked: {body}"
+        body.contains("id=\"lst-x\""),
+        "spaced label did not register the listing anchor: {body}"
     );
     assert!(
-        body.contains("<a href=\"#fig-x\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        !strip_tags(&body).contains("lst-cap"),
+        "spaced options leaked: {body}"
+    );
+    assert!(
+        body.contains("<a href=\"#lst-x\" class=\"tali-xref\">Listing&nbsp;1</a>"),
         "spaced-label cross-reference did not resolve: {body}"
     );
 
@@ -1299,23 +968,7 @@ fn spaced_option_directives_are_recognized() {
     assert!(!jh.contains("// |"), "spaced js option line leaked: {jh}");
 }
 
-#[test]
-fn unlabelled_mermaid_stays_a_bare_diagram() {
-    // No label/fig-cap -> not a figure, not numbered (stays a plain pre).
-    let doc = render_document("```{mermaid}\nflowchart LR\n  A --> B\n```\n");
-    let h = &doc.blocks[0].html;
-    assert!(h.contains("<pre data-block-id"), "got: {h}");
-    assert!(
-        !h.contains("tali-figure"),
-        "unlabelled mermaid should not be a figure: {h}"
-    );
-    assert!(
-        !h.contains("figcaption"),
-        "unlabelled mermaid should have no caption: {h}"
-    );
-}
-
-/// A `{bash}`/`{sql}`/`{julia}`/… cell is neither render-emitted (mermaid/`{js}`) nor
+/// A `{bash}`/`{sql}`/`{julia}`/… cell is neither render-emitted (`{js}`) nor
 /// kernel-executed, so a `label: fig-*` on one can never materialize a
 /// figure. It must NOT burn a figure number or register a phantom anchor that shifts
 /// every later figure down by one — the classic `@fig-x` resolving to a "Figure 1" no
@@ -1359,7 +1012,7 @@ fn a_labelled_non_executable_lang_never_phantoms_a_figure_number() {
 
 /// A `tbl-` cell's number is assigned by `apply_table_captions`, which runs AFTER
 /// `group_divs` has folded containers — and it read `blocks[i].cell`, which a folded cell no
-/// longer has. So a `#| label: tbl-x` cell inside a `.callout-note` or a `layout-ncol` grid
+/// longer has. So a `#| label: tbl-x` cell inside a `.callout-note` or a `.column-page`
 /// kept `number: ""`: the executor (which reads the NESTED copy) injected a caption reading
 /// "Table&nbsp;: Latencies", `@tbl-x` never resolved, and the resulting error-severity broken
 /// cross-reference failed `build --strict` on a document that is perfectly valid.
@@ -1495,7 +1148,7 @@ fn a_leading_dot_fence_is_display_only_and_never_executes() {
 }
 
 #[test]
-fn echo_and_include_false_hide_source_but_keep_the_cell() {
+fn echo_false_hides_source_but_keeps_the_cell() {
     // echo:false hides the source; the cell stays (so the executor still runs
     // it) and its output (added by the executor) is unaffected.
     let echo = render_document("```{python}\n#| echo: false\nprint(1)\n```\n");
@@ -1503,10 +1156,6 @@ fn echo_and_include_false_hide_source_but_keep_the_cell() {
     assert!(
         b.cell.is_some(),
         "cell metadata must survive so the executor runs it"
-    );
-    assert!(
-        b.cell.as_ref().unwrap().include,
-        "echo:false keeps include true"
     );
     assert!(
         !b.html.contains("print(1)"),
@@ -1519,21 +1168,6 @@ fn echo_and_include_false_hide_source_but_keep_the_cell() {
         b.html
     );
 
-    // include:false hides the source too and flags the cell so the executor
-    // suppresses its output.
-    let inc = render_document("```{python}\n#| include: false\nprint(1)\n```\n");
-    let b = &inc.blocks[0];
-    assert!(b.cell.is_some());
-    assert!(
-        !b.cell.as_ref().unwrap().include,
-        "include:false must be recorded on the cell"
-    );
-    assert!(
-        !b.html.contains("print(1)"),
-        "include:false must hide the source: {}",
-        b.html
-    );
-
     // A plain cell still shows its source.
     let plain = render_document("```{python}\nprint(1)\n```\n");
     assert!(
@@ -1542,61 +1176,25 @@ fn echo_and_include_false_hide_source_but_keep_the_cell() {
     );
 }
 
+/// `echo: false` hides only the SOURCE; the output, and with it the anchor, still renders,
+/// so a labelled figure cell under it stays referenceable and draws no warning.
 #[test]
-fn execute_block_sets_document_cell_defaults() {
-    // `execute: echo: false` hides every cell's source by default.
-    let doc = render_document("---\nexecute:\n  echo: false\n---\n\n```{python}\nprint(1)\n```\n");
-    let cell = doc
-        .blocks
-        .iter()
-        .find(|b| b.cell.is_some())
-        .expect("a code cell");
+fn an_echo_false_figure_cell_still_registers_its_anchor() {
+    let doc = render_document(
+        "```{python}\n#| label: fig-quiet\n#| fig-cap: Source hidden\n#| echo: false\nplot(1)\n\
+         ```\n\nSee @fig-quiet.\n",
+    );
+    let body: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
-        !cell.html.contains("print(1)"),
-        "execute.echo:false should hide source by default: {}",
-        cell.html
+        body.contains("href=\"#fig-quiet\"") && body.contains("Figure&nbsp;1"),
+        "an `echo: false` figure must stay referenceable: {body}"
     );
-
-    // A per-cell `#| echo: true` overrides the document default.
-    let doc2 = render_document(
-        "---\nexecute:\n  echo: false\n---\n\n```{python}\n#| echo: true\nprint(1)\n```\n",
-    );
-    let cell2 = doc2
-        .blocks
-        .iter()
-        .find(|b| b.cell.is_some())
-        .expect("a code cell");
     assert!(
-        strip_tags(&cell2.html).contains("print(1)"),
-        "per-cell echo:true must override the execute default: {}",
-        cell2.html
-    );
-}
-
-#[test]
-fn execute_flow_mapping_sets_the_document_cache_default() {
-    // The inline YAML flow form `execute: {cache: false}` must behave like the block form
-    // (`execute:\n  cache: false`). `cache:` is the only sub-key left.
-    for src in [
-        "---\nexecute: {cache: false}\n---\n\n```{python}\nprint(1)\n```\n",
-        "---\nexecute:\n  cache: false\n---\n\n```{python}\nprint(1)\n```\n",
-    ] {
-        let doc = render_document(src);
-        let cell = doc
-            .blocks
+        !doc.warnings
             .iter()
-            .find_map(|b| b.cell.as_ref())
-            .expect("a code cell");
-        assert!(!cell.cache, "cache: false must reach the cell, for:\n{src}");
-    }
-    // Absent -> cached.
-    let doc = render_document("---\ntitle: T\n---\n\n```{python}\nprint(1)\n```\n");
-    assert!(
-        doc.blocks
-            .iter()
-            .find_map(|b| b.cell.as_ref())
-            .expect("a code cell")
-            .cache
+            .any(|w| w.message.contains("cross-referenc")),
+        "{:?}",
+        doc.warnings
     );
 }
 
@@ -1690,7 +1288,7 @@ fn heading_slug_respects_comrak_math_boundaries() {
 #[test]
 fn duplicate_explicit_heading_ids_are_deduped() {
     // Two headings with the SAME explicit `{#dup}` must NOT emit duplicate element
-    // ids (which would silently break in-page anchors + `@sec-` refs): the second
+    // ids (which would silently break in-page anchors): the second
     // gets a `-N` suffix, and a located warning is raised.
     let doc = render_document("# Title {#dup}\n\nText.\n\n# Title {#dup}\n\nMore.\n");
     let headings: Vec<&str> = doc
@@ -1738,18 +1336,23 @@ fn duplicate_explicit_heading_ids_are_deduped() {
     );
 }
 
+/// `@sec-` was cut on 2026-12-04 at zero use. A heading's `{#sec-x}` is a plain id, linked
+/// as `[text](#sec-x)`; `@sec-x` is literal text that reports nothing, like any unknown
+/// prefix (see `XREF_LABELS`).
 #[test]
-fn sec_label_makes_at_sec_resolve_to_a_number() {
+fn a_sec_label_is_a_plain_heading_id_and_at_sec_is_literal_text() {
     let doc = render_document("## Methods {#sec-methods}\n\nSee @sec-methods.\n");
     let body = doc.body_html();
     assert!(
         body.contains("id=\"sec-methods\""),
-        "heading id missing: {body}"
+        "heading id kept: {body}"
     );
     assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;1</a>"),
-        "@sec-methods did not resolve to a numbered Section link: {body}"
+        body.contains("See @sec-methods.") && !body.contains("tali-xref"),
+        "literal text, no cross-reference link: {body}"
     );
+    assert!(!crate::cite::is_xref_anchor("sec-methods"));
+    assert!(crate::cite::validate_xrefs(&doc.blocks, None).is_empty());
 }
 
 #[test]
@@ -2221,7 +1824,7 @@ fn headings_get_deduped_anchor_ids() {
 
 #[test]
 fn standalone_image_becomes_a_numbered_figure() {
-    let doc = render_document("![Scree plot](scree.png){#fig-scree width=50%}\n");
+    let doc = render_document("![Scree plot](scree.png){#fig-scree}\n");
     let h = &doc.blocks[0].html;
     assert!(h.starts_with("<figure"), "got: {h}");
     assert!(h.contains("id=\"fig-scree\""), "got: {h}");
@@ -2231,7 +1834,6 @@ fn standalone_image_becomes_a_numbered_figure() {
         "got: {h}"
     );
     assert!(h.contains("<img src=\"scree.png\""), "got: {h}");
-    assert!(h.contains("style=\"width:50%\""), "got: {h}");
     assert!(
         h.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;1</span>: Scree plot</figcaption>"),
         "got: {h}"
@@ -2307,70 +1909,21 @@ fn a_captionless_figure_has_no_dangling_colon_and_alt_keeps_its_line_breaks() {
 /// escaping "Adjacent").
 #[test]
 fn a_figure_keeps_its_images_title() {
-    let doc = render_document("![A loss curve.](loss.png \"Hover text\"){#fig-t dark=\"d.png\"}\n");
+    let doc = render_document("![A loss curve.](loss.png \"Hover text\"){#fig-t}\n");
     let h = &doc.blocks[0].html;
-    assert_eq!(
-        h.matches("title=\"Hover text\"").count(),
-        2,
-        "both theme variants carry the title: {h}"
-    );
+    assert!(h.contains("title=\"Hover text\""), "{h}");
 }
 
+/// `width=`, `height=` and `dark=` on a figure were cut on 2026-12-04 at zero use: none is
+/// read, so the image keeps its intrinsic size and there is one `<img>`.
 #[test]
-fn figure_with_dark_attr_emits_a_theme_swapped_image_pair() {
-    // A `dark=` source ships a light + dark <img> pair (like `{{< video dark= >}}`); CSS
-    // shows the one matching html[data-theme]. Both variants carry the shared alt + dims.
-    let doc =
-        render_document("![A model fit.](fit-b.png){#fig-fit dark=\"fit-c.png\" width=60%}\n");
+fn a_figure_reads_no_width_height_or_dark() {
+    let doc = render_document(
+        "![A model fit.](fit.png){#fig-fit dark=\"fit-dark.png\" width=60% height=\"40%\"}\n",
+    );
     let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("<img class=\"tali-img-light\" src=\"fit-b.png\""),
-        "light variant: {h}"
-    );
-    assert!(
-        h.contains("<img class=\"tali-img-dark\" src=\"fit-c.png\""),
-        "dark variant: {h}"
-    );
-    assert_eq!(
-        h.matches("alt=\"\"").count(),
-        2,
-        "both variants are presentational beside the caption: {h}"
-    );
-    assert!(h.contains("</span>: A model fit.</figcaption>"), "{h}");
-    assert_eq!(
-        h.matches("style=\"width:60%\"").count(),
-        2,
-        "width on both: {h}"
-    );
-    // No `dark=` → a single <img>, unchanged (no variant classes).
-    let plain = render_document("![Plain.](p.png){#fig-p}\n");
-    assert!(
-        !plain.blocks[0].html.contains("tali-img-"),
-        "no variant class without dark=: {}",
-        plain.blocks[0].html
-    );
-}
-
-#[test]
-fn figure_honors_both_width_and_height() {
-    // `height=` must land in the inline style alongside `width=` (it was silently
-    // dropped before), each escaped like width.
-    let doc = render_document("![Plot](p.png){#fig-p width=50% height=200px}\n");
-    let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("style=\"width:50%;height:200px\""),
-        "both width and height must be in the style: {h}"
-    );
-}
-
-#[test]
-fn figure_height_only_emits_height_style() {
-    let doc = render_document("![Plot](p.png){#fig-p height=200px}\n");
-    let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("style=\"height:200px\""),
-        "a height-only figure must emit a height style: {h}"
-    );
+    assert_eq!(h.matches("<img").count(), 1, "{h}");
+    assert!(!h.contains("fit-dark.png") && !h.contains("style="), "{h}");
 }
 
 #[test]
@@ -2655,7 +2208,7 @@ fn a_trailing_yaml_comment_on_a_cell_option_is_a_comment() {
         "echo",
         true
     ));
-    assert!(!cell_flag_or("#| include: no # x\n1", "include", true));
+    assert!(!cell_flag_or("#| echo: no # x\n1", "echo", true));
     assert_eq!(
         cell_option("#| label: fig-a  # the scatter\n1", "label"),
         Some("fig-a")
@@ -2683,8 +2236,8 @@ fn a_trailing_yaml_comment_on_a_cell_option_is_a_comment() {
 }
 
 #[test]
-fn yaml_11_boolean_words_coerce_on_cell_and_execute_flags() {
-    // `#| echo: no` / `execute: {echo: off}` are STRINGS in YAML 1.2; without
+fn yaml_11_boolean_words_coerce_on_cell_flags() {
+    // `#| echo: no` is a STRING in YAML 1.2; without
     // coercion they read as truthy and the cell echoes anyway (a silent no-op).
     assert!(!cell_flag_or("#| echo: no\n1", "echo", true));
     assert!(!cell_flag_or("#| echo: off\n1", "echo", true));
@@ -2692,11 +2245,9 @@ fn yaml_11_boolean_words_coerce_on_cell_and_execute_flags() {
     assert!(cell_flag_or("#| echo: yes\n1", "echo", false));
     // A non-boolean value (`echo: fenced`) still counts as "shown".
     assert!(cell_flag_or("#| echo: fenced\n1", "echo", false));
-    // Unset falls back to the document default.
+    // Unset falls back to the default.
     assert!(cell_flag_or("1 + 1", "echo", true));
     assert!(!cell_flag_or("1 + 1", "echo", false));
-    // The document-level `execute: cache:` default is read from the YAML value:
-    // `front_matter_settings_are_read_as_yaml_not_line_scanned`.
 }
 
 #[test]
@@ -2895,22 +2446,22 @@ fn a_footnote_definition_with_block_content_is_flattened_and_warns() {
     );
 }
 
+/// `.column-margin` was cut on 2026-12-04 at zero use: a footnote is the margin note. A
+/// leftover one is a custom-class div like any other, with no diagnostic (it is not within
+/// edit distance 2 of `column-page`) and no stylesheet rule.
 #[test]
-fn column_margin_div_renders_with_class() {
-    // `::: {.column-margin}` is a margin note (styled via base.css float); it just needs
-    // to emit a `.column-margin` block carrying the usual data-block-id (click-to-source).
-    // `.sidenote`/`.marginnote`/`.aside` were retired aliases of this same block (visual
-    // minimalism pass, task 13, 2026-08-03); `retired_names.rs` pins that a leftover one
-    // still renders (unstyled) and warns with a removal note, through the full pipeline.
-    let page = render_html_page(
-        "---\ntitle: T\n---\n\n::: {.column-margin}\nA margin note.\n:::\n",
-        "fb",
-    );
+fn a_column_margin_div_is_a_plain_custom_class_div() {
+    let doc = render_document("::: {.column-margin}\nA note.\n:::\n");
     assert!(
-        page.contains("class=\"column-margin\""),
-        "column-margin div: {page}"
+        doc.blocks[0].html.contains("class=\"column-margin\""),
+        "{}",
+        doc.blocks[0].html
     );
-    assert!(page.contains("A margin note"), "margin note content");
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert!(
+        !BASE_CSS.contains(".column-margin"),
+        "no margin-note rule ships"
+    );
 }
 
 #[test]
@@ -3009,19 +2560,23 @@ fn duplicate_input_names_get_deduped_control_ids() {
 
 #[test]
 fn input_shortcode_other_types_emit_their_native_control() {
+    // `number` and `text` were cut on 2026-12-04: an unknown type, diagnosed, never a field.
+    for t in ["number", "text"] {
+        let doc = render_document_scoped_with_site(
+            &format!("{{{{< input name=\"n\" type=\"{t}\" >}}}}\n"),
+            std::path::Path::new("."),
+            None,
+        );
+        assert!(!doc.body_html().contains(&format!("type=\"{t}\"")), "{t}");
+        assert!(
+            doc.warnings
+                .iter()
+                .any(|w| w.message.contains("unknown input type")),
+            "{t}: {:?}",
+            doc.warnings
+        );
+    }
     let p = std::path::Path::new(".");
-    let num = render_document_scoped_with_site(
-        "{{< input name=\"n\" type=\"number\" step=\"0.1\" >}}\n",
-        p,
-        None,
-    )
-    .body_html();
-    assert!(num.contains("type=\"number\"") && num.contains("step=\"0.1\""));
-    assert!(
-        !num.contains("data-tali-out"),
-        "no readout on number: {num}"
-    );
-
     let cb = render_document_scoped_with_site(
         "{{< input name=\"on\" type=\"checkbox\" value=\"true\" >}}\n",
         p,
@@ -3032,14 +2587,6 @@ fn input_shortcode_other_types_emit_their_native_control() {
         cb.contains("type=\"checkbox\"") && cb.contains(" checked"),
         "checked: {cb}"
     );
-
-    let tx = render_document_scoped_with_site(
-        "{{< input name=\"q\" type=\"text\" value=\"hi\" >}}\n",
-        p,
-        None,
-    )
-    .body_html();
-    assert!(tx.contains("type=\"text\"") && tx.contains("value=\"hi\""));
 
     let sel = render_document_scoped_with_site(
         "{{< input name=\"c\" type=\"select\" options=\"a,b,c\" value=\"b\" >}}\n",
@@ -3056,39 +2603,41 @@ fn input_shortcode_other_types_emit_their_native_control() {
 
 #[test]
 fn a_duplicate_cross_reference_label_warning_is_located() {
-    // A repeated `{#sec-x}`/`{#fig-x}`/`{#tbl-x}` is a duplicate cross-reference label.
+    // A repeated `{#fig-x}` is a duplicate cross-reference label.
     // The warning must carry the DUPLICATE's source line for click-to-source — like the
     // "duplicate heading id" warning right beside it already does — not the unlocated
     // string that half-reproduces the Quarto flaw D53 critiques (§2 #1).
-    let doc = render_document("## First {#sec-dup}\n\n## Second {#sec-dup}\n\nSee @sec-dup.\n");
+    let doc = render_document(
+        "![First](a.png){#fig-dup}\n\n![Second](b.png){#fig-dup}\n\nSee @fig-dup.\n",
+    );
     let w = doc
         .warnings
         .iter()
         .find(|w| {
-            w.message.contains("duplicate cross-reference label") && w.message.contains("sec-dup")
+            w.message.contains("duplicate cross-reference label") && w.message.contains("fig-dup")
         })
         .expect("a duplicate cross-reference label warning");
-    // The duplicate (second) heading is on line 3.
+    // The duplicate (second) figure is on line 3.
     assert_eq!(
         w.line,
         Some(3),
         "located at the duplicate's line, got: {w:?}"
     );
     // "First definition wins" is the whole point, not just the warning: the registry keeps the
-    // FIRST section's number (1), and the bare `sec-dup` id stays on that first heading. A silent
+    // FIRST figure's number (1), and the bare `fig-dup` id stays on that first figure. A silent
     // last-wins regression stores the second number (2) while the id still points at the first —
     // the exact "link and number disagree, no diagnostic" flaw D53 critiques (§2 #1). Resolve the
     // reference so a regression here fails, instead of the warning firing over a wrong number.
     assert_eq!(
-        doc.xref_numbers.get("sec-dup").map(String::as_str),
+        doc.xref_numbers.get("fig-dup").map(String::as_str),
         Some("1"),
         "duplicate label must keep the first definition's number, got: {:?}",
         doc.xref_numbers
     );
     assert!(
         doc.body_html()
-            .contains("<a href=\"#sec-dup\" class=\"tali-xref\">Section&nbsp;1</a>"),
-        "@sec-dup must resolve to the first Section 1: {}",
+            .contains("<a href=\"#fig-dup\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        "@fig-dup must resolve to the first Figure 1: {}",
         doc.body_html()
     );
 }
@@ -3285,81 +2834,32 @@ fn captioned_code_listing_is_a_figure_not_a_bare_div() {
 #[test]
 fn build_mode_content_gates_separate_enhancers() {
     // Pure prose: a static build keeps code-enhance.js (the reader menu + a11y layer
-    // that every page benefits from) but drops the DOM-specific enhancers it can't use.
+    // that every page benefits from) but drops the `{js}` enhancer it can't use.
     let prose = code_scripts_for("<p>Just prose.</p>", OutputMode::Build);
     assert!(
         prose.contains("function taliCopyText"),
         "build keeps code-enhance.js"
     );
     assert!(
-        !prose.contains("self-contained enhancer module"),
-        "no mermaid.js on a prose page"
-    );
-    assert!(
         !prose.contains("a tiny enhancer that replaces the vendored"),
         "no tali-js.js on a prose page"
     );
-    // A page that actually carries the DOM gets that enhancer in a build (but still not
-    // the enhancers for constructs it lacks).
-    let diagram = code_scripts_for("<pre class=\"mermaid\">graph TD;</pre>", OutputMode::Build);
-    assert!(
-        diagram.contains("self-contained enhancer module"),
-        "a diagram on the page ships mermaid.js"
+    // A page that actually carries a `{js}` cell gets the enhancer in a build.
+    let cell = code_scripts_for(
+        "<script type=\"application/tali-js\">1</script>",
+        OutputMode::Build,
     );
     assert!(
-        !diagram.contains("a tiny enhancer that replaces the vendored"),
-        "still no tali-js.js"
+        cell.contains("a tiny enhancer that replaces the vendored"),
+        "a {{js}} cell ships tali-js.js"
     );
 
-    // Preview ships every enhancer regardless of body (a doc can gain any construct on
+    // Preview ships the enhancer regardless of body (a doc can gain any construct on
     // an edit — same reasoning as KaTeX/d3 always-on in preview). Gating is Build-only.
     let preview = code_scripts_for("<p>Just prose.</p>", OutputMode::Preview);
     assert!(
-        preview.contains("self-contained enhancer module"),
-        "preview ships mermaid.js unconditionally"
-    );
-    assert!(
         preview.contains("a tiny enhancer that replaces the vendored"),
         "preview ships tali-js.js unconditionally"
-    );
-}
-
-#[test]
-fn site_build_path_content_gates_enhancers() {
-    // A site page is assembled in `OutputMode::Build` like a single-doc build, linking the
-    // shared bundle, so the separate enhancers are content-gated (this pins the spec's "site
-    // builds get Phase-1 gating too" claim): mermaid's library is linked only where a diagram
-    // is. Needles are whole `src` attributes, so no mention in an inline script can pass them.
-    let page = |src: &str| {
-        let assets = ExternalAssets {
-            app_css: "app.css",
-            katex_css: "katex.css",
-            app_js: "app.js",
-            mermaid_js: "mermaid.js",
-            jslibs_js: "jslibs.js",
-            font_preload: "",
-        };
-        let doc = render_document(src);
-        render_doc_to_page(
-            &doc,
-            "chapter",
-            Some(&SiteCtx::default()),
-            AssetMode::External(assets),
-        )
-    };
-    let prose = page("# A chapter\n\nProse only, no diagram.\n");
-    assert!(
-        prose.contains("<script src=\"app.js\" defer>"),
-        "a site page links app.js (code-enhance.js: the copy buttons + a11y layer)"
-    );
-    assert!(
-        !prose.contains("src=\"mermaid.js\""),
-        "no mermaid on a prose site page"
-    );
-    let diagram = page("```{mermaid}\ngraph TD; A-->B\n```\n");
-    assert!(
-        diagram.contains("<script src=\"mermaid.js\" defer>"),
-        "a diagram page links mermaid"
     );
 }
 
@@ -3607,30 +3107,20 @@ fn bibliography_paths_accepts_scalar_seq_and_spaced_path() {
 }
 
 /// The `.bib` files a directly opened page cites from, for the editor (audit 2026-09-24,
-/// bibtex #10): the project's shared `bibliography:` first, then the page's own in the
-/// order it lists them, read as YAML from a front matter whose lines end at a lone `\r`
+/// bibtex #10): the page's own in the order it lists them, read as YAML from a front matter whose lines end at a lone `\r`
 /// too, and only paths the render would read.
 #[test]
-fn bibliography_files_are_the_shared_ones_then_the_pages_own() {
+fn bibliography_files_are_the_pages_own_in_order() {
     let dir = std::env::temp_dir().join(format!("tali-bibfiles-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("posts")).unwrap();
-    std::fs::write(
-        dir.join("_site.yml"),
-        "title: S\nbibliography: shared.bib\n",
-    )
-    .unwrap();
-    std::fs::write(dir.join("shared.bib"), "").unwrap();
+    std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     let base = dir.join("posts");
     let src = "---\rtitle: P\rbibliography: [a.bib, refs.json, b.bib]\r---\r\rBody.\r";
     let root = crate::includes::absolutize(&dir);
     assert_eq!(
         bibliography_files(src, &base),
-        vec![
-            root.join("shared.bib"),
-            root.join("posts/a.bib"),
-            root.join("posts/b.bib")
-        ]
+        vec![root.join("posts/a.bib"), root.join("posts/b.bib")]
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -3980,7 +3470,6 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
         "web-client/client.js",
         "web-client/favicon.svg",
         "editor/vscode/icons/tmd.svg",
-        "crates/core/assets/js/mermaid.js",
     ] {
         let p = root.join(rel);
         let text = std::fs::read_to_string(&p)
@@ -3994,7 +3483,7 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 10, "a file dropped out of the vendor-colour sweep");
+    assert_eq!(checked, 9, "a file dropped out of the vendor-colour sweep");
 
     // …and the authored documents, which spec §12.1 named in the widened scope ("`serve/mod.rs`,
     // `client.js`, both favicons, the VS Code icon, **and the demo `.tmd` sources**") and the
@@ -4034,23 +3523,6 @@ fn no_vendor_default_colours_remain_anywhere_that_emits_colour() {
 
     // The fourth instance of the mark is a raster and is unreachable from here; it has its
     // own gate below.
-}
-
-/// Diagrams draw in Mermaid's own `neutral`/`dark` themes, grey for the common kinds. They drew
-/// Mermaid's stock lavender (`#ECECFF` nodes, `#9370DB` borders) because the CSS-variable
-/// bridge they read had no definitions anywhere, left over from the cut `theme:` key.
-#[test]
-fn diagrams_use_mermaids_neutral_theme_with_no_dead_token_bridge() {
-    let js = std::fs::read_to_string(repo_root().join("crates/core/assets/js/mermaid.js"))
-        .expect("mermaid.js");
-    assert!(
-        js.contains("theme: dark ? 'dark' : 'neutral',"),
-        "diagrams use Mermaid's neutral and dark themes"
-    );
-    assert!(
-        !js.contains("--tali-mermaid"),
-        "the unread --tali-mermaid-* bridge is gone"
-    );
 }
 
 /// The mark's fourth instance, and the one a text sweep structurally cannot see.
@@ -4200,76 +3672,6 @@ fn the_chrome_margins_are_on_the_spacing_scale_too() {
         "`.tali-nav-brand:hover` sets --tali-link on an element already at --tali-fg, and the \
          two tokens are the same value in both palettes: it changes nothing"
     );
-}
-
-/// Spec §15.2: the landing page is an editorial masthead and prose. The masthead form already
-/// existed for reading-measure pages (`base.css`'s `:not(.tali-wide)` branch); this makes it
-/// the ONLY form, which is what deletes the centred hero, the viewport-scaled headline and
-/// the three-card feature grid in one go.
-#[test]
-fn the_landing_page_is_a_masthead_and_prose() {
-    // Scoped to the masthead's OWN rules, not to the whole sheet: a centred mermaid diagram,
-    // an author's `.tali-figure-center`, a flex-centred copy button and the reading grid's
-    // own `justify-content` are all legitimate and unrelated. The first draft of this gate
-    // banned centring outright and called all four a violation.
-    let masthead: String = BASE_CSS
-        .lines()
-        .skip_while(|l| !l.contains("THE MASTHEAD"))
-        .take_while(|l| !l.contains("Heading scale on the vertical-rhythm unit"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        masthead.contains(".hero-eyebrow {"),
-        "the masthead block must be findable, or this gate scans nothing and passes forever"
-    );
-    for (needle, why) in [
-        ("text-align: center", "no centred hero (spec §15.2)"),
-        (
-            "justify-content: center",
-            "the hero's actions sit where the prose starts",
-        ),
-    ] {
-        assert!(
-            !masthead.contains(needle),
-            "the masthead still has `{needle}`: {why}"
-        );
-    }
-    // These two are sheet-wide, and correctly so: `clamp()` was the ONLY viewport-relative
-    // type size in the tree, and `.feature-grid` is a class nothing may style anywhere.
-    for (needle, why) in [
-        (
-            "clamp(",
-            "the last viewport-relative type size went with the centred hero",
-        ),
-        (
-            ".feature-grid",
-            "the three-card feature grid becomes ruled sections",
-        ),
-    ] {
-        assert!(
-            !BASE_CSS.contains(needle),
-            "base.css still has `{needle}`: {why}"
-        );
-    }
-    // The eyebrow is the AUTHOR's word (`hero.eyebrow:` in front matter). It shipped as 600
-    // weight, .8rem, .12em tracking, uppercase: the letterspaced all-caps eyebrow.
-    let eyebrow = BASE_CSS
-        .split_once(".hero-eyebrow {")
-        .expect(".hero-eyebrow exists")
-        .1
-        .split_once('}')
-        .expect("the rule is closed")
-        .0;
-    for banned in [
-        "text-transform: uppercase",
-        "var(--tali-font-mono)",
-        "letter-spacing: .12em",
-    ] {
-        assert!(
-            !eyebrow.contains(banned),
-            "`.hero-eyebrow` still carries `{banned}` on text the author wrote"
-        );
-    }
 }
 
 /// A listing is a ruled list. A "card" in this theme is a box with radius 0, no ground and no
@@ -4838,8 +4240,9 @@ fn mix_over(fg: &str, pct: f64, bg: &str) -> String {
 /// understand" scope. It is held to 3:1 anyway as a quality bar, but only the two floors below
 /// are compliance.)
 ///
-/// Three kinds, not five: `important` and `caution` stopped being author-reachable callout
-/// kinds on 2026-08-03 (`CALLOUT_KINDS`), so this loop no longer scores them here.
+/// `important` and `caution` stopped being author-reachable callout kinds on 2026-08-03,
+/// and `tip` and `warning` on 2026-12-04 (`CALLOUT_KINDS`). The `tip` and `warning` tokens
+/// stay scored here: the status colours, the copy confirmation and `.tali-stderr` use them.
 /// `--tali-callout-important` still exists (`.tali-error`/`.tali-js-error` derive their
 /// surface from it) and is scored separately, below.
 #[test]
@@ -4977,26 +4380,6 @@ fn printing_forces_the_light_theme_even_from_dark() {
 }
 
 #[test]
-fn printing_from_dark_prints_diagrams_light() {
-    // Mermaid bakes its colours into the SVG when it renders, and it renders asynchronously,
-    // so the print job's synchronous switch to light cannot re-render it in time (starting a
-    // re-render would put the diagram's SOURCE on paper). A diagram drawn in the dark theme
-    // printed as dark boxes with near-white edges on white paper, verified by printing to
-    // PDF. The head script marks a print that started from dark, and the print stylesheet
-    // turns those diagrams light with a filter, which is synchronous.
-    let head = theme_head();
-    assert!(
-        head.contains("classList.toggle(\"tali-print-from-dark\""),
-        "beforeprint must record that the page was dark"
-    );
-    let print_block = &BASE_CSS[BASE_CSS.rfind("@media print").expect("the print block")..];
-    assert!(
-        print_block.contains("html.tali-print-from-dark pre.mermaid svg"),
-        "the print stylesheet must lighten a diagram rendered dark"
-    );
-}
-
-#[test]
 fn syntax_comment_token_meets_wcag_aa() {
     // Batch 3b: the comment token was sub-AA (light 4.17) on its code background. Pin
     // >= 4.5:1 against the actual code-block backgrounds so a future palette edit can't
@@ -5086,59 +4469,6 @@ fn unterminated_fence_warns_located() {
             .iter()
             .any(|w| w.message.contains("unterminated")),
         "a closed fence must not warn"
-    );
-}
-
-#[test]
-fn quoted_figure_width_survives_smart_punctuation() {
-    // Batch 5: comrak's smart-punctuation rewrites the straight quotes in a figure's
-    // `{width="60%"}` to curly quotes in the rendered text, and the attr parser only
-    // stripped straight quotes — leaving `style="width:“60%”"` (invalid CSS, silent
-    // no-op). The value must come out clean.
-    let doc = render_document("![Cap](x.png){#fig-q width=\"60%\" height=\"40%\"}\n");
-    let body = doc.body_html();
-    assert!(
-        body.contains("style=\"width:60%;height:40%\""),
-        "quoted width/height must render clean CSS, got: {body}"
-    );
-    assert!(
-        !body.contains('\u{201c}') && !body.contains('\u{201d}'),
-        "no curly quotes should leak into the style, got: {body}"
-    );
-}
-
-#[test]
-fn heading_consumed_as_callout_title_keeps_its_anchor_id() {
-    // Batch 4: a `{#sec-x}` heading used as a callout title had its id stripped with
-    // its tags, so `@sec-x` resolved to a number but linked to a missing anchor. The
-    // id must survive on the callout title element.
-    let doc = render_document(
-        "See @sec-note.\n\n::: {.callout-note}\n## Important {#sec-note}\n\nBody.\n:::\n",
-    );
-    let body = doc.body_html();
-    assert!(
-        body.contains("class=\"callout-title\" id=\"sec-note\"")
-            || body.contains("id=\"sec-note\" class=\"callout-title\""),
-        "callout title must keep the consumed heading's #id, got: {body}"
-    );
-    // And the ref resolves (it was registered) — not a dangling data-tali-xref marker.
-    assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;1</a>"),
-        "the @sec-note ref should resolve to Section 1, got: {body}"
-    );
-}
-
-#[test]
-fn same_page_sec_refs_number_flat() {
-    // A same-page `@sec-` reads the flat sequential number of its labelled heading.
-    use std::path::Path;
-    let src = "See @sec-a and @sec-b.\n\n## One {#sec-a}\n\n## Two {#sec-b}\n";
-    let doc = render_document_scoped_with_site(src, Path::new("."), None);
-    let body = doc.body_html();
-    assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;1</a>")
-            && body.contains("class=\"tali-xref\">Section&nbsp;2</a>"),
-        "same-page @sec- refs number flat 1,2, got: {body}"
     );
 }
 
@@ -5337,7 +4667,7 @@ fn demotion_preserves_anchor_id_and_source_keyed_block_id() {
     let titled = render_document("---\ntitle: T\n---\n\n# Methods\n");
     let demoted = &titled.blocks[1]; // the body heading, demoted h1 -> h2
     assert!(demoted.html.starts_with("<h2 "), "got: {}", demoted.html);
-    // The anchor slug is text-derived, so it survives demotion (#anchors + @sec- refs hold).
+    // The anchor slug is text-derived, so it survives demotion (#anchors hold).
     assert!(
         demoted.html.contains("id=\"methods\""),
         "anchor id unchanged: {}",
@@ -5573,9 +4903,8 @@ fn every_katex_face_swaps_in_rather_than_hiding_the_math() {
 // Marker literals below are each confirmed present via grep before use (see the Task 1
 // report): base.css -> ".tali-title-block", dark.css -> the dark-theme syntax comment
 // selector, site.css -> ".tali-site-nav" (site-only chrome), the code-enhance bundle
-// -> "function taliCopyText" (defined in 01-registry.js), mermaid.min.js -> the esbuild
-// wrapper var, d3.min.js -> its source-map comment header, plot.umd.min.js -> its own header
-// comment.
+// -> "function taliCopyText" (defined in 01-registry.js), d3.min.js -> its source-map
+// comment header, plot.umd.min.js -> its own header comment.
 
 #[test]
 fn shared_site_css_bundles_the_framework_sheets() {
@@ -5593,10 +4922,6 @@ fn core_enhance_js_has_our_scripts_not_the_big_libs() {
     let js = core_enhance_js();
     assert!(js.contains("function taliCopyText"), "code-enhance missing");
     // The big vendored libs must NOT be in the always-on core bundle.
-    assert!(
-        !js.contains("__esbuild_esm_mermaid"),
-        "mermaid lib leaked into core"
-    );
     assert!(!js.contains("d3js.org"), "d3 leaked into core");
     // The `{js}`-cell runtime must NOT be bundled into app.js either: it runs cells via
     // `new AsyncFunction`, whose `import()` resolves against the calling script, so folding
@@ -5758,27 +5083,12 @@ fn preview_ships_the_js_libs_before_the_page_has_a_js_cell() {
 }
 
 #[test]
-fn mermaid_and_jslibs_bundles_carry_their_libs() {
-    assert!(
-        mermaid_bundle_js().contains("__esbuild_esm_mermaid"),
-        "mermaid lib missing"
-    );
-    // The loader's CDN placeholder must be resolved, never left raw.
-    assert!(
-        !mermaid_bundle_js().contains("{{MERMAID}}"),
-        "loader placeholder unresolved"
-    );
+fn jslibs_bundle_carries_its_libs() {
     let libs = js_cell_libs_js();
     assert!(
         libs.contains("d3js.org") && libs.contains("@observablehq/plot"),
         "d3/plot missing"
     );
-}
-
-#[test]
-fn has_mermaid_detects_the_diagram_marker() {
-    assert!(has_mermaid("<pre class=\"mermaid\">graph TD</pre>"));
-    assert!(!has_mermaid("<p>no diagrams here</p>"));
 }
 
 // --- input-capability gating (the 2026-07-26 mobile audit's root cause) --------------
@@ -5880,7 +5190,6 @@ fn the_burger_and_the_on_page_toc_collapse_at_one_breakpoint() {
         ".tali-nav-burger",
         ".tali-nav-links",
         ".tali-nav-links.tali-nav-open",
-        ".tali-nav-spacer",
     ] {
         assert!(
             wide.contains(needle),
@@ -6579,7 +5888,6 @@ fn the_tools_labels_are_the_reading_face_set_small() {
         ("base.css", BASE_CSS, "thead th {"),
         ("base.css", BASE_CSS, ".callout-title.callout-kind {"),
         ("base.css", BASE_CSS, "details.tali-code-fold > summary {"),
-        ("base.css", BASE_CSS, ".tali-affiliations {"),
         ("base.css", BASE_CSS, "#TOC {"),
         ("site.css", SITE_CSS, ".tali-nav-inner {"),
         ("site.css", SITE_CSS, ".tali-foot-inner {"),
@@ -6642,16 +5950,12 @@ fn only_a_generated_callout_kind_label_is_marked_as_the_machine_speaking() {
     );
     for (what, src) in [
         (
-            "a title= attribute",
-            "::: {.callout-note title=\"Why two accent variables\"}\nBody.\n:::\n",
-        ),
-        (
             "a leading heading",
             "::: {.callout-note}\n## Why two accent variables\n\nBody.\n:::\n",
         ),
         (
             "an authored title on a collapsible callout",
-            "::: {.callout-note collapse=\"true\" title=\"Why two accent variables\"}\nBody.\n:::\n",
+            "::: {.callout-note collapse=\"true\"}\n## Why two accent variables\n\nBody.\n:::\n",
         ),
     ] {
         let h = &render_document(src).blocks[0].html;
@@ -6689,11 +5993,18 @@ fn a_code_fold_summary_is_one_plain_element() {
     );
 }
 
+/// `code-fold: show` (fold, but start open) was cut on 2026-12-04 at zero use: `true` is the
+/// one value that folds, and `show` leaves the listing unfolded like any other value.
+#[test]
+fn code_fold_show_does_not_fold() {
+    let h = &render_document("```{python}\n#| code-fold: show\nx = 1\n```\n").blocks[0].html;
+    assert!(!h.contains("<details"), "{h}");
+}
+
 /// The reading scale is derived against the 1.25rem (20px) body, and the re-derivation that
-/// fixed `h1`-`h6` stopped short of two selectors that sit beside them:
-/// `.tali-title-block .subtitle` was 1.15rem (18.4px, SMALLER than the body it introduces),
-/// and `.tali-title-block .title` was 2.1rem against `h1`'s 2.25rem, so a document's own
-/// title rendered smaller than a body `#` heading. Both measured in the browser.
+/// fixed `h1`-`h6` stopped short of the selector beside them: `.tali-title-block .title` was
+/// 2.1rem against `h1`'s 2.25rem, so a document's own title rendered smaller than a body `#`
+/// heading. Measured in the browser.
 ///
 /// Deliberately an explicit selector list rather than a sweep of every `font-size` in the
 /// sheet: the `max-width: 30rem` block steps the title block down against a 16px body, so a
@@ -6715,11 +6026,9 @@ fn the_serif_reading_scale_never_drops_below_the_body() {
         "the body is 20px; the scale is derived from it"
     );
 
-    // Newline-anchored: a bare `h2 {` is also the tail of `.hero h1, .hero h2 {`, whose
-    // `clamp()` belongs to the marketing masthead and is not on this scale.
+    // Newline-anchored, so a compound selector that ends in `h2 {` cannot match.
     for sel in [
         "\n  .tali-title-block .title {",
-        "\n  .tali-title-block .subtitle {",
         "\n  h1 {",
         "\n  h2 {",
         "\n  h3 {",
@@ -6842,9 +6151,8 @@ fn the_reading_surface_margins_are_on_the_spacing_scale() {
         );
     }
     // The heading ladder, with the ratios the spec's own rule asks for: 4:1 then 3:1.
-    // Anchored on the newline and indent, not a bare `h2 {`: the FIRST `h2 {` in the sheet
-    // belongs to `.hero`, and matching that one made this assertion read a rule it was never
-    // about — the same trap `layout_escapes.rs`'s `rule()` helper carries a comment for.
+    // Anchored on the newline and indent, not a bare `h2 {`, so a compound selector that ends
+    // in `h2 {` cannot match: the trap `layout_escapes.rs`'s `rule()` helper carries a comment for.
     for want in [
         "\n  h2 { font-size: 1.6rem; line-height: 1.2; margin: calc(2 * var(--tali-u)) 0 calc(.5 * var(--tali-u)); }",
         "\n  h3 { font-size: 1.3rem; line-height: 1.3; margin: calc(1.5 * var(--tali-u)) 0 calc(.5 * var(--tali-u)); }",
@@ -6972,7 +6280,7 @@ fn a_callout_is_a_left_rule_and_a_kind_word() {
     // The knobs stop being READ, not merely undocumented — the half that actually changes
     // what the page does, and the only half left now that the registers are gone.
     let html = render_html_page(
-        "---\ntitle: T\n---\n\n::: {.callout-tip appearance=\"simple\" icon=\"false\"}\nBody.\n:::\n",
+        "---\ntitle: T\n---\n\n::: {.callout-note appearance=\"simple\" icon=\"false\"}\nBody.\n:::\n",
         "ca",
     );
     assert!(
@@ -7661,8 +6969,7 @@ fn a_heading_slug_reads_character_references_as_the_characters_they_name() {
 /// The slug is built from the heading's markdown line, and `slugify` keeps every
 /// alphanumeric run it finds — a URL is nothing but those. `## See [the guide](using/
 /// writing.html) for more` slugged as `see-the-guide-using-writing-html-for-more`, and that
-/// id is what the on-page TOC links to, what a `@sec-` reference resolves to, and what a
-/// reader copies out of the address bar. `strip_math_for_slug` is the same patch for the
+/// id is what the on-page TOC links to and what a reader copies out of the address bar. `strip_math_for_slug` is the same patch for the
 /// same leak one construct along.
 #[test]
 fn a_link_in_a_heading_does_not_leak_its_url_into_the_anchor() {
@@ -7705,7 +7012,7 @@ fn a_link_in_a_heading_does_not_leak_its_url_into_the_anchor() {
 /// One context per input class of the 2026-09-24 audit's "scanner x input class" table
 /// (scanners.md, B2): a probe placed where comrak reads CODE or RAW HTML (`inert`) or
 /// PROSE, as `(name, inert, lines)`. The probe is every construct a line-reading pass acts
-/// on: a `:::` div, an `{{< input >}}`, an `{{< include >}}` and a `{#sec-}` heading.
+/// on: a `:::` div, an `{{< input >}}`, an `{{< include >}}` and a `{#fig-}` figure.
 fn line_pass_contexts() -> Vec<(&'static str, bool, Vec<String>)> {
     const PROBE: [&str; 5] = [
         "::: {.probe-div}",
@@ -7717,7 +7024,7 @@ fn line_pass_contexts() -> Vec<(&'static str, bool, Vec<String>)> {
     let probe = |prefix: &str| -> Vec<String> {
         PROBE
             .iter()
-            .chain(["# Probe heading {#sec-probe}"].iter())
+            .chain(["![Probe](probe.png){#fig-probe}"].iter())
             .map(|l| format!("{prefix}{l}"))
             .collect()
     };
@@ -7852,7 +7159,7 @@ fn line_pass_contexts() -> Vec<(&'static str, bool, Vec<String>)> {
 #[test]
 fn every_line_pass_agrees_with_comrak_about_what_is_code() {
     const AFTER: &str = "\nAfter paragraph.\n\n::: {.after-div}\nAfter div body.\n:::\n\n\
-{{< input name=\"after\" >}}\n\n{{< include _after.md >}}\n\n# After heading {#sec-after}\n";
+{{< input name=\"after\" >}}\n\n{{< include _after.md >}}\n\n![After](after.png){#fig-after}\n";
     let d = source_map_tmpdir("line-contexts");
     std::fs::write(d.join("_probe.md"), "PROBE-PARTIAL\n").unwrap();
     std::fs::write(d.join("_after.md"), "AFTER-PARTIAL\n").unwrap();
@@ -7876,7 +7183,7 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
         .collect();
     for (head, name) in &heads[1..] {
         let probe = "::: {.probe-div}\nprobe body\n:::\n{{< input name=\"probe\" >}}\n\
-{{< include _probe.md >}}\n# Probe heading {#sec-probe}\n";
+{{< include _probe.md >}}\n![Probe](probe.png){#fig-probe}\n";
         cases.push((name.to_string(), false, format!("{head}{probe}")));
     }
     let mut failures = Vec::new();
@@ -7896,7 +7203,7 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
             ("probe include", html.contains("PROBE-PARTIAL"), live),
             (
                 "probe anchor",
-                anchors.iter().any(|a| a == "sec-probe"),
+                anchors.iter().any(|a| a == "fig-probe"),
                 live,
             ),
             ("after div", html.contains("class=\"after-div\""), true),
@@ -7904,7 +7211,7 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
             ("after include", html.contains("AFTER-PARTIAL"), true),
             (
                 "after anchor",
-                anchors.iter().any(|a| a == "sec-after"),
+                anchors.iter().any(|a| a == "fig-after"),
                 true,
             ),
         ];
@@ -7937,16 +7244,15 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
 
 /// Audit 2026-09-24, scanners #8: a `:::` div opened inside a list item or block quote is
 /// text there, and says so once, at the opening marker. It used to lose its wrapper with
-/// an "empty `.callout-warning` block" diagnostic (the wrong cause, failing the gate) in a
+/// an "empty `.callout-note` block" diagnostic (the wrong cause, failing the gate) in a
 /// list item, and ship as literal text with no diagnostic at all in a block quote.
 #[test]
 fn a_div_inside_a_list_item_or_quote_is_text_with_one_located_warning() {
-    let src = "- First step.\n\n  ::: {.callout-warning}\n  Careful here.\n  :::\n\n\
+    let src = "- First step.\n\n  ::: {.callout-note}\n  Careful here.\n  :::\n\n\
 > ::: {.callout-note}\n> In a quote.\n> :::\n";
     let doc = render_document(src);
     let html = doc.body_html();
-    assert!(html.contains("::: {.callout-warning}"), "{html}");
-    assert!(html.contains("::: {.callout-note}"), "{html}");
+    assert_eq!(html.matches("::: {.callout-note}").count(), 2, "{html}");
     assert!(!html.contains("class=\"callout"), "no wrapper: {html}");
     let lines: Vec<(Option<u32>, &str)> = doc
         .warnings
@@ -7964,7 +7270,7 @@ fn a_div_inside_a_list_item_or_quote_is_text_with_one_located_warning() {
     // The closing marker of such a div, as the last line of its list item, is inside the
     // item too: it must not close the div the list sits in.
     let doc = render_document(
-        "::: {.callout-note}\n- step\n\n  ::: {.callout-warning}\n  Careful.\n  :::\n\n\
+        "::: {.callout-note}\n- step\n\n  ::: {.callout-note}\n  Careful.\n  :::\n\n\
 Still in the note.\n:::\n",
     );
     let html = doc.body_html();
@@ -8118,7 +7424,7 @@ fn every_block_in_every_real_document_has_exactly_one_root() {
     collect_tmd(&repo.join("corpus"), &mut files);
     files.sort();
     assert!(
-        files.len() >= 60,
+        files.len() >= 50,
         "expected the corpus documents, found {}",
         files.len()
     );

@@ -384,7 +384,9 @@ fig.style.color = "var(--tali-accent)";
 return fig;
 ```
 
-::: {.callout-warning title="The step size is a two-sided constraint"}
+::: {.callout-note}
+## The step size is a two-sided constraint
+
 For a quadratic like this one, plain gradient descent converges only while
 $\eta < 2/\lambda_{\max}$, where $\lambda_{\max}$ is the largest curvature, here the
 $6$ of the steep direction. That puts the ceiling at $\eta < \tfrac{1}{3}$. Below it,
@@ -416,7 +418,9 @@ high, though, and momentum overshoots on its own, a third way to make the path u
 
 ## What to carry away {#sec-takeaways}
 
-::: {.callout-note title="Three things the valley taught us"}
+::: {.callout-note}
+## Three things the valley taught us
+
 - **Steepest is not shortest.** The negative gradient points across the valley, not at
   the minimum, so descent zig-zags. Curvature, not distance, sets the direction.
 - **The step size has a ceiling.** One number, shared across every parameter, has to be

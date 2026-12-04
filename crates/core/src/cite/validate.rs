@@ -5,32 +5,14 @@ use crate::render::sourcepos_start_line;
 use crate::render::{Block, Severity, Warning};
 use std::collections::BTreeSet;
 
-/// Scan rendered blocks for cross-references left unresolved — the `data-tali-xref`
-/// markers `cite` emits when an `@fig-`/`@sec-`/… anchor isn't in the local (and,
-/// for a site, cross-page) registry. One warning per distinct broken anchor. Run
-/// AFTER any site-wide cross-ref resolution so genuine cross-page refs aren't flagged.
+/// Scan rendered blocks for cross-references left unresolved: the `data-tali-xref`
+/// markers `cite` emits when an `@fig-`/`@tbl-`/… anchor is not in the page's own
+/// registry. A reference resolves only on its own page, so every marker left is broken.
+/// One warning per distinct broken anchor.
 ///
 /// A broken anchor that is a near-miss of one the page defines carries a did-you-mean.
 /// Renaming a label is the commonest way an author silently breaks their own document.
 pub fn validate_xrefs(blocks: &[Block], src: Option<&str>) -> Vec<Warning> {
-    validate_xrefs_known_elsewhere(blocks, &BTreeSet::new(), src)
-}
-
-/// [`validate_xrefs`], plus a set of anchors known to be defined **on other pages of
-/// the same project**, which are therefore not broken and must not be reported.
-///
-/// This is the per-document/whole-project scope seam. A single-document check has no
-/// page registry, so every legitimate cross-page reference looked broken to it: the
-/// editor drew red squiggles on correct content that `check <dir>` and the built page
-/// both resolved. The caller supplies what it can see of the project (the editor passes
-/// the keys of its page registry's [`crate::site::Site::xref_targets`]); an anchor that
-/// exists nowhere in it is still an error, so a genuinely broken reference is still caught in
-/// the editor, which is the only place worth catching it.
-pub fn validate_xrefs_known_elsewhere(
-    blocks: &[Block],
-    known_elsewhere: &BTreeSet<String>,
-    src: Option<&str>,
-) -> Vec<Warning> {
     let marker = "data-tali-xref=\"";
     let anchors = local_anchors(blocks);
     // First occurrence wins for the reported location; dedup by anchor.
@@ -46,10 +28,8 @@ pub fn validate_xrefs_known_elsewhere(
         while let Some(i) = rest.find(marker) {
             rest = &rest[i + marker.len()..];
             let Some(end) = rest.find('"') else { break };
-            let anchor = rest[..end].to_string();
-            if !known_elsewhere.contains(&anchor) {
-                seen.entry(anchor).or_insert_with(|| loc.clone());
-            }
+            seen.entry(rest[..end].to_string())
+                .or_insert_with(|| loc.clone());
             rest = &rest[end..];
         }
     }
@@ -59,7 +39,7 @@ pub fn validate_xrefs_known_elsewhere(
                 Some(near) => Warning::new(format!("broken cross-reference: @{a}"))
                     .did_you_mean(Some(&format!("@{near}"))),
                 None => Warning::new(format!(
-                    "broken cross-reference: @{a} (no such figure/section/\u{2026})"
+                    "broken cross-reference: @{a} (no such figure/table/\u{2026})"
                 )),
             }
             .severity(Severity::Error);
@@ -101,8 +81,8 @@ fn local_anchors(blocks: &[Block]) -> BTreeSet<String> {
 /// The nearest same-kind anchor to a broken one, e.g. `fig-reslts` -> `fig-results`.
 ///
 /// Matching is on the *stem* (the part after the kind prefix), for two reasons: a
-/// broken `@fig-x` must never suggest a `@sec-y` (the label would read "Figure" and
-/// link to a section), and the shared prefix would otherwise pad every name past the
+/// broken `@fig-x` must never suggest a `@tbl-y` (the label would read "Figure" and
+/// link to a table), and the shared prefix would otherwise pad every name past the
 /// short-name guard, so `fig-a` would suggest `fig-b`.
 fn suggest(broken: &str, anchors: &BTreeSet<String>) -> Option<String> {
     let (kind, stem) = broken.split_once('-')?;

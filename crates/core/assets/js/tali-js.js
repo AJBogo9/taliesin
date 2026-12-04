@@ -15,7 +15,7 @@
 //   (none)            -> one-shot: runs once; re-runs when a Python define lands.
 //
 // Cell scope: { get(n), set(n,v), value(n), defines, onInput(names,cb), container,
-// invalidation }. Registered through the same taliEnhancers registry as mermaid;
+// invalidation }. Registered through the taliEnhancers registry;
 // idempotent (a `data-tali-ran` guard) so it is safe to re-run after every mount.
 //
 // `publish` is deliberately absent from that list: it is a language-only hook, passed to a
@@ -92,7 +92,7 @@
   function readValue(el) {
     if (!el) return undefined;
     if (el.type === "checkbox") return el.checked;
-    if (el.type === "range" || el.type === "number") return el.valueAsNumber;
+    if (el.type === "range") return el.valueAsNumber;
     if (el.value !== undefined) return el.value;
     return undefined;
   }

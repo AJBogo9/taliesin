@@ -23,16 +23,7 @@ p.textContent = "k doubled (transitively) = " + tali.get("doubled");
 return p;
 ```
 
-A number, a checkbox, a text box, and a dropdown, each driving their own cell:
-
-{{< input name="n" type="number" min="0" max="100" step="5" value="20" label="n" >}}
-
-```{js}
-//| input: n
-const p = document.createElement("p");
-p.textContent = "n = " + tali.value("n");
-return p;
-```
+A checkbox and a dropdown, each driving their own cell:
 
 {{< input name="on" type="checkbox" value="true" label="enabled" >}}
 
@@ -40,15 +31,6 @@ return p;
 //| input: on
 const p = document.createElement("p");
 p.textContent = tali.value("on") ? "enabled" : "disabled";
-return p;
-```
-
-{{< input name="q" type="text" value="hello" label="query" >}}
-
-```{js}
-//| input: q
-const p = document.createElement("p");
-p.textContent = "query: " + tali.value("q");
 return p;
 ```
 
@@ -64,8 +46,8 @@ return p;
 One cell reading several inputs at once:
 
 ```{js}
-//| input: k, n, on
+//| input: k, on
 const p = document.createElement("p");
-p.textContent = `k=${tali.value("k")} n=${tali.value("n")} on=${tali.value("on")}`;
+p.textContent = `k=${tali.value("k")} on=${tali.value("on")}`;
 return p;
 ```

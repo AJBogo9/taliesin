@@ -2,7 +2,7 @@
 //!
 //! **What:** citations (`[@key]`, `[@key, locator]`, `[@a; @b]`) become numbered
 //! links to an auto-generated References section, formatted from a parsed BibTeX
-//! file; cross-references (`@fig-x`, `@sec-x`, …) become anchor links labelled by
+//! file; cross-references (`@fig-x`, `@tbl-x`, …) become anchor links labelled by
 //! kind and, when the number is known, carrying it ("Figure 3"). Not a full CSL
 //! engine — numbering for *computed* figures arrives with execution.
 //!
@@ -38,21 +38,13 @@ pub use render::citation_key_at;
 /// Public so `taliesin symbols` can offer only anchors an author can actually write
 /// after `@`, instead of reimplementing the prefix list outside `taliesin-core`.
 pub use render::is_xref_anchor;
-pub use render::link_xrefs_in_fragment;
 pub use render::process;
+pub use render::{link_xrefs_in_fragment, resolve_xref_markers};
 
-pub use validate::{validate_xrefs, validate_xrefs_known_elsewhere};
+pub use validate::validate_xrefs;
 
-/// A parsed BibTeX database.
-///
-/// A page's bibliography can be **two layers**: a project-wide `bibliography:` from
-/// `_site.yml` with the page's own `bibliography:` laid over it ([`Bibliography::overlay`]).
-/// The layers exist so a page can override or extend a shared entry; they collapse into one
-/// merged database the moment `overlay` returns, and nothing downstream can tell them apart.
-///
-/// A `local` set tracked which keys the page itself contributed, for the "declared but never
-/// cited" lint. That lint was cut on 2026-08-20 and the set went with it — it was the one
-/// thing that needed to distinguish the layers after the merge.
+/// A parsed BibTeX database: every file a page's `bibliography:` names, read in order into
+/// one, so a later file's entry wins a key two files define.
 #[derive(Default)]
 pub struct Bibliography {
     entries: HashMap<String, Entry>,
@@ -85,37 +77,22 @@ impl Bibliography {
     pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
         self.entries.keys().map(String::as_str)
     }
-
-    /// Lay a page's own bibliography over `self` (a project-wide layer read from
-    /// `_site.yml`): a key defined in both resolves to the **page's** entry, so a post can
-    /// correct or extend a shared reference without editing the shared file.
-    ///
-    /// A collision across the two layers is deliberately silent — it is the documented way
-    /// to override — unlike a duplicate key *within* one file, which stays a warning
-    /// ([`parse_bib_warned`]).
-    pub fn overlay(&mut self, page: Bibliography) {
-        self.entries.extend(page.entries);
-    }
 }
 
 /// Read `.bib` files, in order, into `bib`, one file at a time (see `parse::read_into`),
 /// returning every diagnostic. Each file is `(name, path)`: the name is how a message
-/// refers to it, the path is where it is read from.
-///
-/// The one reader of `.bib` files. A page's own files and the project's shared files both
-/// come through here, so a file that cannot be read, and an entry that never closes, read
-/// the same wherever the file was declared. `strings` is the `@string` table the files
-/// share, in the order they are read.
+/// refers to it, the path is where it is read from. The files share one `@string` table,
+/// filled in the order they are read.
 pub(crate) fn read_bib_files(
     bib: &mut Bibliography,
     files: &[(String, std::path::PathBuf)],
-    strings: &mut HashMap<String, String>,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
+    let mut strings = HashMap::new();
     for (name, path) in files {
         crate::reads::note(path);
         match std::fs::read_to_string(path) {
-            Ok(text) => warnings.extend(parse::read_into(bib, name, &text, strings)),
+            Ok(text) => warnings.extend(parse::read_into(bib, name, &text, &mut strings)),
             // A file that exists but is not UTF-8 (a Latin-1 export) is named for what it
             // is: "not found" sends the author hunting for a typo in a correct path.
             Err(e) if e.kind() == std::io::ErrorKind::InvalidData => warnings.push(format!(

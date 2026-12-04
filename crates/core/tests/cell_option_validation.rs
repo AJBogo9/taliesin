@@ -64,27 +64,6 @@ fn an_option_the_cell_language_never_reads_warns_with_location() {
     );
 }
 
-/// Why `include` is not reported on a `{js}` cell: a `lst-` listing of any language is
-/// hidden by `include: false`, so the option is not inert there.
-#[test]
-fn include_false_hides_a_js_listing_and_is_not_reported() {
-    let proj = TempProj::new();
-    let src = "# T\n\n```{js}\n//| label: lst-a\n//| include: false\nconst secret = 1;\n```\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
-    let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
-    assert!(
-        !html.contains("secret"),
-        "include: false must hide the listing: {html}"
-    );
-    assert!(
-        !doc.warnings
-            .iter()
-            .any(|w| w.message.contains("has no effect")),
-        "got: {:?}",
-        doc.warnings
-    );
-}
-
 /// A cell whose role is a listing (`label: lst-` or an `lst-cap`, where a `fig-` label or a
 /// `fig-cap` wins) shows its source whatever `echo` says, in every language, so `echo` is
 /// reported there with the listing as the reason. A figure or plain `{python}` cell reads
@@ -108,8 +87,7 @@ fn echo_on_a_listing_is_reported_in_any_language_and_nowhere_else() {
         .filter(|w| w.message.contains("has no effect"))
         .map(|w| (w.message.as_str(), w.line))
         .collect();
-    let why = "`echo` has no effect on a listing: a listing always shows its source \
-               (`include: false` hides it)";
+    let why = "`echo` has no effect on a listing: a listing always shows its source";
     assert_eq!(
         inert,
         [(why, Some(5)), (why, Some(11))],
@@ -143,7 +121,7 @@ fn echo_on_a_table_cell_is_reported_only_where_the_table_arm_ignores_it() {
         inert,
         [(
             "`echo` has no effect on a `{js}` table cell: it never runs, so it always shows its \
-             source (`include: false` hides it)",
+             source",
             Some(5)
         )],
         "got: {:?}",

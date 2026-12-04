@@ -207,7 +207,7 @@ fn a_burst_touching_raw_html_that_is_not_one_element_re_mounts() {
 
 /// A line-shifting edit above a `:::` container must patch its positions in place, inner
 /// blocks included, rather than re-render it: a re-render reset every slider in a
-/// `layout-ncol` grid and closed every `<details>` in a callout on each keystroke above
+/// container and closed every `<details>` in a callout on each keystroke above
 /// them, while the same widgets at the top level kept their state.
 #[test]
 fn a_line_shift_above_a_container_patches_its_positions_in_place() {

@@ -116,22 +116,19 @@ fn stdout_conflicts_are_loud() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A document built on its own is the same page its preview shows: a `hero:` replaces the
-/// title block, because both verbs finish the page through the one `Site` it belongs to. The
-/// single-file build never asked the site and dropped it, silently (audit 2026-09-24,
-/// config-seam #4). A `listing:` lists a project's pages, which a document on its own does
-/// not have, so both verbs leave it out and say so rather than show an empty list (WP11
-/// leftover).
+/// A document built on its own is the same page its preview shows, because both verbs
+/// finish the page through the one `Site` it belongs to. A `listing:` lists a project's
+/// pages, which a document on its own does not have, so both verbs leave it out and say so
+/// rather than show an empty list (WP11 leftover).
 #[test]
-fn a_lone_document_builds_its_hero_as_the_preview_does_and_names_its_dropped_listing() {
-    let dir = std::env::temp_dir().join(format!("tali-stdout-{}-hero", std::process::id()));
+fn a_lone_document_names_its_dropped_listing() {
+    let dir = std::env::temp_dir().join(format!("tali-stdout-{}-listing", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let doc = dir.join("land.tmd");
     fs::write(
         &doc,
-        "---\ntitle: Land\nhero:\n  headline: A headline\n  lead: The lead sentence.\n\
-         listing:\n  - contents: .\n---\n\nLanding body.\n",
+        "---\ntitle: Land\nlisting:\n  - contents: .\n---\n\nLanding body.\n",
     )
     .unwrap();
     let (ok, html, stderr) = build(&[doc.to_str().unwrap(), "--stdout", "--no-exec"]);
@@ -146,15 +143,11 @@ fn a_lone_document_builds_its_hero_as_the_preview_does_and_names_its_dropped_lis
         })
         .collect();
     assert!(
-        classes.iter().any(|c| c == "hero"),
-        "the hero block is on the page: {classes:?}"
-    );
-    assert!(
         !classes.iter().any(|c| c.contains("tali-listing")),
         "no empty listing on the page: {classes:?}"
     );
     assert!(
-        stderr.contains("land.tmd:6:") && stderr.contains("the listing on `land.tmd` was left out"),
+        stderr.contains("land.tmd:3:") && stderr.contains("the listing on `land.tmd` was left out"),
         "the note, at the `listing:` key: {stderr}"
     );
     // A lone document has no project folder to build instead.

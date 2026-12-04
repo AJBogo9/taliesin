@@ -46,7 +46,7 @@ fn native_flat_config_parses_nav_footer_and_icon() {
 fn an_icon_link_is_named_by_its_text_in_the_navbar_and_the_footer() {
     let item = "{ icon: github, text: \"Source code on GitHub\", href: \"https://github.com/x\" }";
     let d = site(&format!(
-        "title: T\nnav:\n  right:\n    - {item}\nfooter:\n  right:\n    - {item}\n"
+        "title: T\nnav:\n  left:\n    - {item}\nfooter:\n  right:\n    - {item}\n"
     ));
     let site = Site::discover(&d.0);
     let html = site.render_page("index.tmd").expect("renders");

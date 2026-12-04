@@ -1,7 +1,7 @@
 # Taliesin
 
 A single-purpose Rust dev server that renders `.tmd` files to **HTML only** (blog
-posts, papers, books, multi-page sites) for one author's workflow, built around
+posts, papers, multi-page sites) for one author's workflow, built around
 three load-bearing goals: click-to-source, block-level incremental updates, and no
 per-edit startup cost (warm server + Jupyter kernel). It is **not** a general document
 compiler: HTML is the only output target (no LaTeX/Typst/Word/ePub; a future print/PDF
@@ -53,7 +53,7 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
     model.rs         the block-model data types (Cell, Block, RenderedDoc, SiteDefaults)
     tests.rs         render unit + corpus-invariant tests
     emit.rs          per-block HTML (server-side highlighting, the `code-fold` <details>)
-    divs.rs          `:::` fenced divs (callouts, the `layout-ncol` grid, width escapes)
+    divs.rs          `:::` fenced divs (callouts, the `column-page` width escape)
     figure.rs        numbered figures + captions
     extension/       shortcode expansion: `{{< input >}}` only (`{{< include >}}` is
                      resolved a pass earlier). No format-extension mechanism, no `format:`
@@ -92,18 +92,13 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
                    assets (images only), links, the `{js}` reactive graph, a11y (alt text +
                    heading skips) and bibliography. **The keep test is "a defect the author
                    cannot see in the rendered page"**
-  src/cite/        citations ([@key]) + cross-references (@fig-, @sec-): a module dir
-  src/site/        multi-page projects and books (its own CLAUDE.md maps it).
-                   `Site::discover` is the project, `discover_document` a named document's
-                   project scoped to it, `discover_registry` (the LSP's) renders nothing.
-                   The whole-project render pass (`harvest_xref_numbers`, numbers and
-                   heading text only) fans out via
-                   `fanout::map_ordered`: results in PAGE order (duplicate labels are
-                   "first definition wins", so completion order would make a build depend
-                   on scheduling), and a panic propagates (`refresh_xrefs`'s all-or-nothing
-                   `catch_unwind` needs it). ONE project per build
-  assets/          bundled offline: css/, js/ (code-enhance/ fragments, mermaid.js,
-                   tali-js.js + vendored plot/d3 for `{js}` cells), katex/
+  src/cite/        citations ([@key]) + cross-references (@fig-, @tbl-): a module dir
+  src/site/        websites (its own CLAUDE.md maps it). `Site::discover` is the project,
+                   `discover_document` a named document's project scoped to it. Discovery
+                   renders nothing: a reference resolves only on its own page, so no pass
+                   spans the project. ONE project per build
+  assets/          bundled offline: css/, js/ (code-enhance/ fragments, tali-js.js +
+                   vendored plot/d3 for `{js}` cells), katex/
 crates/server    taliesin-server, bin `taliesin`: CLI + websocket dev server
   src/main.rs      the COMMANDS table (one row per verb) + the dispatch and both help
                    surfaces derived from it
@@ -224,14 +219,14 @@ survive.
 
 Cell outputs persist in `_freeze/` (gitignored), keyed by a cumulative content hash (this
 cell's code + all upstream code + interpreter id), so a change busts that cell and
-everything downstream, with nothing to clear by hand. Never persisted: errors, `#| cache:
-false` cells **and everything downstream of one** (the key would claim an output follows
-from upstream code when it does not; `first_uncacheable` in `exec.rs` is the one
-definition that rule and `plan`'s re-run range share), and anything a WARM kernel re-ran:
+everything downstream, with nothing to clear by hand. Never persisted: errors **and
+everything downstream of one** (the key would claim an output follows from upstream code
+when it does not), and anything a WARM kernel re-ran:
 a run persists only when its kernel executed exactly the reused prefix
 (`KernelState::executed == shared`), because a kernel that ran an earlier version of a cell
 still holds the names it defined, so the preview persists cold runs only.
-`TALIESIN_NO_CACHE` skips the cache; "Restart kernel" forces a fresh re-run. Kernel
+`TALIESIN_NO_CACHE` skips the cache; "Restart kernel" forces a fresh re-run (the key
+cannot see a file a cell reads, so a changed data file needs one of the two). Kernel
 *variable* state is never cached, so a cold start skips work only when the whole document
 is unchanged.
 
@@ -283,7 +278,7 @@ the existing suite to this rule.
   `render/CLAUDE.md` has the detail.
 - **Read finished HTML through `render::tags` / `render::attrs`, never a substring scan
   like `find("src=\"")`.** Page TEXT can show a real-looking attribute (a code sample of
-  `<a href=x.md>`), and the inlined mermaid/Plot bundles build HTML from string fragments
+  `<a href=x.md>`), and an inlined script can build HTML from string fragments
   (`<img src="${e}"`); a substring scan reads all of it as markup, and has been the same
   bug four times. The walker knows tag-versus-text, skips `<script>`/`<style>` bodies and
   comments, reads all three value forms, and hands back `Attr::value` decoded
@@ -299,9 +294,9 @@ the existing suite to this rule.
   tables, `render::CELL_OPTION_KEYS`, `render::CALLOUT_KINDS`, the shortcodes in
   `render/extension`). For those, offered and accepted are one set. The offer is a subset
   only where the vocabulary is open or narrowed on purpose: div classes
-  (`vocab::DIV_CLASS_NAMES` and `render::DIV_FEATURE_CLASSES` are the same **2** width
-  escapes; a test pins the subset), div attributes (`width` is not offered), cell languages
-  and math commands. Cross-references: `vocab::xref_prefixes()` is all **5**
+  (`vocab::DIV_CLASS_NAMES` and `render::DIV_FEATURE_CLASSES` are the same one width
+  escape, `column-page`; a test pins the subset), div attributes, cell languages
+  and math commands. Cross-references: `vocab::xref_prefixes()` is all **4**
   `XREF_LABELS`. **An unknown xref prefix is silent, always, and deliberately**:
   `parse_xref` cannot tell `@rust-lang` in prose from a misspelled reference, so a
   diagnostic would false-fire on writing (and did-you-mean misfires: `thm` is edit
@@ -311,11 +306,11 @@ the existing suite to this rule.
   distance 2, a bare "unknown", or (for div classes, an open vocabulary) silence and the
   author's own CSS. **Do not reintroduce a retirement register, a compatibility note, or a
   "did you mean <another tool's key>" answer.** Withdrawing a construct means deleting the
-  *read* as well as the vocabulary entry: a key dropped from `KNOWN_KEYS`/`HERO_KEYS`/… is
+  *read* as well as the vocabulary entry: a key dropped from `KNOWN_KEYS`/`LISTING_KEYS`/… is
   only *diagnosed*, and one the parser still honours goes on working. A parser-side pin is
   the only thing that says the read is gone.
 - **A new front-matter key is one `Term` row** in `frontmatter::KNOWN_KEYS` (or a nested
-  table such as `HERO_KEYS`), description and values included: the validator, completion
+  table such as `LISTING_KEYS`), description and values included: the validator, completion
   and hover all read that row.
 - **A new subcommand is ONE row in `main.rs`'s `COMMANDS` table** (dispatch, the
   did-you-mean and both help surfaces derive from it). Every prose claim here is ungated:

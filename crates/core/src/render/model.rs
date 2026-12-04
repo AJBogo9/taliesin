@@ -50,14 +50,6 @@ pub struct Cell {
     pub table: Option<CellTable>,
     /// `#| echo: false` hides the source (the cell still runs, output still shows).
     pub echo: bool,
-    /// `#| include: false` hides both source and output, but the cell still runs
-    /// (so downstream cells see its kernel state).
-    pub include: bool,
-    /// `#| cache: false` opts this cell out of the persistent execution cache: it
-    /// always re-executes and its output is never written to `_freeze/`. The escape
-    /// hatch for non-deterministic cells (RNG/time/network) whose output shouldn't
-    /// be replayed. Defaults to `true` (cacheable).
-    pub cache: bool,
     /// Native `{js}` cell options (`//| name:`/`//| viewof:`/`//| input:`). Empty
     /// for every other language; drives how the cell wires into the `{js}` runtime.
     pub js: JsOpts,
@@ -97,10 +89,8 @@ pub struct CellTable {
     pub number: String,
 }
 
-/// A folded code listing's disclosure state (`#| code-fold:`).
+/// A folded code listing's disclosure state (`#| code-fold: true`): it always starts closed.
 pub(crate) struct CodeFold {
-    /// `code-fold: show` starts the `<details>` open; `true` starts it closed.
-    pub(crate) open: bool,
     /// The disclosure label: the author's `#| code-summary:`, else "Code". Already
     /// unescaped (the emitters escape it).
     pub(crate) summary: String,
@@ -124,7 +114,7 @@ pub(crate) enum CellRole {
         caption: Option<String>,
     },
     /// `label: lst-x` / `lst-cap` -> a numbered listing (the cell's source);
-    /// `fold` carries `code-fold` (start-open, summary, authored) so a folded listing works.
+    /// `fold` carries `code-fold` (its summary) so a folded listing works.
     Listing {
         anchor: Option<String>,
         caption: Option<String>,
@@ -352,7 +342,6 @@ impl std::fmt::Display for Warning {
 #[derive(Debug, Clone)]
 pub struct RenderedDoc {
     pub title: Option<String>,
-    pub subtitle: Option<String>,
     /// Front-matter `description`, used for the SEO/OpenGraph meta on a standalone
     /// page (site pages get richer per-page meta from their `Page`).
     pub description: Option<String>,
@@ -379,7 +368,7 @@ pub struct RenderedDoc {
     /// surface in the dev menu. Front-matter typo warnings are separate (the
     /// `frontmatter` linter runs off the source).
     pub warnings: Vec<Warning>,
-    /// Cross-reference anchor → its rendered number (`fig-x`→"3", `sec-x`, `tbl-x`, `eq-x`,
+    /// Cross-reference anchor → its rendered number (`fig-x`→"3", `tbl-x`, `eq-x`,
     /// `lst-x`). Only the RENDER knows figure/equation numbers (they're
     /// assigned during emission), so a site build harvests this map per page to give
     /// CROSS-PAGE `@ref`s their number — the source-scan xref pass can't.
@@ -391,19 +380,7 @@ pub struct RenderedDoc {
 /// (the portable single-file build and the live preview). `External` links to
 /// content-hashed shared files under `_assets/` (the multi-page `build <dir>` path).
 pub enum AssetMode<'a> {
-    Inline {
-        /// Where the vendored mermaid library lives, when the caller is writing it beside
-        /// the page rather than asking for it inside the page. `""` inlines it, which is
-        /// what a true single-file build needs; a non-empty href is what the lazy loader
-        /// fetches instead, and the caller has undertaken to put the file there.
-        ///
-        /// Only mermaid, and only because of its size: at 3,565,102 B it is an order of
-        /// magnitude larger than everything else a page inlines put together, so a
-        /// `build <file.tmd> --out <dir>` diagram page measured 3,803,736 B against the
-        /// same page's 230,751 B without one. `--out` writes a folder, so the bytes were
-        /// already allowed to sit beside the page.
-        mermaid_src: &'a str,
-    },
+    Inline,
     External(ExternalAssets<'a>),
 }
 
@@ -412,7 +389,6 @@ pub struct ExternalAssets<'a> {
     pub app_css: &'a str,
     pub katex_css: &'a str,
     pub app_js: &'a str,
-    pub mermaid_js: &'a str,
     pub jslibs_js: &'a str,
     /// The roman body face, for a `<link rel="preload" as="font">` ahead of the stylesheet
     /// (item 150). Unlike the `url()` refs *inside* the sheet, this href is resolved against
@@ -429,21 +405,12 @@ pub struct ExternalAssets<'a> {
 /// again. `None` at a render entry point means "no project": a single `.tmd` invoked
 /// directly, which is byte-identical to the pre-existing behaviour.
 ///
-/// `bibliography` is inherited as a *layer*, not a fallback: a page's own `bibliography:`
-/// is merged on top of it, so a post can cite a shared key and still add or correct entries
-/// locally (`cite::Bibliography::overlay`).
-///
-/// `authors` IS a fallback: a dated page that names no `author:` of its own shows the
-/// site's in its byline (2026-11-13), the same page -> site chain the Scholar
-/// `citation_author` tags follow, so the head and the visible page agree on who wrote it.
+/// `author` is the byline of a dated page (2026-11-13), the same name the Scholar
+/// `citation_author` tag carries, so the head and the visible page agree on who wrote it.
 #[derive(Debug, Clone, Default)]
 pub struct SiteDefaults {
-    /// Readable absolute paths to the project-wide `.bib` file(s), already resolved
-    /// against the site root by `Site::discover` — so the render pass neither re-derives
-    /// "relative to what?" nor repeats a bad-path diagnostic once per page.
-    pub bibliography: Vec<std::path::PathBuf>,
-    /// The `_site.yml` `author:`, for the byline of a dated page with none of its own.
-    pub(crate) authors: Vec<crate::author::Author>,
+    /// The `_site.yml` `author:`, for the byline of a dated page.
+    pub(crate) author: Option<String>,
 }
 
 impl RenderedDoc {

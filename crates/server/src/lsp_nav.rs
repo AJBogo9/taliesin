@@ -391,9 +391,9 @@ pub(crate) fn definition_site(text: &str, id: &str) -> Option<(u32, u32)> {
         .map(|(_, line, col)| (line, col))
 }
 
-/// The `.bib` files a citation in the buffer at `uri` resolves against: the page's own and
-/// its project's shared `bibliography:`, in the order the render reads them, so a later
-/// file's entry wins a key two files define.
+/// The `.bib` files a citation in the buffer at `uri` resolves against: the page's own
+/// `bibliography:`, in the order the render reads them, so a later file's entry wins a key
+/// two files define.
 pub(crate) fn bib_files(uri: &lsp_types::Url, text: &str) -> Vec<std::path::PathBuf> {
     let Some(dir) = uri
         .to_file_path()
@@ -497,10 +497,10 @@ mod tests {
             }
         );
         assert_eq!(
-            classify_target("---\nexecute:\n  echo: true\n---\n", 2, 3),
+            classify_target("---\nlisting:\n  echo: true\n---\n", 2, 3),
             Target::FrontmatterKey {
                 key: "echo".to_string(),
-                parent: Some("execute".to_string()),
+                parent: Some("listing".to_string()),
                 start: 2,
                 end: 6
             }
@@ -527,23 +527,23 @@ mod tests {
     /// Where an id is DEFINED, as core reads a definition (audit 2026-09-24, scanners #6b):
     /// the `{#id}` of an attribute block on a markdown line, or the `#| label:` in the leading
     /// option block of a top-level executable cell. The first `#id` or `label: id` anywhere
-    /// in the buffer used to win, so F12 on `@sec-method` landed on a `(#sec-method)` link or
+    /// in the buffer used to win, so F12 on `@fig-method` landed on a `(#fig-method)` link or
     /// on a code sample showing the syntax.
     #[test]
     fn definition_site_reads_only_what_the_page_defines() {
         let text = [
-            "Read [the method](#sec-method) and @sec-method.",
+            "Read [the method](#fig-method) and @fig-method.",
             "",
             "```markdown",
-            "## Method {#sec-method}",
+            "![Method](m.png){#fig-method}",
             "#| label: fig-shown",
             "```",
             "",
-            "<!-- ## Old {#sec-method} -->",
+            "<!-- ![Old](m.png){#fig-method} -->",
             "",
-            "    ## Indented {#sec-method}",
+            "    ![Indented](m.png){#fig-method}",
             "",
-            "## Method {#sec-method}",
+            "![Method](m.png){#fig-method}",
             "",
             "```{python}",
             "#| echo: false",
@@ -555,7 +555,7 @@ mod tests {
             "![A plot](p.png){#fig-img}",
         ]
         .join("\n");
-        assert_eq!(definition_site(&text, "sec-method"), Some((11, 12)));
+        assert_eq!(definition_site(&text, "fig-method"), Some((11, 18)));
         assert_eq!(definition_site(&text, "fig-plot"), Some((15, 10)));
         assert_eq!(definition_site(&text, "fig-img"), Some((20, 18)));
         assert_eq!(definition_site(&text, "fig-shown"), None, "a sample");
@@ -660,12 +660,12 @@ mod tests {
             // The span starts at the indent, not at the key, so both indent columns are inside it.
             Walk {
                 what: "nested front-matter key under a recognized parent",
-                text: "---\nexecute:\n  echo: true\n---\n",
+                text: "---\nlisting:\n  echo: true\n---\n",
                 line: 2,
                 span: Some((2, 6)),
                 expect: Target::FrontmatterKey {
                     key: "echo".to_string(),
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                     start: 2,
                     end: 6,
                 },
@@ -834,12 +834,12 @@ mod tests {
             // look-back must step over it, and both indents must be measured, not divided.
             Walk {
                 what: "nested key with a sibling above it",
-                text: "---\nexecute:\n  echo: true\n  ca: 1\n---\n",
+                text: "---\nlisting:\n  echo: true\n  ca: 1\n---\n",
                 line: 3,
                 span: Some((2, 4)),
                 expect: Target::FrontmatterKey {
                     key: "ca".to_string(),
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                     start: 2,
                     end: 4,
                 },

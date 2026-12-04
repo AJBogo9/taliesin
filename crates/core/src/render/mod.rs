@@ -87,7 +87,7 @@ pub(crate) use emit::emit_children;
 pub(crate) use emit::is_closed_single_root;
 pub(crate) use emit::safe_url;
 mod figure;
-use figure::{emit_figure, emit_mermaid_figure, figure_parts};
+use figure::{emit_figure, figure_parts};
 // Intrinsic `width`/`height` + loading hints on local raster images. A post-emission pass
 // over each block's HTML (like `shift_heading_html` below), because neither `<img>` emitter
 // can reach a `base_dir`.
@@ -134,7 +134,6 @@ pub fn render_document(src: &str) -> RenderedDoc {
         None,
         None,
         None,
-        false,
     )
 }
 
@@ -148,15 +147,14 @@ pub fn render_document(src: &str) -> RenderedDoc {
 /// (item 79, measured: `crates/core` contained zero references to the variable). A flag
 /// named "no exec" that runs half the document's code is worse than no flag.
 ///
-/// An env read in the render path follows the two already here (`TALIESIN_RENDER_TIMEOUT`,
-/// `TALIESIN_MERMAID_URL`), and the flag is process-wide by construction — `cli.rs` sets the
+/// An env read in the render path follows the one already here (`TALIESIN_RENDER_TIMEOUT`),
+/// and the flag is process-wide by construction — `cli.rs` sets the
 /// variable — so there is nothing per-document to thread through the render entry points.
 ///
 /// **Deliberately not extended** to raw `<script>` passthrough, `include-in-header` or
 /// `css:`. Removing author-written HTML is a sanitizer, which this project ruled out
 /// (2026-07-03 catalog: no CSP, no sanitizer, no cell sandbox). Those channels are
-/// *documented* instead, in the same place this flag is. `mermaid` is likewise untouched: a
-/// diagram is a declarative description, not the document's program.
+/// *documented* instead, in the same place this flag is.
 pub fn no_exec_in_force() -> bool {
     std::env::var_os("TALIESIN_NO_EXEC").is_some()
 }
@@ -166,7 +164,7 @@ pub fn no_exec_in_force() -> bool {
 /// reserves a `@fig-`/`@tbl-` number only for a lang that will actually produce the
 /// float, and `taliesin-server`'s executor (which does the running) picks its cells by
 /// this same function. A lang that is neither executed here nor emitted at
-/// render time (mermaid/`{js}`) — `{bash}`, `{sql}`, `{julia}`, … — produces no float,
+/// render time (`{js}`) — `{bash}`, `{sql}`, `{julia}`, … — produces no float,
 /// so labelling one as a figure/table must NOT burn a number or register a phantom
 /// anchor.
 pub fn executes_to_kernel(lang: &str) -> bool {
@@ -188,35 +186,14 @@ pub fn cell_label<'a>(info: &str, literal: &'a str) -> Option<&'a str> {
 /// Like [`render_document`], but first expands `{{< include >}}` shortcodes relative to
 /// `base_dir`, mapping each block back to its origin file, and resolves citations and
 /// cross-references against the doc's bibliography. `site` carries what the page inherits from its project's `_site.yml` ([`SiteDefaults`]): the
-/// project-wide `bibliography:` laid under the page's own, and the `author:` a dated
-/// page's byline falls back to (`None`: no project). What the
+/// `author:` a dated page's byline falls back to (`None`: no project). What the
 /// site build, the live preview and the project's passes render each page with.
 pub fn render_document_scoped_with_site(
     src: &str,
     base_dir: &Path,
     site: Option<&SiteDefaults>,
 ) -> RenderedDoc {
-    render_doc_with_includes_impl(src, base_dir, None, site, false)
-}
-
-/// [`render_document_scoped_with_site`] for a caller that keeps only the page's cross-reference
-/// numbers ([`RenderedDoc::xref_numbers`]) and the text of its headings: the project's
-/// cross-reference harvest, which renders every page on every save.
-///
-/// Every number comes from the same walk, so it is the number the served page shows. What is
-/// skipped is what the harvest threw away: math outside a heading is left untypeset (a heading
-/// keeps its math, because its text names a cross-page `@sec-` link), code is not highlighted,
-/// and images are not measured. Typesetting and highlighting were most of a harvest render,
-/// directly and through every later pass that walks the HTML, and past a memo's capacity each
-/// save redid the whole project's: 10.7 s per save at 9,693 math expressions, 0.9 s for 200
-/// pages of highlighted code (audit 2026-09-24, F1). So the blocks are not the page: never
-/// serve them.
-pub(crate) fn render_numbers_scoped_with_site(
-    src: &str,
-    base_dir: &Path,
-    site: Option<&SiteDefaults>,
-) -> RenderedDoc {
-    render_doc_with_includes_impl(src, base_dir, None, site, true)
+    render_doc_with_includes_impl(src, base_dir, None, site)
 }
 
 /// Render one **invoked** document: `build`, `preview` or the LSP
@@ -231,15 +208,13 @@ pub(crate) fn render_numbers_scoped_with_site(
 /// answer the question. Route a new single-document command through here.
 pub fn render_single_doc(src: &str, base_dir: &Path) -> RenderedDoc {
     let root = crate::includes::single_doc_root(base_dir);
-    // A page of a project inherits its project-wide `bibliography:` and `author:` even when
-    // invoked on its own, so `build post.tmd` and `build <dir>` render the same document
-    // (see `site::shared_for_single_doc`). Those two are all a page inherits from its
-    // project, so there is no other project state to reproduce here.
+    // A page of a project inherits its project's `author:` even when invoked on its own, so
+    // `build post.tmd` and `build <dir>` render the same document. That is all a page
+    // inherits from its project, so there is no other project state to reproduce here.
     let site = SiteDefaults {
-        bibliography: crate::site::shared_for_single_doc(&root),
-        authors: crate::site::authors_for_single_doc(&root),
+        author: crate::site::author_for_single_doc(&root),
     };
-    render_doc_with_includes_impl(src, base_dir, Some(&root), Some(&site), false)
+    render_doc_with_includes_impl(src, base_dir, Some(&root), Some(&site))
 }
 
 fn render_doc_with_includes_impl(
@@ -247,7 +222,6 @@ fn render_doc_with_includes_impl(
     base_dir: &Path,
     root: Option<&Path>,
     site: Option<&SiteDefaults>,
-    numbers_only: bool,
 ) -> RenderedDoc {
     let (expanded, origins, include_warnings) =
         crate::includes::resolve_warned_in(src, base_dir, root);
@@ -283,7 +257,6 @@ fn render_doc_with_includes_impl(
         Some(base_dir.to_path_buf()),
         root.map(Path::to_path_buf),
         site.cloned(),
-        numbers_only,
     );
     // An include that couldn't be expanded (unsafe path, cycle, unreadable) leaves
     // its `{{< include … >}}` directive literal in the output; surface it as a
@@ -379,7 +352,7 @@ fn render_budget() -> Option<std::time::Duration> {
 /// channel as a broken ref, so the preview shows it, `check` exits non-zero, and a site
 /// build loses one page instead of the whole run.
 fn refused_render(warning: Warning) -> RenderedDoc {
-    let mut doc = render_internal_impl("", None, None, None, None, false);
+    let mut doc = render_internal_impl("", None, None, None, None);
     doc.warnings.push(warning);
     doc
 }
@@ -416,7 +389,6 @@ fn render_internal(
     base_dir: Option<PathBuf>,
     include_root: Option<PathBuf>,
     site: Option<SiteDefaults>,
-    numbers_only: bool,
 ) -> RenderedDoc {
     // Behind an `Arc` so the worker and the no-worker fallback can both reach it: a job the
     // pool could not place is dropped unrun, so the inputs cannot simply be moved in.
@@ -426,7 +398,6 @@ fn render_internal(
         base_dir,
         include_root,
         site,
-        numbers_only,
         reads: crate::reads::current(),
     });
     // `sync_channel(1)` so an abandoned worker never blocks forever on its send.
@@ -475,7 +446,6 @@ struct RenderInput {
     base_dir: Option<PathBuf>,
     include_root: Option<PathBuf>,
     site: Option<SiteDefaults>,
-    numbers_only: bool,
     /// The caller's recording of the files the render reads ([`crate::reads`]), carried to
     /// the worker thread the render runs on.
     reads: Option<crate::reads::Recording>,
@@ -490,7 +460,6 @@ impl RenderInput {
                 self.base_dir.as_deref(),
                 self.include_root.as_deref(),
                 self.site.as_ref(),
-                self.numbers_only,
             )
         })
     }
@@ -502,7 +471,6 @@ fn render_internal_impl(
     base_dir: Option<&Path>,
     include_root: Option<&Path>,
     site: Option<&SiteDefaults>,
-    numbers_only: bool,
 ) -> RenderedDoc {
     // Bound nesting BEFORE the parse. Past the measured cliff the recursive descent
     // overflows even this thread's 256 MB stack and *aborts the process* — uncatchable, and
@@ -512,7 +480,7 @@ fn render_internal_impl(
     // supplies a well-formed doc to hang the warning on (`""` cannot recurse: no nesting).
     if let Some((line, depth)) = overlong_nesting(src) {
         let (file, mapped) = map_origin(origins, line);
-        let mut doc = render_internal_impl("", None, base_dir, include_root, site, false);
+        let mut doc = render_internal_impl("", None, base_dir, include_root, site);
         doc.warnings.push(
             Warning::new(format!(
                 "document nests {depth} levels deep at this line, over the {MAX_NESTING_DEPTH}-level limit; \
@@ -547,7 +515,6 @@ fn render_internal_impl(
     // heading.
     let front = crate::frontmatter::FrontMatter::of(src);
     let title = front.text("title");
-    let subtitle = front.text("subtitle");
     let date = front.text("date");
     let description = front.text("description");
     let toc_explicit = front.toc();
@@ -559,7 +526,7 @@ fn render_internal_impl(
     // collected through the whole render and surfaced in the dev menu / build log.
     let mut warnings: Vec<Warning> = Vec::new();
     // Validate the document's front matter against taliesin's vocabulary (top-level
-    // keys + the nested execute/listing/hero children); located warnings flow to
+    // keys + the nested execute/listing children); located warnings flow to
     // the dev panel as click-to-source diagnostics, the same channel as broken refs.
     warnings.extend(crate::frontmatter::validate_parsed(&front));
     // An unterminated `:::` fence drops its wrapper silently (the callout/columns never
@@ -574,10 +541,6 @@ fn render_internal_impl(
             .at(file, mapped as u32),
         );
     }
-    // The byline. Front matter is the head of the primary document by definition, so
-    // line 1 is the right anchor for an `author:` diagnostic.
-    let (authors, author_msgs) = crate::author::parse(front.get("author"));
-    warnings.extend(author_msgs.into_iter().map(|w| w.at(None, 1)));
     // A `:::` close with no div open is dropped; say so, since an extra close usually
     // means one above it closed the wrong div.
     for at in stray_closes {
@@ -599,10 +562,6 @@ fn render_internal_impl(
             .at(file, mapped as u32),
         );
     }
-    // The document-level `execute: cache:` default; a cell's own `#| cache` overrides it.
-    // `echo`/`include` have no document-level form since 2026-08-02 — they are per-cell
-    // (`#| echo:`), which is where every real document already said them.
-    let exec_cache = front.exec_cache();
     // Whether this render will emit a visible title block — and therefore demote every
     // body heading one level. The section-numbering base below needs it BEFORE the first
     // heading, and the demotion site further down uses this same value, so the two cannot
@@ -652,7 +611,7 @@ fn render_internal_impl(
         .collect();
     let mut id_counts: HashMap<String, u32> = HashMap::new();
     // Heading anchor slugs (deduped) and the cross-reference number registry
-    // (figures + equations), both used for `@sec-x`/`@fig-x`/`@eq-x` and the TOC.
+    // (figures + equations), used for `@fig-x`/`@eq-x` and the TOC.
     let mut heading_slugs: HashMap<String, u32> = HashMap::new();
     let mut fig_count: usize = 0;
     let mut eq_count: usize = 0;
@@ -660,7 +619,6 @@ fn render_internal_impl(
     // on the page, so the annotator is threaded across the whole walk.
     let mut image_annotator = ImageAnnotator::new();
     let mut lst_count: usize = 0;
-    let mut sec_count: usize = 0;
     let top_heading_levels: Vec<usize> = root
         .children()
         .filter_map(|n| match &n.data.borrow().value {
@@ -677,24 +635,7 @@ fn render_internal_impl(
         .flatten();
     let mut xref_registry: HashMap<String, String> = HashMap::new();
 
-    // A numbers-only render shows a heading's math and nothing else a block shows (see
-    // `render_numbers_scoped_with_site`): none of it is a number.
-    let shown = |text: &str| {
-        if numbers_only {
-            String::new()
-        } else {
-            text.to_string()
-        }
-    };
-    // Nor does it typeset a block's display math, not even as the empty string: that is still
-    // a request of the one KaTeX thread, which in a fresh process waits out its boot.
-    let typeset = |latex: &str| {
-        if numbers_only {
-            String::new()
-        } else {
-            crate::math::render(latex, true)
-        }
-    };
+    let typeset = |latex: &str| crate::math::render(latex, true);
     for node in root.children() {
         // A definition renders at its reference, never in place (the pre-pass above
         // already holds it). comrak has moved them all to the document end.
@@ -777,8 +718,6 @@ fn render_internal_impl(
                             figure: None,
                             table: None,
                             echo: cell_flag_or(&cb.literal, "echo", true),
-                            include: cell_flag_or(&cb.literal, "include", true),
-                            cache: cell_flag_or(&cb.literal, "cache", exec_cache),
                             js,
                         }
                     }),
@@ -848,21 +787,6 @@ fn render_internal_impl(
                 cell_role,
             )
         };
-        // Emptied only now: every cell option this walk numbers by was read just above.
-        if numbers_only {
-            for d in node.descendants() {
-                let mut data = d.data.borrow_mut();
-                match &mut data.value {
-                    // Dropped rather than emptied: an empty expression is still typeset.
-                    NodeValue::Math(_) if heading_level.is_none() => {
-                        data.value = NodeValue::Text("".into())
-                    }
-                    NodeValue::CodeBlock(cb) => cb.literal.clear(),
-                    _ => {}
-                }
-            }
-        }
-
         // A block id is hashed from the block's SOURCE, and a note's source lives
         // somewhere else entirely (`[^a]: …`, anywhere in the document) while its text
         // renders inside THIS block. Fold the definitions this block displays into the
@@ -886,28 +810,13 @@ fn render_internal_impl(
         // an explicit `#id` as the anchor (else a slug of the cleaned text), and
         // strip the attribute from the rendered heading below.
         let h_attr = heading_level.and_then(|_| parse_heading_attr(&block_src));
-        // A heading labelled `{#sec-x}` is numbered so a same-page `@sec-x` resolves to
-        // "Section N": a flat sequential number.
-        if let Some((_, Some(id))) = &h_attr
-            && id.starts_with("sec-")
-        {
-            sec_count += 1;
-            register_xref(
-                &mut xref_registry,
-                &mut warnings,
-                id,
-                sec_count.to_string(),
-                source_file.as_deref(),
-                src_line as u32,
-            );
-        }
         let id_attr = match heading_level {
             Some(_) => {
                 let id = match &h_attr {
                     // An explicit `{#id}` must be deduped too: two same explicit ids
                     // (or an explicit id colliding with an autoslug) would otherwise
-                    // emit DUPLICATE element ids, silently breaking in-page anchors
-                    // and `@sec-` refs. Route it through the SAME `heading_slugs` map
+                    // emit DUPLICATE element ids, silently breaking in-page anchors.
+                    // Route it through the SAME `heading_slugs` map
                     // the autoslug path uses (so explicit-vs-autoslug collisions are
                     // caught), and warn on the duplicate.
                     Some((_, Some(id))) => {
@@ -980,58 +889,39 @@ fn render_internal_impl(
         } else if let Some(role) = &cell_role {
             // A labelled/captioned code cell -> a numbered, anchored figure/listing.
             let lang = cell.as_ref().map(|c| c.lang.clone()).unwrap_or_default();
-            let code = cell.as_ref().map(|c| shown(&c.code)).unwrap_or_default();
+            let code = cell.as_ref().map(|c| c.code.clone()).unwrap_or_default();
             match role {
                 CellRole::Figure { anchor, caption } => {
-                    // Register from what will EXIST, like the `Listing` arm below — not
-                    // from what the label declares. A figure materializes only when it is
-                    // emitted here at render time (mermaid/`{js}`) OR the cell executes
-                    // against the kernel with its output kept (`include: true`);
-                    // `include: false` drops that output block outright (`exec.rs`).
+                    // Register from what will EXIST, not from what the label declares. A
+                    // figure materializes only when it is emitted here at render time
+                    // (`{js}`) OR the cell executes against the kernel.
                     //
                     // Any OTHER lang — `{bash}`, `{sql}`, `{julia}`, … — is neither
-                    // emitted here nor executed, so it has no figure for ANY value of
-                    // `include`. Registering an anchor + burning a number for one would
+                    // emitted here nor executed, so it has no figure. Registering an
+                    // anchor + burning a number for one would
                     // point `@fig-x` at a "Figure N" no element carries and shift every
                     // later figure down by one. `executes_to_kernel` is the canonical
                     // executable set (the executor picks its cells by it too).
-                    let include = cell.as_ref().is_none_or(|c| c.include);
                     // Under `--no-exec` a client-side figure (`{js}`) no longer
                     // materializes, so it must not burn a figure number or register an
                     // anchor — the same reasoning the comment above gives for
                     // `{bash}`/`{sql}`, reached for the same reason (nothing will emit the
                     // float). It falls through to the keeps-its-source arm below and warns
                     // like any other non-executing labelled cell.
-                    let emitted_at_render_time =
-                        lang == "mermaid" || (is_client_lang(&lang) && !no_exec_in_force());
-                    if !(emitted_at_render_time || (executes_to_kernel(&lang) && include)) {
+                    let emitted_at_render_time = is_client_lang(&lang) && !no_exec_in_force();
+                    if !(emitted_at_render_time || executes_to_kernel(&lang)) {
                         if let Some(a) = anchor {
-                            warnings.push(if include {
-                                unreferenceable_nonexec_label(
-                                    "figure",
-                                    a,
-                                    &lang,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            } else {
-                                unreferenceable_hidden_label(
-                                    "figure",
-                                    a,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            });
+                            warnings.push(unreferenceable_nonexec_label(
+                                "figure",
+                                a,
+                                &lang,
+                                source_file.clone(),
+                                src_line,
+                            ));
                         }
-                        // A visible non-executable cell keeps its source (the author wants
-                        // to show the code), just not wrapped as a numbered figure. An
-                        // `include: false` cell still RUNS (if executable) but its output
-                        // is dropped, so hide the source.
-                        if include {
-                            emit(node, &attrs, &mut html);
-                        } else {
-                            html.push_str(&hidden_cell(&attrs));
-                        }
+                        // A non-executable cell keeps its source (the author wants to show
+                        // the code), just not wrapped as a numbered figure.
+                        emit(node, &attrs, &mut html);
                     } else {
                         fig_count += 1;
                         let fig_num = fig_count.to_string();
@@ -1047,13 +937,6 @@ fn render_internal_impl(
                         }
                         match lang.as_str() {
                             // Client-rendered outputs are known now, so wrap them here.
-                            "mermaid" => html.push_str(&emit_mermaid_figure(
-                                &code,
-                                anchor.as_deref(),
-                                caption.as_deref(),
-                                &attrs,
-                                &fig_num,
-                            )),
                             l if is_client_lang(l) => html.push_str(&emit_client_figure(
                                 &code,
                                 &id,
@@ -1077,8 +960,6 @@ fn render_internal_impl(
                                 }
                                 // `echo: false` hides the code but keeps the figure
                                 // tagging, so the executed output still becomes Figure N.
-                                // (`include: false` never reaches here — it is handled
-                                // above, where the figure is known not to materialize.)
                                 if cell.as_ref().is_some_and(|c| !c.echo) {
                                     html.push_str(&hidden_cell(&attrs));
                                 } else {
@@ -1093,33 +974,28 @@ fn render_internal_impl(
                     caption,
                     fold,
                 } => {
-                    // A listing exists to show source, so only `include: false`
-                    // (hide everything) suppresses it.
-                    if cell.as_ref().is_some_and(|c| !c.include) {
-                        html.push_str(&hidden_cell(&attrs));
-                    } else {
-                        lst_count += 1;
-                        let lst_num = lst_count.to_string();
-                        if let Some(a) = anchor {
-                            register_xref(
-                                &mut xref_registry,
-                                &mut warnings,
-                                a,
-                                lst_num.clone(),
-                                source_file.as_deref(),
-                                src_line as u32,
-                            );
-                        }
-                        html.push_str(&emit_code_listing(
-                            &code,
-                            &lang,
-                            anchor.as_deref(),
-                            caption.as_deref(),
-                            fold.as_ref(),
-                            &attrs,
-                            &lst_num,
-                        ));
+                    // A listing exists to show source, so it always shows it.
+                    lst_count += 1;
+                    let lst_num = lst_count.to_string();
+                    if let Some(a) = anchor {
+                        register_xref(
+                            &mut xref_registry,
+                            &mut warnings,
+                            a,
+                            lst_num.clone(),
+                            source_file.as_deref(),
+                            src_line as u32,
+                        );
                     }
+                    html.push_str(&emit_code_listing(
+                        &code,
+                        &lang,
+                        anchor.as_deref(),
+                        caption.as_deref(),
+                        fold.as_ref(),
+                        &attrs,
+                        &lst_num,
+                    ));
                 }
                 CellRole::Table { anchor, caption } => {
                     // The table is the cell's executed output (e.g. a pandas
@@ -1129,13 +1005,12 @@ fn render_internal_impl(
                     // hidden by `echo: false`), like a figure cell.
                     //
                     // A table has no render-time emission path at all — unlike a figure,
-                    // which mermaid/`{js}` can produce here — so it materializes ONLY when
-                    // the cell executes against the kernel with its output kept. `include: false`
-                    // or a non-executable lang (`{bash}`, `{sql}`, …) means no `<table>`
-                    // and no anchor; leaving `c.table` unset is what keeps
-                    // `apply_table_captions` from numbering and registering a phantom.
-                    let include = cell.as_ref().is_none_or(|c| c.include);
-                    if executes_to_kernel(&lang) && include {
+                    // which `{js}` can produce here — so it materializes ONLY when
+                    // the cell executes against the kernel. A non-executable lang (`{bash}`,
+                    // `{sql}`, …) means no `<table>` and no anchor; leaving `c.table` unset
+                    // is what keeps `apply_table_captions` from numbering and registering a
+                    // phantom.
+                    if executes_to_kernel(&lang) {
                         if let Some(c) = cell.as_mut() {
                             c.table = Some(CellTable {
                                 anchor: anchor.clone(),
@@ -1151,30 +1026,16 @@ fn render_internal_impl(
                         }
                     } else {
                         if let Some(a) = anchor {
-                            warnings.push(if include {
-                                unreferenceable_nonexec_label(
-                                    "table",
-                                    a,
-                                    &lang,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            } else {
-                                unreferenceable_hidden_label(
-                                    "table",
-                                    a,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            });
+                            warnings.push(unreferenceable_nonexec_label(
+                                "table",
+                                a,
+                                &lang,
+                                source_file.clone(),
+                                src_line,
+                            ));
                         }
-                        // A visible non-executable cell keeps its source; an
-                        // `include: false` cell hides it (the executor drops the output).
-                        if include {
-                            emit(node, &attrs, &mut html);
-                        } else {
-                            html.push_str(&hidden_cell(&attrs));
-                        }
+                        // A non-executable cell keeps its source.
+                        emit(node, &attrs, &mut html);
                     }
                 }
             }
@@ -1193,9 +1054,9 @@ fn render_internal_impl(
                 // browser (no Observable runtime).
                 html.push_str(&emit_client_cell(&c.code, &id, &c.js, &attrs));
             }
-        } else if cell.as_ref().is_some_and(|c| !c.echo || !c.include) {
-            // `echo: false` / `include: false`: keep the block so the executor still
-            // runs it, but hide its source.
+        } else if cell.as_ref().is_some_and(|c| !c.echo) {
+            // `echo: false`: keep the block so the executor still runs it, but hide its
+            // source.
             html.push_str(&hidden_cell(&attrs));
         } else if h_attr.is_some() {
             // Heading with a Pandoc attribute: render it, then drop the trailing
@@ -1211,8 +1072,7 @@ fn render_internal_impl(
         // One <h1> per page: when this render emits a visible title block, shift every body
         // heading so its sections nest directly beneath the title. `emits_title_block` is
         // the title-block insertion condition (not hidden, titled), computed once before
-        // the walk and shared with the section numbering above, so a shifted heading and
-        // its `@sec-` number can never disagree.
+        // the walk.
         if let Some(level) = heading_level
             && let Some(shift) = heading_shift
         {
@@ -1222,7 +1082,7 @@ fn render_internal_impl(
         // not shove the text below it down the page. Relative to `base_dir` like every other
         // asset reference the build resolves (`copy_local_assets`), which is also what an
         // `{{< include >}}`d block's paths already resolve against.
-        if let Some(base) = base_dir.filter(|_| !numbers_only) {
+        if let Some(base) = base_dir {
             html = image_annotator.annotate(&html, base);
         }
         // Splice each note in immediately after its own `<sup>`. Last, so the note's
@@ -1273,14 +1133,7 @@ fn render_internal_impl(
     // `apply_table_captions` just folded in.
     dedup_element_ids(&mut blocks, &mut warnings);
     let bib_line = crate::frontmatter::bibliography_line(src);
-    let bib = load_bibliography(
-        &bib_paths,
-        site.map(|s| s.bibliography.as_slice()).unwrap_or(&[]),
-        base_dir,
-        include_root,
-        bib_line,
-        &mut warnings,
-    );
+    let bib = load_bibliography(&bib_paths, base_dir, include_root, bib_line, &mut warnings);
     // `src` here is the POST-INCLUDE BUFFER, while a block's line is the MAPPED line in the
     // file the author wrote: pairing the two is the bug CLAUDE.md says keeps happening. The
     // two agree line-for-line exactly when nothing was spliced in, and `origins` says so
@@ -1306,17 +1159,14 @@ fn render_internal_impl(
     // reading code is slower than reading prose, so a minutes label is wrong twice over in
     // the same direction on exactly the documents this tool exists for.
     let is_article = date.as_deref().is_some_and(|d| !d.is_empty());
-    // The byline names the page's own authors, else, on a dated page, the site's: the
-    // page -> site chain the Scholar `citation_author` tags follow, which also needs the
-    // name visible near the title. An undated page (home, a listing) shows no site author.
-    let byline = match site {
-        Some(s) if authors.is_empty() && is_article => s.authors.as_slice(),
-        _ => authors.as_slice(),
-    };
+    // A dated page names the site's author under its title, the name the Scholar
+    // `citation_author` tag carries. An undated page (home, a listing) shows none.
+    let byline = site
+        .filter(|_| is_article)
+        .and_then(|s| s.author.as_deref());
     if !hide_title_block
         && let Some(tb) = title_block_html(
             title.as_deref(),
-            subtitle.as_deref(),
             byline,
             date.as_deref(),
             description.as_deref(),
@@ -1340,8 +1190,8 @@ fn render_internal_impl(
         // `title-block-style: none` suppresses the *visible* title, but a listing/section/
         // landing page still needs one `<h1>` for SEO + heading-nav (PA-H2): without it the
         // outline opens at an H2/H3 card with no page context. Inject a visually-hidden `<h1>`
-        // — but only when the body carries no `<h1>` of its own, so a `hero:` landing (which
-        // renders its own `<h1>`) never gets a duplicate.
+        // — but only when the body carries no `<h1>` of its own, so a page that writes its
+        // own `# Heading` never gets a duplicate.
         let mut h1 = String::from("<h1 class=\"tali-sr-only\" data-block-id=\"tali-sr-title\">");
         escape_html(t, &mut h1);
         h1.push_str("</h1>");
@@ -1357,22 +1207,8 @@ fn render_internal_impl(
             },
         );
     }
-    // The appendix (author contributions), last of the generated blocks, after the
-    // References a reader scrolls past.
-    let ap = appendix_html(&authors);
-    if !ap.is_empty() {
-        blocks.push(Block {
-            id: APPENDIX_BLOCK_ID.to_string(),
-            sourcepos: String::new(),
-            source_file: None,
-            html: ap,
-            cell: None,
-            nested: Vec::new(),
-        });
-    }
     RenderedDoc {
         title,
-        subtitle,
         description,
         is_article,
         // Standalone default: a TOC only when the page asked for one. The site
@@ -1466,12 +1302,11 @@ pub fn time_html(raw: &str, class: &str) -> String {
 }
 
 /// Build the visible title-block header from front-matter metadata (title +
-/// optional subtitle/description and an author · date meta line). Returns `None`
+/// optional description and an author · date meta line). Returns `None`
 /// without a title. Carries `data-block-id` so it lives in the block model.
 fn title_block_html(
     title: Option<&str>,
-    subtitle: Option<&str>,
-    authors: &[crate::author::Author],
+    author: Option<&str>,
     date: Option<&str>,
     description: Option<&str>,
 ) -> Option<String> {
@@ -1481,13 +1316,15 @@ fn title_block_html(
     );
     h.push_str(&html_escape(title));
     h.push_str("</h1>");
-    if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
-        h.push_str(&format!("<p class=\"subtitle\">{}</p>", html_escape(s)));
-    }
     if let Some(d) = description.filter(|s| !s.is_empty()) {
         h.push_str(&format!("<p class=\"description\">{}</p>", html_escape(d)));
     }
-    let author_span = byline_html(authors);
+    let author_span = author.map(|a| {
+        format!(
+            "<span class=\"tali-byline\"><span class=\"tali-author\">{}</span></span>",
+            html_escape(a)
+        )
+    });
     // The date is humanized for display ("2026-04-14" → "14 April 2026") inside a
     // `<time datetime>` so it stays machine-readable; a value that isn't a plain ISO date is
     // shown verbatim (never mangled).
@@ -1499,144 +1336,8 @@ fn title_block_html(
             meta.join("")
         ));
     }
-    h.push_str(&affiliations_html(authors));
     h.push_str("</header>");
     Some(h)
-}
-
-/// The byline: every declared author, each carrying the superscript markers that tie it
-/// to the affiliation list below. `None` when nobody is named, so the meta line collapses
-/// exactly as it did when the byline was one optional string.
-///
-/// Names are joined with a comma rather than an "and" before the last: an author list is
-/// data here, and the "A, B and C" form has to know about locale and about a two-author
-/// list to read correctly, which is a lot of machinery for a separator.
-fn byline_html(authors: &[crate::author::Author]) -> Option<String> {
-    let named: Vec<&crate::author::Author> = authors
-        .iter()
-        .filter(|a| !a.name.trim().is_empty())
-        .collect();
-    if named.is_empty() {
-        return None;
-    }
-    let index = crate::author::affiliation_index(authors);
-    let mut out = String::from("<span class=\"tali-byline\">");
-    for (i, a) in named.iter().enumerate() {
-        if i > 0 {
-            out.push_str("<span class=\"tali-byline-sep\">, </span>");
-        }
-        out.push_str("<span class=\"tali-author\">");
-        // A `url:` makes the name a link to that person; without one it is plain text.
-        // Deliberately not `mailto:` from `email:` — an address published as a link is
-        // what address harvesters read, and `email:` exists for the metadata consumers.
-        match a.url.as_deref() {
-            Some(u) => out.push_str(&format!(
-                "<a href=\"{}\">{}</a>",
-                escape_attr(safe_url(u, false)),
-                html_escape(&a.name)
-            )),
-            None => out.push_str(&html_escape(&a.name)),
-        }
-        let mut marks: Vec<String> = crate::author::marks(a, &index)
-            .iter()
-            .map(|m| m.to_string())
-            .collect();
-        if a.equal {
-            marks.push("*".to_string());
-        }
-        if !marks.is_empty() {
-            out.push_str(&format!(
-                "<sup class=\"tali-author-mark\">{}</sup>",
-                html_escape(&marks.join(","))
-            ));
-        }
-        out.push_str("</span>");
-    }
-    out.push_str("</span>");
-    Some(out)
-}
-
-/// The block id of the generated appendix, so the projections and the incremental client
-/// can name it without matching on markup.
-pub const APPENDIX_BLOCK_ID: &str = "tali-appendix";
-
-/// The appendix: **Author Contributions**, **Acknowledgments**, and the DOI, in that order.
-///
-/// Distill's `d-appendix` made author-contributions a first-class *section* rather than a
-/// paragraph someone remembered to write, and that is the whole idea here: the information
-/// exists on nearly every multi-author paper, and leaving it to prose is what makes it
-/// inconsistent and easy to omit.
-///
-/// **Deterministic by construction** — nothing here reads a clock. A generated block that
-/// embedded an "accessed" date or a build timestamp would change on every build, which
-/// breaks the byte-identical build *and* invalidates the freeze cache on every run; the
-/// same rule `cite_this` documents.
-///
-/// Empty string when the page declares none of the three, so an ordinary post gains no
-/// trailing furniture.
-fn appendix_html(authors: &[crate::author::Author]) -> String {
-    let contributors: Vec<&crate::author::Author> = authors
-        .iter()
-        .filter(|a| {
-            a.contribution
-                .as_deref()
-                .is_some_and(|c| !c.trim().is_empty())
-        })
-        .collect();
-    if contributors.is_empty() {
-        return String::new();
-    }
-    let mut h = format!("<div class=\"tali-appendix\" data-block-id=\"{APPENDIX_BLOCK_ID}\">");
-    if !contributors.is_empty() {
-        h.push_str(
-            "<section class=\"tali-appendix-part\"><h2>Author Contributions</h2><dl class=\"tali-contributions\">",
-        );
-        for a in contributors {
-            h.push_str(&format!(
-                "<dt>{}</dt><dd>{}</dd>",
-                html_escape(&a.name),
-                html_escape(a.contribution.as_deref().unwrap_or("").trim())
-            ));
-        }
-        h.push_str("</dl></section>");
-    }
-    h.push_str("</div>");
-    h
-}
-
-/// The numbered affiliation list under the byline, plus the equal-contribution note when
-/// any author claims one. Empty when no author declared either, so a page with a plain
-/// `author: Name` emits exactly the title block it always did.
-///
-/// An `<ol>` for the semantics, but the number is written into the markup rather than
-/// left to the list marker. Measured in a browser: laying the entries out inline (so two
-/// institutions read as one quiet line instead of a stacked block) needs `display: inline`
-/// on the `<li>`, and an inline list item **has no marker at all** — the numbers simply
-/// vanished, leaving the `1,2` superscripts beside the names pointing at nothing. The
-/// numbers are the content here, not decoration, so they are emitted as content.
-fn affiliations_html(authors: &[crate::author::Author]) -> String {
-    let index = crate::author::affiliation_index(authors);
-    let any_equal = authors.iter().any(|a| a.equal);
-    if index.is_empty() && !any_equal {
-        return String::new();
-    }
-    let mut out = String::from("<div class=\"tali-affiliations\">");
-    if !index.is_empty() {
-        out.push_str("<ol class=\"tali-affiliation-list\">");
-        for (i, aff) in index.iter().enumerate() {
-            out.push_str(&format!(
-                "<li><sup class=\"tali-affiliation-num\">{}</sup>{}</li>",
-                i + 1,
-                html_escape(aff)
-            ));
-        }
-        out.push_str("</ol>");
-    }
-    if any_equal {
-        out.push_str("<p class=\"tali-equal-note\">* Equal contribution</p>");
-    }
-    out.push_str("</div>");
-    out
 }
 
 /// The built-in dark theme, scoped to `html[data-theme="dark"]` so it can be
@@ -1645,33 +1346,17 @@ fn affiliations_html(authors: &[crate::author::Author]) -> String {
 /// block are the reference template for a community theme.
 const DARK_CSS: &str = include_str!("../../assets/css/dark.css");
 
-/// Load and merge the bibliography file(s) named in the front matter, resolved
-/// relative to `base_dir`, laid **over** the project-wide `shared` files (already resolved
-/// to absolute paths by `Site::discover`). Returns an empty bibliography when none is found
-/// (citations still de-leak; cross-references still resolve).
-///
-/// Layer order is the feature: `shared` is read first so a page's own entry with the same
-/// key wins, which is how a post corrects a shared reference without editing the shared
-/// file. `shared`'s own diagnostics (unreadable path, duplicate key, dead entry) are NOT
-/// raised here — they belong to `_site.yml`, and raising them per page would print one
-/// project-level mistake once per page (`Site::validate_shared_bibliography`).
+/// Load the bibliography file(s) named in the front matter, resolved relative to
+/// `base_dir`. Returns an empty bibliography when none is found (citations still de-leak;
+/// cross-references still resolve).
 fn load_bibliography(
     paths: &[String],
-    shared: &[PathBuf],
     base_dir: Option<&Path>,
     root: Option<&Path>,
     bib_line: Option<u32>,
     warnings: &mut Vec<Warning>,
 ) -> crate::cite::Bibliography {
     let mut bib = crate::cite::Bibliography::default();
-    let shared: Vec<(String, PathBuf)> = shared
-        .iter()
-        .map(|p| (p.display().to_string(), p.clone()))
-        .collect();
-    // One `@string` table for both layers, read shared first: a page's `.bib` may use a
-    // macro the project's defines, as `\bibliography{shared,page}` would let it.
-    let mut strings = HashMap::new();
-    crate::cite::read_bib_files(&mut bib, &shared, &mut strings);
     let Some(base) = base_dir else {
         return bib;
     };
@@ -1685,10 +1370,8 @@ fn load_bibliography(
     let mut refused = Vec::new();
     let files = page_bib_files(paths, base, root, &mut refused);
     warnings.extend(refused.into_iter().map(locate));
-    let mut page_bib = crate::cite::Bibliography::default();
-    let bib_warnings = crate::cite::read_bib_files(&mut page_bib, &files, &mut strings);
+    let bib_warnings = crate::cite::read_bib_files(&mut bib, &files);
     warnings.extend(bib_warnings.into_iter().map(|m| locate(Warning::new(m))));
-    bib.overlay(page_bib);
     bib
 }
 
@@ -1734,20 +1417,17 @@ fn page_bib_files(
 }
 
 /// The `.bib` files [`render_single_doc`] reads for the document `src` in `base_dir`, in
-/// the order it reads them: the project's shared `bibliography:`, then the page's own, so a
-/// later file's entry wins a key two files define. For the editor, whose citation hover,
-/// go-to-definition and key completion must search the files the page cites from.
+/// the order it reads them, so a later file's entry wins a key two files define. For the
+/// editor, whose citation hover, go-to-definition and key completion must search the files
+/// the page cites from.
 pub fn bibliography_files(src: &str, base_dir: &Path) -> Vec<PathBuf> {
     let root = crate::includes::single_doc_root(base_dir);
     let src = crate::includes::normalize_line_endings(src);
     let paths = crate::frontmatter::FrontMatter::of(&src).bibliography();
-    let mut files = crate::site::shared_for_single_doc(&root);
-    files.extend(
-        page_bib_files(&paths, base_dir, Some(&root), &mut Vec::new())
-            .into_iter()
-            .map(|(_, file)| file),
-    );
-    files
+    page_bib_files(&paths, base_dir, Some(&root), &mut Vec::new())
+        .into_iter()
+        .map(|(_, file)| file)
+        .collect()
 }
 
 /// A top-level block plus its line in the (post-include, post-blank) buffer,
@@ -2050,120 +1730,20 @@ pub(crate) const GENERATOR_BANNER: &str = concat!(
 "##,
 );
 
-// mermaid (pinned) is loaded as a separate script rather than bundled: the library is large
-// and only needed when a diagram is actually present, so it's lazy-loaded by `mermaid.js`
-// (the self-registering enhancer) the first time a `{mermaid}` block appears. It's a
-// client-side presentation layer, so it never affects the block model or the diff. (Syntax
-// highlighting is server-side; KaTeX is bundled offline.)
-//
-// HOW BIG, MEASURED 2026-08-09 rather than estimated: `MERMAID_MIN_JS` is **3,565,102 B on
-// disk and 971,040 B gzipped**. The three figures this block used to carry (~2.8 MB here,
-// ~2.5 MB twice below) were all wrong, and the gzipped number (the one a reader actually
-// pays) had never been taken at all. It is the largest thing the tool ships by an order of
-// magnitude, which is why every delivery below is a decision about where to put it.
-//
-// OFFLINE, and four deliveries, each content-gated to pages that really have a `pre.mermaid`:
-//   * `build <file.tmd>` INLINES the library, because one self-contained file that renders a
-//     diagram with zero network is that spelling's whole contract.
-//   * `build <file.tmd> --out <dir>` writes it BESIDE the page and links it: that mode
-//     produces a folder, so inlining bought nothing and cost 16.5x the page (measured:
-//     230,751 B → 3,803,736 B for one 2-node diagram). See `AssetMode::Inline`'s field.
-//   * `build <dir>` links one content-hashed `_assets/mermaid.<hash>.js` shared by every
-//     page that has a diagram (`mermaid_bundle_js`).
-//   * the live Preview points the loader at [`PREVIEW_MERMAID_PATH`], a same-origin route
-//     both dev servers serve from that same vendored copy.
-// So every delivery is offline; they differ only in whether the bytes sit in the page, next
-// to it, or on a route. `TALIESIN_MERMAID_URL` overrides the loader URL in all of them (e.g.
-// to a self-hosted copy) and is also the loader's never-reached fallback when the library is
-// inlined and the global is somehow absent. Either way a load failure is *visible* (a
-// `[data-mermaid-error]` banner), never a silent blank.
-//
-// This CDN default is now reached only by a caller that renders in Build mode without
-// inlining and without naming a file (nothing in-tree does): a last-resort fallback, not a
-// normal path.
-const MERMAID_DEFAULT: &str = "https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js";
-
-/// Same-origin path the live preview serves the vendored mermaid library from. Both dev
-/// servers route it (see `serve`/`serve_site`), which is what makes a diagram render in
-/// preview with **zero network** — previously the loader went to the CDN even though the
-/// library was already compiled into the binary, so the one load-bearing offline guarantee
-/// had a hole in exactly the mode the author spends all day in (OFF-2/AP12).
-///
-/// A path rather than an inline blob because the page shell is re-served on every
-/// navigation: inlining would add 3,565,102 B to each, while a route is fetched once and then
-/// sits in the browser cache. It also keeps working when a document *gains* its first
-/// diagram mid-session, which content-gated inlining could not.
-pub const PREVIEW_MERMAID_PATH: &str = "/_taliesin/mermaid.min.js";
-
-/// The vendored mermaid library, for the dev servers to serve at [`PREVIEW_MERMAID_PATH`].
-pub fn mermaid_min_js() -> &'static str {
-    MERMAID_MIN_JS
-}
-
-/// The URL the lazy mermaid loader fetches the diagram library from. `TALIESIN_MERMAID_URL`
-/// wins when set and non-empty; then a `sidecar` href the caller is writing the library to
-/// (`build … --out <dir>`); then Preview's same-origin [`PREVIEW_MERMAID_PATH`]; and
-/// everything else falls back to the pinned CDN default.
-fn mermaid_url_for(mode: OutputMode, sidecar: &str) -> String {
-    match std::env::var("TALIESIN_MERMAID_URL") {
-        Ok(u) if !u.trim().is_empty() => u,
-        _ if !sidecar.is_empty() => sidecar.to_string(),
-        _ if mode == OutputMode::Preview => PREVIEW_MERMAID_PATH.to_string(),
-        _ => MERMAID_DEFAULT.to_string(),
-    }
-}
-
 /// The client enhancer scripts, content-gated by [`OutputMode`]. `code-enhance.js`
 /// (copy buttons + the whole reader menu + skip-link and
 /// keyboard a11y) rides on every page, since every page benefits. The
-/// DOM-specific enhancers (mermaid, `{js}`) ship
+/// `{js}` enhancer ships
 /// unconditionally in [`OutputMode::Preview`] (a doc can gain any construct on an
-/// edit, same reasoning as the always-on KaTeX/d3 in preview) but only when their
+/// edit, same reasoning as the always-on KaTeX/d3 in preview) but only when its
 /// target DOM is present in a static [`OutputMode::Build`].
 pub fn code_scripts_for(body: &str, mode: OutputMode) -> String {
-    code_scripts_in(body, mode, "")
-}
-
-/// [`code_scripts_for`] with the mermaid delivery named. A non-empty `mermaid_src` means the
-/// caller is writing the vendored library to that href beside the page, so the loader fetches
-/// it instead of the page carrying it. See [`AssetMode::Inline`]'s field for the measurement.
-pub(super) fn code_scripts_in(body: &str, mode: OutputMode, mermaid_src: &str) -> String {
-    let mermaid_present = has_mermaid(body);
-    // A static Build inlines the vendored mermaid library (it sets `globalThis.mermaid`,
-    // which the loader below short-circuits on) so a diagram renders FULLY OFFLINE — no
-    // CDN, no external request. Preview keeps just the lean lazy loader (dev-time network
-    // is fine, and inlining 3,565,102 B on every save would bloat the payload), and so does a
-    // caller that named a `mermaid_src`: it is putting the same bytes next to the page, so
-    // that build is offline too. The loader's `{{MERMAID}}` URL stays as a never-reached
-    // fallback when the library IS inlined (window.mermaid is already set), so a
-    // stripped/edited inline still degrades gracefully rather than blank.
-    let mermaid_lib = if mode == OutputMode::Build && mermaid_present && mermaid_src.is_empty() {
-        format!("\n<script>{MERMAID_MIN_JS}</script>")
+    let talijs = if mode == OutputMode::Preview || has_js_cells(body) {
+        format!("\n<script>{TALIESIN_JS}</script>")
     } else {
         String::new()
     };
-    let mermaid = format!(
-        "{mermaid_lib}\n<script>{}</script>",
-        MERMAID_JS.replace("{{MERMAID}}", &mermaid_url_for(mode, mermaid_src))
-    );
-    // In Preview every gate is open; in Build a gate opens only when the rendered
-    // body carries that enhancer's DOM marker.
-    let gate = |present: bool, script: &str| -> String {
-        if mode == OutputMode::Preview || present {
-            format!("\n<script>{script}</script>")
-        } else {
-            String::new()
-        }
-    };
-    format!(
-        "<script>{CODE_ENHANCE_JS}</script>{mermaid_s}{talijs_s}",
-        mermaid_s = if mode == OutputMode::Preview || mermaid_present {
-            mermaid.clone()
-        } else {
-            String::new()
-        },
-        talijs_s = gate(has_js_cells(body), TALIESIN_JS),
-    )
+    format!("<script>{CODE_ENHANCE_JS}</script>{talijs}")
 }
 
 /// The canonical TOC scrollspy (highlights the section under the navbar). Shared
@@ -2179,7 +1759,7 @@ pub fn toc_scripts() -> String {
 
 // Native interactive `{js}` cells: vendored d3 + Observable Plot (UMD globals) the
 // cells draw with. The small enhancer (`tali-js.js`) ships unconditionally in
-// every page's enhancer scripts (it registers and no-ops without cells, like mermaid); these heavy libs
+// every page's enhancer scripts (it registers and no-ops without cells); these heavy libs
 // are gated on `has_js_cells` in a static BUILD only, and ride unconditionally in a
 // preview — see `page::needs_js_libs`.
 const D3_JS: &str = include_str!("../../assets/js/d3.min.js");
@@ -2221,13 +1801,6 @@ const CODE_ENHANCE_JS: &str = concat!(
 /// `CODE_ENHANCE_JS` would drift the Inline path's byte output. The IIFE is idempotent
 /// (`if (window.taliEnhancers) return;`), so app.js's bundled copy no-ops on its later run.
 const REGISTRY_JS: &str = include_str!("../../assets/js/code-enhance/01-registry.js");
-const MERMAID_JS: &str = include_str!("../../assets/js/mermaid.js");
-/// The vendored Mermaid library (pinned mermaid@11.16.0, 3,565,102 B / 971,040 B gzipped;
-/// sets `globalThis.mermaid`). Inlined into a single-file Build page that has a diagram so it
-/// renders with no CDN; a `--out <dir>` build writes it beside the page instead, `build <dir>`
-/// shares one hashed copy, and the live Preview keeps the lazy loader pointed at its own
-/// route. See the delivery list above [`MERMAID_DEFAULT`].
-const MERMAID_MIN_JS: &str = include_str!("../../assets/js/mermaid.min.js");
 
 /// The raw framework CSS a non-bare site page inlines in its main `<style>` (fonts +
 /// tokens + base + dark + site chrome). Exposed so the multi-page build can externalize it
@@ -2276,7 +1849,7 @@ pub fn site_css() -> &'static str {
 
 /// All of Taliesin's OWN page JS, concatenated for the always-on `app.<hash>.js`. Each
 /// piece is separated by a bare `;` on its own line so concatenation is ASI-safe. The
-/// big vendored libs (mermaid, d3, Plot) are deliberately excluded (their own files), and
+/// big vendored libs (d3, Plot) are deliberately excluded (their own files), and
 /// so is the `{js}`-cell runtime (`TALIESIN_JS`): it runs each cell via `new
 /// AsyncFunction(..., src)`, whose dynamic `import()` resolves the specifier relative to
 /// the SCRIPT that called the constructor. Folded into the shared `/_assets/app.js`, a
@@ -2287,28 +1860,12 @@ pub fn core_enhance_js() -> String {
     [CODE_ENHANCE_JS, TOC_SPY_JS].join("\n;\n")
 }
 
-/// The vendored mermaid library plus its loader (CDN placeholder already resolved), for
-/// the conditional `mermaid.<hash>.js`. Ships only on pages that have a diagram, so the
-/// loader's never-reached CDN fallback stays off prose pages.
-pub fn mermaid_bundle_js() -> String {
-    format!(
-        "{MERMAID_MIN_JS}\n;\n{}",
-        MERMAID_JS.replace("{{MERMAID}}", &mermaid_url_for(OutputMode::Build, ""))
-    )
-}
-
 /// The `{js}` drawing globals for the conditional `jslibs.<hash>.js` (ships only on pages
 /// with `{js}` cells): vendored d3 + Observable Plot. **Must stay the External-mode twin of
 /// [`js_cell_head`]** — a global present on one path and absent on the other is a cell that
 /// works in preview and is `undefined` in the built site, which no render test would see.
 pub fn js_cell_libs_js() -> String {
     format!("{D3_JS}\n;\n{PLOT_JS}")
-}
-
-/// True if a rendered body contains a mermaid diagram (gates the mermaid library, inlined
-/// or linked). An element with the class, not text that shows one ([`has_class`]).
-pub fn has_mermaid(body: &str) -> bool {
-    has_class(body, |c| c == "mermaid")
 }
 
 /// Heading level (1–6) for a block whose root element is `<hN ...>`/`<hN>`.
@@ -2425,8 +1982,8 @@ fn math_close(chars: &[char], start: usize, display: bool) -> Option<usize> {
 ///
 /// `slugify` runs on the heading's markdown line and keeps every alphanumeric run it finds,
 /// which a URL is full of: `## See [the guide](using/writing.html) for more` slugged as
-/// `see-the-guide-using-writing-html-for-more`. That id is what the on-page TOC links, what
-/// `@sec-` resolves to and what a reader copies out of the address bar, and none of them
+/// `see-the-guide-using-writing-html-for-more`. That id is what the on-page TOC links and
+/// what a reader copies out of the address bar, and neither of them
 /// should carry a path. Same shape as [`strip_math_for_slug`], and for the same reason:
 /// the slug is built from source, so anything that is markup rather than visible text has
 /// to come out first.
@@ -2629,7 +2186,7 @@ fn strip_trailing_hardbreak(html: &str) -> String {
 }
 
 /// Register a cross-reference anchor → number, keeping the **first** definition and
-/// warning on a duplicate label. Otherwise a repeated `{#fig-x}`/`{#sec-x}` silently
+/// warning on a duplicate label. Otherwise a repeated `{#fig-x}` silently
 /// took the *last* number while the `#fig-x` anchor pointed at the *first* element —
 /// so `@fig-x` and the link target disagreed, with no diagnostic.
 fn register_xref(
@@ -2664,28 +2221,9 @@ pub fn sourcepos_start_line(sp: &str) -> Option<u32> {
     sp.split(':').next()?.parse::<u32>().ok().filter(|&l| l > 0)
 }
 
-/// A labelled cell whose output the executor will never emit (`#| include: false`) has
-/// nothing to carry its anchor, so the label is unreachable. Warn at the cell rather than
-/// at the reference site: its own "broken cross-reference: @fig-x"
-/// reads as a lie to an author looking straight at the `label: fig-x` they wrote, and an
-/// unreferenced one would otherwise die silently. `kind` names the construct ("figure",
-/// "table") so the message says which label it means.
-fn unreferenceable_hidden_label(
-    kind: &str,
-    anchor: &str,
-    file: Option<String>,
-    line: usize,
-) -> Warning {
-    Warning::new(format!(
-        "{kind} label \u{201c}{anchor}\u{201d} cannot be cross-referenced: `include: false` drops \
-         the cell's output, so nothing carries the anchor and `@{anchor}` won't resolve"
-    ))
-    .at(file, line as u32)
-}
-
 /// A labelled figure/table cell whose language Taliesin never runs (`{bash}`, `{sql}`,
-/// `{julia}`, …) can't produce the output the label points at. Unlike the `include:
-/// false` case, the source still shows; the label just cannot resolve, so say why (a
+/// `{julia}`, …) can't produce the output the label points at. The source still shows;
+/// the label just cannot resolve, so say why (a
 /// listing label `lst-*` would work, since a listing IS the source).
 fn unreferenceable_nonexec_label(
     kind: &str,
@@ -2724,7 +2262,7 @@ fn apply_table_captions(
         // **The folded cells count too**, and they come FIRST — this pass runs after
         // `group_divs`, and a container's children are inside it, which is the order
         // `Block::cell_blocks` defines. Asked as `blocks[i].cell` alone, a `tbl-` cell inside
-        // a `.callout-note` or a `layout-ncol` grid kept `number: ""`: the executor reads the
+        // a `.callout-note` or a `.column-page` kept `number: ""`: the executor reads the
         // NESTED copy, so it injected a caption reading "Table&nbsp;: Latencies", `@tbl-x`
         // never resolved, and the broken cross-reference that followed is error severity —
         // `build --strict` failing on a valid document. `cell_blocks` itself cannot serve
@@ -2806,9 +2344,9 @@ fn apply_table_captions(
 ///
 /// Until 2026-08-13 ONLY headings deduped, because only headings get an id the author never
 /// asked for. Every other construct wrote the author's explicit id straight into the element
-/// — `emit_figure`, `emit_mermaid_figure`, `emit_client_figure`, `emit_code_listing`, the
+/// — `emit_figure`, `emit_client_figure`, `emit_code_listing`, the
 /// generic-div arm in `divs.rs` and the `<table>` id folded in by `apply_table_captions`, all
-/// six through `id_attr` — so one partial included twice (the use the shortcodes page
+/// five through `id_attr` — so one partial included twice (the use the shortcodes page
 /// advertises) emitted `<h2 id="sec-shared">` + `<h2 id="sec-shared-1">` correctly beside
 /// `<figure id="fig-shared">` twice.
 ///
@@ -2980,7 +2518,7 @@ fn toc_html(blocks: &[Block]) -> String {
         out.push_str(&format!(
             // `text` is `strip_tags` output, read back out of already-escaped heading HTML,
             // so it is NOT escaped again: a second pass turns `&amp;` into a visible
-            // `&amp;amp;`. `id` is `extract_attr` output, which the walker DECODES, so it is
+            // `&amp;amp;`. `id` is `attr_value` output, which the walker DECODES, so it is
             // escaped exactly once here; leaving it encoded twice was a dead TOC link in the
             // published build (`## R&D notes {#r&d-notes}` -> href `#r&amp;amp;d-notes`).
             "<li><a href=\"#{}\">{text}</a>",
@@ -2997,17 +2535,6 @@ fn toc_html(blocks: &[Block]) -> String {
     }
     out.push_str("</ul></nav>");
     out
-}
-
-/// Read the value of an HTML attribute off a block's LEADING start tag (e.g. `id="..."`).
-///
-/// Bounded to that one tag, and matched as a name, through [`tags`]/[`attrs`]: a bare
-/// `find(" id=\"")` over a whole block would answer with an id from an element nested
-/// inside it, or from a code sample merely showing one — and would miss an author's
-/// single-quoted spelling of the real thing.
-fn extract_attr(html: &str, name: &str) -> Option<String> {
-    let tag = tags(html).next()?;
-    attr_value(&tag, name).map(std::borrow::Cow::into_owned)
 }
 
 // --- emitter -------------------------------------------------------------
@@ -3190,10 +2717,9 @@ const RAW_TEXT_ELEMENTS: &[&str] = &["script", "style"];
 /// accidents: syntect escapes quotes inside highlighted fences, and smart punctuation curls
 /// them in prose.
 ///
-/// The raw-text rule is the same defect one layer along, and it is not hypothetical either:
-/// the mermaid and Plot bundles every page inlines build HTML out of string fragments
-/// (`<a href="'+e+'"`, `<img src="${e}"`), which a walker without it hands to the caller as
-/// file references.
+/// The raw-text rule is the same defect one layer along: an inlined `<script>` can build
+/// HTML out of string fragments (`<a href="'+e+'"`, `<img src="${e}"`), which a walker
+/// without it hands to the caller as file references.
 pub fn tags(html: &str) -> Tags<'_> {
     Tags { html, i: 0 }
 }
@@ -3461,10 +2987,10 @@ pub fn srcset_candidates(v: &str) -> Vec<(&str, &str)> {
 }
 
 /// Whether any element in `html` carries a `class` token `pred` accepts, read through the
-/// one walker. The page-assembly gates (KaTeX, mermaid) ask this and never
+/// one walker. The KaTeX page-assembly gate asks this and never
 /// `contains("class=\"…\"")`: a substring answers for prose and code samples that merely
-/// SHOW the markup, and each such page shipped the payload for its text (369 KB of KaTeX,
-/// 3.5 MB of mermaid) until 2026-09-24.
+/// SHOW the markup, and each such page shipped the payload for its text (369 KB of KaTeX)
+/// until 2026-09-24.
 pub(crate) fn has_class(html: &str, pred: impl Fn(&str) -> bool) -> bool {
     attr_values(html, "class").any(|v| v.split_ascii_whitespace().any(&pred))
 }
@@ -3630,15 +3156,7 @@ fn strip_tags_inner(html: &str, separate: Separate) -> String {
             .take_while(|c| c.is_ascii_alphanumeric())
             .flat_map(|c| c.to_lowercase())
             .collect();
-        // A diagram's source: mermaid.js replaces this `<pre>` with the drawing, so its
-        // text is never on the page (the caption, in the `<figcaption>`, is).
-        let diagram = !is_close
-            && name == "pre"
-            && tags(&html[lt..])
-                .next()
-                .and_then(|t| attr_value(&t, "class"))
-                .is_some_and(|c| c.split_ascii_whitespace().any(|c| c == "mermaid"));
-        let is_code = (name == "pre" && !diagram) || name == "code";
+        let is_code = name == "pre" || name == "code";
         if is_code && is_close {
             code = code.saturating_sub(1);
         }
@@ -3661,7 +3179,7 @@ fn strip_tags_inner(html: &str, separate: Separate) -> String {
                 skip_math += 1;
             }
         } else if !is_close
-            && (RAW_TEXT_ELEMENTS.contains(&name.as_str()) || diagram)
+            && RAW_TEXT_ELEMENTS.contains(&name.as_str())
             && !tag.trim_end().ends_with('/')
         {
             // A `<script>`/`<style>` body is not visible text — same reason `<math>`
@@ -3675,8 +3193,7 @@ fn strip_tags_inner(html: &str, separate: Separate) -> String {
             // is text, and a counter would take it for an open tag and silently drop
             // the whole rest of the page from the index. This is the HTML raw-text
             // rule ([`raw_text_end`], the walker's), which is also why
-            // `emit_client_cell` escapes `</script` in the source it ships. A diagram's
-            // `<pre>` holds escaped text only, so its first `</pre` is its own.
+            // `emit_client_cell` escapes `</script` in the source it ships.
             let close = raw_text_end(html, i, &name);
             // Swallow the close tag too (`>` or ` foo>`).
             i = html[close..]
@@ -3875,8 +3392,7 @@ fn escape_html(s: &str, out: &mut String) {
 /// [`html_escape`], under the name attribute call sites read best with. The same function.
 pub use html_escape as escape_attr;
 
-/// Multi-page site chrome: a sticky theme-aware navbar, a slim footer, and post
-/// prev/next nav. Only shipped when a page renders inside a site (see
+/// Multi-page site chrome: a sticky theme-aware navbar and a slim footer. Only shipped when a page renders inside a site (see
 /// [`render_doc_to_page`]); all of it is driven by `--tali-*` vars so a
 /// theme extension restyles it for free. Deliberately leaner than a full
 /// Bootstrap chrome (no banner, no search bar, no feed).

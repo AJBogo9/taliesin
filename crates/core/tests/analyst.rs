@@ -2,10 +2,10 @@
 //! (corpus/analyst/, a two-page latency readout). Locks the combination no other
 //! corpus document has: **two languages executing in one document**, with the
 //! numbered floats they produce interleaved against an authored Markdown table and
-//! against each other, plus cross-PAGE references to a cell-produced float.
+//! against each other.
 //!
-//! These are the *render-time* halves — the numbering registry and the cross-page
-//! rewrite — which is exactly what the core crate can see: rendering never executes a
+//! These are the *render-time* halves (the numbering registry), which is exactly what the
+//! core crate can see: rendering never executes a
 //! cell, so no kernel is needed here and none is gated on. The executed halves (the
 //! dual-theme matplotlib pair, the anchor a labelled table cell keeps even when its
 //! output is not a table) live with the executor, in `crates/server/src/exec.rs`.
@@ -65,55 +65,13 @@ fn figures_from_separate_cells_share_one_counter() {
     );
 }
 
-/// A cross-PAGE reference to a *cell-produced* float resolves to the right page AND the
-/// right number. The number cannot come from the source scan (a `#| label:` lives inside
-/// a code cell, which the scan skips); it is harvested from the defining page's render by
-/// `Site::harvest_xref_numbers`. That harvest is what this asserts, on the only corpus
-/// project where the target float is produced by a cell rather than authored.
-#[test]
-fn a_cross_page_ref_to_a_cell_produced_float_keeps_its_number() {
-    let methods = analyst()
-        .render_page("methods.tmd")
-        .expect("methods renders");
-    assert!(
-        methods.contains("href=\"index.html#tbl-coefs\" class=\"tali-xref\">Table&nbsp;3<"),
-        "a cross-page @tbl- to an {{r}} cell's table must carry page AND number: {methods}"
-    );
-    assert!(
-        methods.contains("href=\"index.html#fig-p95\" class=\"tali-xref\">Figure&nbsp;1<"),
-        "a cross-page @fig- to a {{python}} cell's figure must carry page AND number: \
-         {methods}"
-    );
-}
-
 // A cross-reference written inside an executed cell's `#| fig-cap:` (the readout has one:
 // `@tbl-slo` in the `fig-p95` caption) is NOT asserted here. This file renders without a
 // kernel, so that caption does not exist in `readout()` at all — asserting on it would
 // pass vacuously either way. The two halves are pinned where each can actually run:
 // `exec::tests::executed_caption_emits_cross_reference_markers` (the server emits the
-// marker) and `site::xref::tests::a_same_page_marker_resolves_to_a_bare_fragment_with_its_number`
-// (the site pass resolves it).
-
-/// A cross-PAGE `@sec-` on a **website** has no number to carry — section numbering is
-/// a book's, and `harvest_xref_numbers` deliberately refuses to invent one here (a flat
-/// per-page counter would be mislabelled "Chapter 1"). It must still say which section
-/// it points at: the readout is a two-page website, so this is the corpus's only
-/// unnumbered cross-page section reference, and without the heading title the sentence
-/// renders as "…by least squares in Section." (AN-5).
-#[test]
-fn a_cross_page_sec_ref_on_a_website_names_the_heading_it_points_at() {
-    let methods = analyst()
-        .render_page("methods.tmd")
-        .expect("methods renders");
-    assert!(
-        methods.contains(
-            "<a href=\"index.html#sec-model\" class=\"tali-xref\">Section&nbsp;\u{201c}Is the \
-             canary still slower?\u{201d}</a>"
-        ),
-        "a cross-page @sec- must name its target heading, not render a bare \
-         \u{201c}Section\u{201d}: {methods}"
-    );
-}
+// marker) and `cite::tests::a_caption_marker_resolves_against_the_pages_own_numbers`
+// (the page pass resolves it).
 
 /// The authored table is the one float whose anchor + caption exist without execution,
 /// so it pins the Markdown-caption path end to end (id on the `<table>`, `<caption>` as
