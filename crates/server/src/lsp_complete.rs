@@ -933,6 +933,10 @@ pub(crate) fn path_candidates(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lsp::resolve_completion;
+    use crate::testutil::TempDir;
+    use crate::testutil::lsp::{complete_at, complete_params, docs_of};
+    use lsp_types::Url;
 
     /// The context at the end of `doc`, which is the whole buffer.
     fn ctx(line: &str, doc: &str) -> CompletionContext {
@@ -1890,5 +1894,345 @@ mod tests {
                  (offered: {offered:?})"
             );
         }
+    }
+
+    #[test]
+    fn completion_offers_nested_frontmatter_keys() {
+        let uri = Url::parse("file:///tmp/tali-lsp-comp-fm.tmd").unwrap();
+        // Line 2 is an indented key position under `listing:`.
+        let text = "---\nlisting:\n  \n---\n\nBody.\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        let items = complete_at(&docs, &uri, 2, 2);
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        let contents = items
+            .iter()
+            .find(|i| i.label == "contents")
+            .unwrap_or_else(|| panic!("expected a `listing:` child key, got {labels:?}"));
+        assert!(
+            !items.iter().any(|i| i.label == "sort"),
+            "a retired sub-key must never be OFFERED: {labels:?}"
+        );
+        // Every item carries its kind, which is what the editor draws an icon from and
+        // sorts by; without one the list degrades to undifferentiated text.
+        assert_eq!(
+            contents.kind,
+            Some(lsp_types::CompletionItemKind::PROPERTY),
+            "a front-matter key completes as a property"
+        );
+    }
+
+    // A front-matter key with a closed value set completes its values. The table this read
+    // (`frontmatterValues`) had left the vocabulary with `format:` and `theme:`, and a
+    // string-keyed read of a missing JSON key is `Null`, so every value position answered an
+    // empty list (audit 2026-09-24, Part K).
+    #[test]
+    fn a_front_matter_value_position_offers_the_keys_closed_set() {
+        let uri = Url::parse("file:///tmp/tali-lsp-fm-values.tmd").unwrap();
+        let text = "---\ntoc: \ndraft: t\nlisting:\n  type: \n---\n\nBody.\n";
+        let docs = std::collections::HashMap::from([(uri.clone(), text.to_string())]);
+        let values =
+            |line: u32, character: u32| -> Vec<(String, Option<lsp_types::CompletionItemKind>)> {
+                match resolve_completion(&docs, &complete_params(&uri, line, character)) {
+                    Some(lsp_types::CompletionResponse::Array(items)) => {
+                        items.into_iter().map(|i| (i.label, i.kind)).collect()
+                    }
+                    other => panic!("expected a completion list, got {other:?}"),
+                }
+            };
+        let v = |s: &str| (s.to_string(), Some(lsp_types::CompletionItemKind::VALUE));
+        assert_eq!(values(1, 5), [v("true"), v("false")], "`toc: `");
+        assert_eq!(
+            values(2, 8),
+            [v("true")],
+            "`draft: t` narrows to what was typed"
+        );
+        assert_eq!(values(4, 8), [v("list")], "`listing: type: `");
+    }
+
+    // A cell is offered only the options that act on its language, and `label:` only the
+    // prefixes that number a cell. Each one withheld is one `render/validate.rs` warns about,
+    // so accepting the editor's own suggestion used to draw that warning straight away.
+    #[test]
+    fn a_cell_offers_only_the_options_that_act_on_it() {
+        let uri = Url::parse("file:///tmp/tali-lsp-cell-options.tmd").unwrap();
+        let lines = [
+            "```{js}",
+            "//| ",
+            "//| label: ",
+            "//| echo: ",
+            "```",
+            "",
+            "```{python}",
+            "#| ",
+            "#| label: ",
+            "```",
+            "",
+            "# Intro {#",
+            "",
+            "```{python}",
+            "#| echo: false",
+            "#| ",
+            "```",
+            "",
+            "```{bash}",
+            "#| ",
+            "```",
+        ];
+        let text = format!("{}\n", lines.join("\n"));
+        let docs = std::collections::HashMap::from([(uri.clone(), text)]);
+        let offered = |line: usize| -> Vec<String> {
+            let character = lines[line].len() as u32;
+            match resolve_completion(&docs, &complete_params(&uri, line as u32, character)) {
+                Some(lsp_types::CompletionResponse::Array(items)) => {
+                    items.into_iter().map(|i| i.label).collect()
+                }
+                None => Vec::new(),
+                other => panic!("expected a completion list, got {other:?}"),
+            }
+        };
+        let js = offered(1);
+        for key in ["name", "viewof", "input", "label"] {
+            assert!(js.iter().any(|l| l == key), "`{key}` on {{js}}: {js:?}");
+        }
+        assert!(!js.iter().any(|l| l == "echo"), "`echo` on {{js}}: {js:?}");
+        let python = offered(7);
+        for key in ["echo", "label"] {
+            assert!(
+                python.iter().any(|l| l == key),
+                "`{key}` on {{python}}: {python:?}"
+            );
+        }
+        for key in ["name", "viewof", "input"] {
+            assert!(
+                !python.iter().any(|l| l == key),
+                "`{key}` on {{python}}: {python:?}"
+            );
+        }
+        for line in [2, 8] {
+            let mut prefixes = offered(line);
+            prefixes.sort();
+            assert_eq!(prefixes, ["fig-", "lst-", "tbl-"], "`{}`", lines[line]);
+        }
+        assert_eq!(offered(3), Vec::<String>::new(), "a value for an inert key");
+        // The other side of the shared anchor-prefix list: a prose `{#` still gets them all.
+        let mut prose = offered(11);
+        prose.sort();
+        assert_eq!(prose, ["eq-", "fig-", "lst-", "tbl-"], "prose `{{#`");
+        // A key the cell already set is not offered again: render reads the first one.
+        let repeated = offered(15);
+        assert!(
+            !repeated.iter().any(|l| l == "echo"),
+            "echo set above: {repeated:?}"
+        );
+        assert!(repeated.iter().any(|l| l == "label"), "{repeated:?}");
+        let bash = offered(19);
+        assert!(bash.iter().any(|l| l == "echo"), "{bash:?}");
+    }
+
+    // Stepless math completion. The author who knows the symbol is called "alpha" should not
+    // also have to know it needs a leading backslash. The edit must REPLACE the bare token:
+    // appending would leave `alp\alpha`.
+    #[test]
+    fn completion_offers_a_math_command_for_a_bare_token() {
+        let uri = Url::parse("file:///tmp/tali-lsp-comp-stepless.tmd").unwrap();
+        let text = "Let $alp$ stand.\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        // `$` opens at char 4, so char 8 sits just past the `p` of `alp`.
+        let items = complete_at(&docs, &uri, 0, 8);
+        let alpha = items
+            .iter()
+            .find(|i| i.label == "\\alpha")
+            .unwrap_or_else(|| panic!("a bare `alp` in math should offer `\\alpha`: {items:?}"));
+        let Some(lsp_types::CompletionTextEdit::Edit(edit)) = &alpha.text_edit else {
+            panic!("the item must carry a text edit, so the typed token is replaced");
+        };
+        assert_eq!(edit.new_text, "\\alpha");
+        assert_eq!(
+            (edit.range.start.character, edit.range.end.character),
+            (5, 8),
+            "the edit must replace the typed `alp` rather than append after it"
+        );
+    }
+
+    // The vocabulary carries every symbol's glyph, which makes the glyph a legitimate query:
+    // an author who can produce `α` should be able to turn it into `\alpha`.
+    //
+    // `filterText` is load-bearing here rather than decoration. The client re-filters the
+    // server's list against the text in the edit range, so an item whose only match is its
+    // glyph is dropped by VS CODE even though the server returned it — the failure would look
+    // like the server never answered.
+    #[test]
+    fn completion_finds_a_math_command_by_its_glyph() {
+        let uri = Url::parse("file:///tmp/tali-lsp-comp-glyph.tmd").unwrap();
+        let text = "Let $α$ stand.\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        // `α` is one UTF-16 unit, so the cursor just past it is char 6.
+        let items = complete_at(&docs, &uri, 0, 6);
+        let alpha = items
+            .iter()
+            .find(|i| i.label == "\\alpha")
+            .unwrap_or_else(|| panic!("the glyph `α` should find `\\alpha`: {items:?}"));
+        assert!(
+            alpha
+                .filter_text
+                .as_deref()
+                .is_some_and(|f| f.contains('α')),
+            "the glyph must be in filterText or the client drops the item: {:?}",
+            alpha.filter_text
+        );
+    }
+
+    // Same axis for cross-reference ids, which are the higher-traffic half: an author types
+    // `@fig` to narrow a long list, and a filter that drops everything (or filters nothing)
+    // is equally useless.
+    #[test]
+    fn completion_filters_xref_targets_by_the_typed_prefix() {
+        let uri = Url::parse("file:///tmp/tali-lsp-comp-xref-typed.tmd").unwrap();
+        let text = "![A scree plot](img.png){#fig-scree}\n\n$$x = 1$$ {#eq-intro}\n\nSee @fig\n"
+            .to_string();
+        let docs = docs_of(&uri, &text);
+
+        // Cursor at the end of `See @fig` on line 4.
+        let items = complete_at(&docs, &uri, 4, 8);
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert!(
+            labels.contains(&"fig-scree"),
+            "a target matching the typed prefix should survive, got {labels:?}"
+        );
+        assert!(
+            !labels.contains(&"eq-intro"),
+            "a target that does not match the typed prefix should be filtered out, got \
+             {labels:?}"
+        );
+    }
+
+    // A target the render has no number for falls back to the generic detail rather than
+    // rendering its label with the number missing — "Theorem " with a trailing space is what
+    // the guard in `merged_xref_targets` exists to prevent.
+    //
+    // The case this used to drive was `theorems: numbered: false`, retired 2026-08-02. The
+    // live route is now the buffer-anchor half of the union: `harvest_anchor_ids` offers an
+    // anchor as soon as it is typed, before anything numbers it — which is also what an
+    // author sees mid-edit. (The render's own empty-number arm is defensive rather than
+    // document-reachable now: something that is not numbered, such as a `.proof`, registers
+    // no xref entry at all rather than an empty one. The arm is kept as such.)
+    #[test]
+    fn completion_detail_stays_generic_for_a_target_with_no_number() {
+        let uri = Url::parse("file:///tmp/tali-lsp-comp-unnumbered.tmd").unwrap();
+        // `#fig-key` on a span: a real xref prefix, harvested from the buffer, but attached
+        // to nothing the render numbers (a span is not a float). It was `#thm-key` until
+        // 2026-08-18; once the seven theorem prefixes were cut, `thm` was no longer a
+        // prefix at all, so this went on passing while testing the UNKNOWN-prefix path
+        // instead of the one it documents.
+        let text = "---\ntitle: T\n---\n\n[anchored]{#fig-key}\n\nSee @\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        // Cursor right after the `@` on line 6.
+        let items = complete_at(&docs, &uri, 6, 5);
+        let hit = items
+            .iter()
+            .find(|i| i.label == "fig-key")
+            .expect("the unnumbered target's anchor should still be offered");
+        assert_eq!(
+            hit.detail.as_deref(),
+            Some("cross-reference target"),
+            "a target with no number must not claim a label"
+        );
+    }
+
+    // A shortcode path completion inside a subdirectory: the directory prefix decides which
+    // directory is listed, and the item is a full `TextEdit` replacing the whole typed path
+    // (label/kind/detail/filterText/textEdit), so descending overwrites rather than appends.
+    #[test]
+    fn completion_offers_a_shortcode_path_inside_a_subdirectory() {
+        let dir = TempDir::new();
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/part.tmd"), "Shared prose.\n").unwrap();
+        let doc = dir.join("book.tmd");
+        let text = "{{< include sub/\n".to_string();
+        std::fs::write(&doc, &text).unwrap();
+        let uri = Url::from_file_path(&doc).unwrap();
+        let docs = docs_of(&uri, &text);
+
+        // Cursor at the end of `{{< include sub/` (16 characters) on line 0.
+        let items = complete_at(&docs, &uri, 0, 16);
+        assert_eq!(
+            items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(),
+            vec!["sub/part.tmd"],
+            "the subdirectory's own .tmd file is what should be offered"
+        );
+        let it = &items[0];
+        assert_eq!(it.kind, Some(lsp_types::CompletionItemKind::FILE));
+        assert_eq!(it.detail.as_deref(), Some("partial"));
+        assert_eq!(
+            it.filter_text.as_deref(),
+            Some("sub/part.tmd"),
+            "the filter text must be the full path, or the editor filters the leaf against \
+             the whole typed prefix and hides the item"
+        );
+        match it.text_edit.as_ref().expect("a text edit") {
+            lsp_types::CompletionTextEdit::Edit(e) => {
+                assert_eq!(e.new_text, "sub/part.tmd");
+                assert_eq!(
+                    e.range,
+                    lsp_types::Range::new(
+                        lsp_types::Position::new(0, 12),
+                        lsp_types::Position::new(0, 16)
+                    ),
+                    "the edit replaces the whole typed path, `sub/` included"
+                );
+            }
+            other => panic!("expected a plain edit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn completion_offers_xref_targets_with_labels() {
+        let uri = Url::parse("file:///tmp/tali-lsp-comp-xref.tmd").unwrap();
+        let text = "![A scree plot](img.png){#fig-scree}\n\nSee @\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        // Cursor right after the `@` on line 2.
+        let items = complete_at(&docs, &uri, 2, 5);
+        let hit = items
+            .iter()
+            .find(|i| i.label == "fig-scree")
+            .expect("the buffer's fig anchor should be offered");
+        assert_eq!(
+            hit.detail.as_deref(),
+            Some("Figure 1"),
+            "expected the rendered label+number as detail"
+        );
+        // The prefix stubs are offered too.
+        assert!(
+            items.iter().any(|i| i.label == "fig-"),
+            "expected the `fig-` stub"
+        );
+    }
+
+    #[test]
+    fn completion_offers_citation_keys_from_the_bib() {
+        let dir = TempDir::new();
+        std::fs::write(
+            dir.join("refs.bib"),
+            "@article{smith2020,\n  title = {A Study}\n}\n@book{jones19,\n}\n",
+        )
+        .unwrap();
+        let doc = dir.join("paper.tmd");
+        let text = "---\nbibliography: refs.bib\n---\n\nSee [@\n".to_string();
+        std::fs::write(&doc, &text).unwrap();
+        let uri = Url::from_file_path(&doc).unwrap();
+        let docs = docs_of(&uri, &text);
+
+        // Cursor right after `[@` on line 4.
+        let items = complete_at(&docs, &uri, 4, 6);
+        let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        assert!(
+            labels.contains(&"smith2020") && labels.contains(&"jones19"),
+            "expected both citation keys, got {labels:?}"
+        );
     }
 }

@@ -447,6 +447,13 @@ pub(crate) fn line_col(text: &str, at: usize) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lsp::{resolve_definition, resolve_hover};
+    use crate::testutil::TempDir;
+    use crate::testutil::lsp::{
+        complete_at, definition_at, docs_of, goto_params, hover_at, hover_markdown, hover_params,
+        hover_raw_at,
+    };
+    use lsp_types::Url;
 
     #[test]
     fn classifies_an_xref() {
@@ -906,5 +913,351 @@ mod tests {
             Target::Cite { key, .. } => assert_eq!(key, "smith2020"),
             other => panic!("expected the citation on the line after the CR, got {other:?}"),
         }
+    }
+
+    /// A two-page project on disk plus the open-buffer map the resolvers read, for the
+    /// definition tests below. `here_text` is what the editor holds for `one.tmd`.
+    fn cross_page_fixture(
+        other: &str,
+        here_text: &str,
+    ) -> (TempDir, Url, std::collections::HashMap<Url, String>) {
+        let root = TempDir::new();
+        std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
+        std::fs::write(root.join("two.tmd"), other).unwrap();
+        let here = root.join("one.tmd");
+        std::fs::write(&here, here_text).unwrap();
+        let uri = Url::from_file_path(&here).unwrap();
+        let mut docs = std::collections::HashMap::new();
+        docs.insert(uri.clone(), here_text.to_string());
+        (root, uri, docs)
+    }
+
+    #[test]
+    fn go_to_definition_resolves_an_xref_defined_in_an_included_partial() {
+        let (root, uri, docs) = cross_page_fixture(
+            "# Two\n",
+            "# One\n\n{{< include _part.tmd >}}\n\nSee @fig-part.\n",
+        );
+        std::fs::write(root.join("_part.tmd"), "![p](p.png){#fig-part}\n").unwrap();
+
+        let found = resolve_definition(&docs, &goto_params(&uri, 4, 6))
+            .expect("an xref the page's partial defines must resolve");
+        let lsp_types::GotoDefinitionResponse::Scalar(loc) = found else {
+            panic!("expected a single location");
+        };
+        assert!(loc.uri.to_file_path().unwrap().ends_with("_part.tmd"));
+        assert_eq!(loc.range.start.line, 0);
+    }
+
+    /// A reference resolves only on its own page, so an anchor another page defines is no
+    /// definition of it.
+    #[test]
+    fn an_xref_another_page_defines_resolves_to_nothing() {
+        let (_root, uri, docs) = cross_page_fixture("![t](t.png){#fig-two}\n", "See @fig-two.\n");
+        assert!(resolve_definition(&docs, &goto_params(&uri, 0, 6)).is_none());
+        assert!(resolve_hover(&docs, &hover_params(&uri, 0, 6)).is_none());
+    }
+
+    #[test]
+    fn goto_definition_resolves_a_same_doc_xref() {
+        let uri = Url::parse("file:///tmp/tali-lsp-def.tmd").unwrap();
+        let text = "# Title {#fig-1}\n\nSee @fig-1 for details.\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        // Definition at the `@fig-1` reference (line 2, char 5) → the `{#fig-1}` on line 0.
+        let result = definition_at(&docs, &uri, 2, 5).expect("a definition result");
+        match result {
+            lsp_types::GotoDefinitionResponse::Scalar(loc) => {
+                assert_eq!(loc.uri, uri);
+                assert_eq!(loc.range.start, lsp_types::Position::new(0, 10));
+                // The range covers the id itself — `fig-1` is columns 10..15 of
+                // `# Title {#fig-1}` — so the editor highlights the anchor it jumped to and
+                // nothing else. Only asserting the start left the end arithmetic unpinned.
+                assert_eq!(
+                    loc.range.end,
+                    lsp_types::Position::new(0, 15),
+                    "the range should end at the id's last character"
+                );
+            }
+            other => panic!("expected a scalar location, got {other:?}"),
+        }
+    }
+
+    // Two axes: an include whose file is on disk jumps to it, and one whose file is missing
+    // resolves to nothing. The `!abs.exists()` guard is what separates them, and a test that
+    // only ever asks about a file that exists cannot see it inverted.
+    #[test]
+    fn goto_definition_on_an_include_resolves_only_a_file_that_exists() {
+        let dir = TempDir::new();
+        let part = dir.join("part.tmd");
+        std::fs::write(&part, "Some shared prose.\n").unwrap();
+        let doc = dir.join("book.tmd");
+        let text = "{{< include part.tmd >}}\n\n{{< include gone.tmd >}}\n".to_string();
+        std::fs::write(&doc, &text).unwrap();
+        let uri = Url::from_file_path(&doc).unwrap();
+        let docs = docs_of(&uri, &text);
+
+        // `{{< include ` is 12 characters, so char 14 is inside the path token on both lines.
+        match definition_at(&docs, &uri, 0, 14) {
+            Some(lsp_types::GotoDefinitionResponse::Scalar(loc)) => {
+                assert_eq!(loc.uri, Url::from_file_path(&part).unwrap());
+                assert_eq!(loc.range.start, lsp_types::Position::new(0, 0));
+            }
+            other => panic!("expected a location into part.tmd, got {other:?}"),
+        }
+        assert_eq!(
+            definition_at(&docs, &uri, 2, 14),
+            None,
+            "an include of a file that is not on disk must resolve to nothing, not to a \
+             location the editor then fails to open"
+        );
+    }
+
+    #[test]
+    fn goto_definition_resolves_a_citation_into_the_bib() {
+        // Write a doc + its .bib to a temp dir so the server can resolve across files.
+        let dir = TempDir::new();
+        std::fs::write(
+            dir.join("refs.bib"),
+            "@article{smith2020,\n  title = {A Study}\n}\n",
+        )
+        .unwrap();
+        let doc = dir.join("paper.tmd");
+        let text =
+            "---\nbibliography: refs.bib\n---\n\nAs shown in [@smith2020], the result holds.\n"
+                .to_string();
+        std::fs::write(&doc, &text).unwrap();
+        let uri = Url::from_file_path(&doc).unwrap();
+        let docs = docs_of(&uri, &text);
+
+        // `[@smith2020]` sits on line 4; the key starts at char 14, so char 15 is inside it.
+        let result = definition_at(&docs, &uri, 4, 15).expect("a definition result");
+        match result {
+            lsp_types::GotoDefinitionResponse::Scalar(loc) => {
+                assert_eq!(loc.uri, Url::from_file_path(dir.join("refs.bib")).unwrap());
+                assert_eq!(loc.range.start, lsp_types::Position::new(0, 0));
+            }
+            other => panic!("expected a scalar location into the .bib, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn hover_on_an_xref_shows_the_rendered_label_and_number() {
+        let uri = Url::parse("file:///tmp/tali-lsp-hover-xref.tmd").unwrap();
+        // A markdown image is a numbered figure (`fig 1`); a heading `{#fig-1}` would not be.
+        let text = "![A scree plot](img.png){#fig-scree}\n\nSee @fig-scree here.\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        // `@fig-scree` sits on line 2 starting at char 4; char 6 is inside it.
+        let h = hover_at(&docs, &uri, 2, 6);
+        let md = hover_markdown(&h);
+        assert!(
+            md.contains("Figure 1"),
+            "expected the rendered label, got {md:?}"
+        );
+        assert!(
+            md.contains("@fig-scree"),
+            "expected the id echoed, got {md:?}"
+        );
+    }
+
+    #[test]
+    fn hover_on_a_frontmatter_key_shows_its_docs() {
+        let uri = Url::parse("file:///tmp/tali-lsp-hover-fm.tmd").unwrap();
+        let text = "---\ntitle: Hello\n---\n\nBody.\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        // The `title` key is on line 1; char 2 is inside the key token.
+        let h = hover_at(&docs, &uri, 1, 2);
+        let md = hover_markdown(&h);
+        assert!(
+            md.starts_with("`title:`"),
+            "expected the key header, got {md:?}"
+        );
+        // The documentation must be THIS key's, quoted from the vocab. A `contains("title")`
+        // here was satisfied by the header alone, so a lookup returning any other key's
+        // description — or an empty one, or a constant — passed unnoticed.
+        let expected = taliesin_core::vocab::frontmatter_keys(None)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| *name == "title")
+            .map(|(_, description)| description)
+            .expect("the vocab documents `title:`");
+        assert!(!expected.is_empty(), "the vocab entry must carry prose");
+        assert!(
+            md.contains(expected),
+            "expected `title:`'s own documentation ({expected:?}), got {md:?}"
+        );
+    }
+
+    // The reject axis for the same lookup: a key the vocab does not document gets no hover.
+    // Without this, a lookup that always answers something (a constant, or "the first entry
+    // that isn't this one") looks correct from the positive case alone, and would invent
+    // documentation for a key that has none, which is worse than saying nothing.
+    #[test]
+    fn hover_on_an_undocumented_frontmatter_key_is_empty() {
+        let uri = Url::parse("file:///tmp/tali-lsp-hover-fm-unknown.tmd").unwrap();
+        let text = "---\nfrobnicate: Hello\n---\n\nBody.\n".to_string();
+        let docs = docs_of(&uri, &text);
+
+        let h = hover_raw_at(&docs, &uri, 1, 2);
+        assert!(
+            h.is_none(),
+            "an undocumented key must not be handed any documentation: {h:?}"
+        );
+    }
+
+    #[test]
+    fn hover_on_a_citation_shows_the_bib_entry() {
+        let dir = TempDir::new();
+        std::fs::write(
+            dir.join("refs.bib"),
+            "@article{smith2020,\n  title = {A {Deep} Study}\n}\n",
+        )
+        .unwrap();
+        let doc = dir.join("paper.tmd");
+        let text =
+            "---\nbibliography: refs.bib\n---\n\nAs shown in [@smith2020], it holds.\n".to_string();
+        std::fs::write(&doc, &text).unwrap();
+        let uri = Url::from_file_path(&doc).unwrap();
+        let docs = docs_of(&uri, &text);
+
+        // `[@smith2020]` on line 4; the key starts at char 14, so char 15 is inside it.
+        let h = hover_at(&docs, &uri, 4, 15);
+        let md = hover_markdown(&h);
+        assert!(
+            md.contains("```bibtex"),
+            "expected a bibtex code block, got {md:?}"
+        );
+        assert!(
+            md.contains("@article{smith2020,") && md.contains("A {Deep} Study"),
+            "expected the brace-balanced entry, got {md:?}"
+        );
+    }
+
+    /// Hover, go-to-definition and key completion read a citation with the render's own group
+    /// grammar and the `.bib` with its own parser (audit 2026-09-24, bibtex #11). A scanner of
+    /// their own resolved 2 of 11 real shapes: it wanted `[@` and `]` hard against the key,
+    /// knew no `/`, `+` or non-ASCII key character, never found a paren-delimited entry, and
+    /// offered keys the bibliography does not store.
+    #[test]
+    fn every_citation_shape_the_render_cites_resolves_in_the_editor() {
+        let dir = TempDir::new();
+        let entries = [
+            ("a1", "@misc{a1, title={First}}"),
+            ("b1", "@misc{b1, title={Second}}"),
+            ("knuth:1984", "@misc{knuth:1984, title={Colon}}"),
+            (
+                "DBLP:journals/corr/abs-1706-03762",
+                "@misc{DBLP:journals/corr/abs-1706-03762, title={Dblp}}",
+            ),
+            (
+                "10.1145/3292500.3330701",
+                "@misc{10.1145/3292500.3330701, title={Doi}}",
+            ),
+            ("doe+roe", "@misc{doe+roe, title={Plus}}"),
+            ("müller2020", "@misc{müller2020, title={Umlaut}}"),
+            ("paren1", "@book(paren1, title = \"Paren\")"),
+        ];
+        let mut bib: Vec<&str> = entries.iter().map(|(_, e)| *e).collect();
+        // Two keys no citation can name: the bibliography skips them, so must completion.
+        bib.push("@misc{smith&jones2020, title={Amp}}");
+        bib.push("@misc{end.dot., title={Dot}}");
+        std::fs::write(dir.join("refs.bib"), bib.join("\n") + "\n").unwrap();
+        let lines = [
+            "A [@a1, p. 3] and [@a1; @b1] and [-@knuth:1984].",
+            "B [@DBLP:journals/corr/abs-1706-03762] [@10.1145/3292500.3330701].",
+            "C [@doe+roe] [@müller2020] [@paren1] [@knuth:1984: a note].",
+            "See [@",
+        ];
+        let doc = dir.join("paper.tmd");
+        let text = format!("---\nbibliography: refs.bib\n---\n\n{}\n", lines.join("\n"));
+        std::fs::write(&doc, &text).unwrap();
+        let uri = Url::from_file_path(&doc).unwrap();
+        let docs = docs_of(&uri, &text);
+
+        // (line of `lines`, the `@key` to put the cursor inside, the key it names)
+        let probes = [
+            (0, "@a1,", "a1"),
+            (0, "@b1]", "b1"),
+            (0, "@knuth:1984]", "knuth:1984"),
+            (1, "@DBLP", "DBLP:journals/corr/abs-1706-03762"),
+            (1, "@10.1145", "10.1145/3292500.3330701"),
+            (2, "@doe+roe", "doe+roe"),
+            (2, "@müller2020", "müller2020"),
+            (2, "@paren1", "paren1"),
+            (2, "@knuth:1984:", "knuth:1984"),
+        ];
+        for (row, needle, key) in probes {
+            let line = lines[row];
+            let col = line[..line.find(needle).unwrap()].chars().count() as u32 + 2;
+            let at = row as u32 + 4;
+            let entry_line = entries.iter().position(|(k, _)| *k == key).unwrap() as u32;
+            let entry = entries[entry_line as usize].1;
+            let hover = hover_raw_at(&docs, &uri, at, col)
+                .unwrap_or_else(|| panic!("no hover on {needle} ({key})"));
+            assert!(
+                hover_markdown(&hover).contains(entry),
+                "{needle}: hover shows {:?}, not {entry:?}",
+                hover_markdown(&hover)
+            );
+            match definition_at(&docs, &uri, at, col) {
+                Some(lsp_types::GotoDefinitionResponse::Scalar(loc)) => {
+                    assert_eq!(loc.uri, Url::from_file_path(dir.join("refs.bib")).unwrap());
+                    assert_eq!(loc.range.start.line, entry_line, "{needle}");
+                }
+                other => panic!("{needle}: expected the entry's location, got {other:?}"),
+            }
+        }
+
+        let items = complete_at(&docs, &uri, 7, 6);
+        let mut got: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        got.sort_unstable();
+        let mut want: Vec<&str> = entries.iter().map(|(k, _)| *k).collect();
+        want.sort_unstable();
+        assert_eq!(
+            got, want,
+            "completion offers exactly the keys a citation can name"
+        );
+    }
+
+    /// The editor searches the `.bib` files the render reads (audit 2026-09-24, bibtex #10),
+    /// whichever YAML spelling the page uses. It read only a line scan of the page's front
+    /// matter, so a flow list (`[a.bib, b.bib]`) was read as one path and its keys got no
+    /// hover, no go-to-definition and no key completion.
+    #[test]
+    fn citations_resolve_against_every_file_of_a_flow_list_bibliography() {
+        let dir = TempDir::new();
+        std::fs::create_dir_all(dir.join("posts")).unwrap();
+        std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
+        std::fs::write(dir.join("posts/a.bib"), "@misc{own1, title={Own A}}\n").unwrap();
+        std::fs::write(dir.join("posts/b.bib"), "@misc{own2, title={Own B}}\n").unwrap();
+        let doc = dir.join("posts/post.tmd");
+        let text = "---\ntitle: P\nbibliography: [a.bib, b.bib]\n---\n\n\
+                    [@own1] [@own2]\n\nSee [@\n"
+            .to_string();
+        std::fs::write(&doc, &text).unwrap();
+        let uri = Url::from_file_path(&doc).unwrap();
+        let docs = docs_of(&uri, &text);
+
+        for (col, file, entry) in [
+            (3, "posts/a.bib", "@misc{own1"),
+            (11, "posts/b.bib", "@misc{own2"),
+        ] {
+            let md = hover_raw_at(&docs, &uri, 5, col)
+                .map(|h| hover_markdown(&h))
+                .unwrap_or_default();
+            assert!(md.contains(entry), "hover at column {col}: {md:?}");
+            match definition_at(&docs, &uri, 5, col) {
+                Some(lsp_types::GotoDefinitionResponse::Scalar(loc)) => {
+                    assert_eq!(loc.uri, Url::from_file_path(dir.join(file)).unwrap())
+                }
+                other => panic!("definition at column {col}: {other:?}"),
+            }
+        }
+        let items = complete_at(&docs, &uri, 7, 6);
+        let mut got: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+        got.sort_unstable();
+        assert_eq!(got, ["own1", "own2"]);
     }
 }

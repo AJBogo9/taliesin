@@ -943,14 +943,11 @@ pub(crate) fn not_a_source_error(path: &Path, verb: &str) -> String {
 }
 
 #[cfg(test)]
-mod protocol_contract {
-    //! The protocol messages this shared layer still produces (`diagnostics`), plus the
-    //! watch predicates. `style` rode here too until `theme:` was cut on 2026-08-17. The op/full_render shape contract the preview client
-    //! consumes is pinned in `serve_site`, next to the producers that survived Wave 1.1.
+mod watch_tests {
+    //! The watch predicates: which changed paths trigger a rebuild, and which directories
+    //! get a watch at all.
     use super::*;
-    use crate::lint::Diagnostic;
-    use crate::protocol;
-    use crate::testutil::{TempDir, parse};
+    use crate::testutil::TempDir;
     use std::collections::HashSet;
 
     #[test]
@@ -1036,6 +1033,16 @@ mod protocol_contract {
         assert!(!dirs.contains(&root.join(".venv")));
         assert!(!dirs.contains(&root.join(".venv/lib")));
     }
+}
+
+#[cfg(test)]
+mod diagnostics_message_tests {
+    //! The one protocol message this shared layer still produces (`diagnostics`). The
+    //! op/full_render shape contract the preview client consumes is pinned in `serve_site`,
+    //! next to its producers.
+    use crate::lint::Diagnostic;
+    use crate::protocol;
+    use crate::testutil::parse;
 
     #[test]
     fn located_diagnostic_serializes_file_line_and_frame() {
@@ -1046,6 +1053,13 @@ mod protocol_contract {
         assert_eq!(m["messages"][0]["line"], 3);
         assert!(m["messages"][0]["frame"].as_str().unwrap().contains("> 3"));
     }
+}
+
+#[cfg(test)]
+mod client_asset_greps {
+    //! Needles into the bundled `client.js` and `STATUS_CSS` text: drift guards for
+    //! behaviour no Rust test can run. Kept together so they can move as one.
+    use super::{CLIENT_JS, STATUS_CSS};
 
     #[test]
     fn client_js_ships_the_open_page_source_hook() {
@@ -1157,6 +1171,11 @@ mod protocol_contract {
             "STATUS_CSS must style the cached-cell border distinctly from a fresh run"
         );
     }
+}
+
+#[cfg(test)]
+mod rebuild_guard_tests {
+    use super::*;
 
     #[tokio::test]
     async fn rebuild_guard_catches_panic_and_recovers_message() {
@@ -1170,6 +1189,14 @@ mod protocol_contract {
         let payload = outcome.expect_err("the panic must be caught, not propagated");
         assert_eq!(panic_msg(&*payload), "render boom");
     }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    //! What `build` and `preview` say when they refuse a path: not a project, not a source
+    //! document, and the ancestor project named in the spelling the author typed.
+    use super::*;
+    use crate::testutil::TempDir;
 
     #[test]
     fn not_a_project_error_names_both_fixes() {
