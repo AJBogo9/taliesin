@@ -1,7 +1,7 @@
 //! The small verbs and the CLI's front doors, run as the real binary: `help`, `--version`,
 //! `init`, `doctor`, and the did-you-mean every file-taking verb gives a mistyped path.
 
-use crate::support::{TempDir, run, taliesin};
+use crate::support::{TempDir, has_element, run, taliesin};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -213,7 +213,7 @@ fn a_scaffolded_post_is_reachable_from_the_scaffolded_homepage() {
     // `my-first-post`, so an unanchored needle passes on prose the way the `help` test's
     // "no command was dropped" loop once passed on the word "run" inside a sentence.
     assert!(
-        index.contains("href=\"posts/my-first-post/index.html\""),
+        has_element(&index, "a", &[("href", "posts/my-first-post/index.html")]),
         "the homepage must LINK the scaffolded post, not just name the command that \
          creates one:\n{index}"
     );
@@ -276,26 +276,6 @@ fn the_template_flag_is_rejected_and_writes_nothing() {
     assert!(
         !dir.join("_site.yml").exists(),
         "no partial scaffold on a rejected flag"
-    );
-}
-
-/// `init` takes one directory. A second one was silently dropped (`init ia ib` scaffolded
-/// `ia` and exited 0), so it is refused before anything is written (audit 2026-09-24, leads
-/// cluster 10).
-#[test]
-fn a_second_directory_is_refused_and_writes_nothing() {
-    let base = TempDir::new();
-    let one = base.join("first");
-    let two = base.join("second");
-    let (ok, _out, err) = run(&["init", one.to_str().unwrap(), two.to_str().unwrap()]);
-    assert!(!ok, "a second directory must fail: {err}");
-    assert!(
-        err.contains(two.to_str().unwrap()),
-        "names the extra argument: {err}"
-    );
-    assert!(
-        !one.join("_site.yml").exists() && !two.exists(),
-        "a refused run scaffolds nothing"
     );
 }
 
@@ -447,51 +427,6 @@ fn the_human_report_is_glyph_marked_and_uncoloured_when_piped() {
     );
 }
 
-/// `doctor` reads its argv by the grammar every verb shares (audit 2026-09-24, leads
-/// cluster 10). A single-dash token is a flag: `doctor -jsn` answered "cannot read -jsn". A
-/// second directory is refused: `doctor a b` audited `b` and ignored `a`. And
-/// `--format=json` is `--format json`.
-#[test]
-fn doctor_args_follow_the_grammar_every_verb_shares() {
-    let out = taliesin()
-        .args(["doctor", "-jsn"])
-        .output()
-        .expect("run doctor");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "a single-dash typo must fail: {err}");
-    assert!(
-        err.contains("unknown flag `-jsn`"),
-        "is read as a flag: {err}"
-    );
-
-    let (a, b) = (TempDir::new(), TempDir::new());
-    let out = taliesin()
-        .arg("doctor")
-        .arg(&a)
-        .arg(&b)
-        .output()
-        .expect("run doctor");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "a second directory must fail: {err}");
-    assert!(
-        err.contains(b.to_str().unwrap()),
-        "names the extra argument: {err}"
-    );
-
-    let out = taliesin()
-        .arg("doctor")
-        .arg(&a)
-        .arg("--format=json")
-        .env_remove("TALIESIN_PYTHON")
-        .output()
-        .expect("run doctor");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        serde_json::from_str::<serde_json::Value>(&stdout).is_ok_and(|v| v["checks"].is_array()),
-        "--format=json prints the JSON report: {stdout}"
-    );
-}
-
 /// A mistyped project directory gets the did-you-mean a mistyped document gets: the refusal
 /// is `lint::cannot_read`, the one "cannot read" message every front door prints, rather
 /// than a hand-rolled copy of its first half.
@@ -515,23 +450,6 @@ fn doctor_suggests_a_near_miss_directory() {
             base.join("project").display()
         )),
         "suggests the sibling it was one transposition from: {err}"
-    );
-}
-
-/// An unrecognized flag is an error, not a directory. Silently treating `--jsonn` as the
-/// project path audits the wrong place and exits 0, which reads as "your environment is fine".
-#[test]
-fn an_unknown_flag_is_rejected() {
-    let out = taliesin()
-        .arg("doctor")
-        .arg("--jsonn")
-        .output()
-        .expect("run doctor");
-    assert!(!out.status.success(), "an unknown flag must exit non-zero");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("--jsonn"),
-        "the error should name the flag: {stderr}"
     );
 }
 
@@ -631,6 +549,82 @@ fn doctor_refuses_a_directory_that_does_not_exist() {
         String::from_utf8_lossy(&out.stdout).is_empty(),
         "and reports on nothing"
     );
+}
+
+// ---------------------------------------------------------------------------------------
+// the argument grammar
+// ---------------------------------------------------------------------------------------
+
+/// Every verb reads its argv by the one grammar, `serve::parse_args` (pinned on a stand-in
+/// verb in `serve::argv_tests`), so each row fails the same way through its own front door:
+/// a typo'd flag names the verb's nearest one, a token with a leading dash is a flag and
+/// never a path, one positional too many is named, and a flag's value comes after `=` or
+/// from the next token but never from another flag. A refused run writes nothing.
+#[test]
+fn every_verb_reads_its_argv_by_the_shared_grammar() {
+    let src = TempDir::new();
+    let doc = src.join("doc.tmd");
+    fs::write(&doc, "---\ntitle: Doc\n---\n\nProse.\n").unwrap();
+    let doc = doc.to_str().unwrap();
+    let bad_format = "--format expects human or json (got yaml)";
+    let rows: &[(&[&str], &str)] = &[
+        (&["build", doc, "--stict"], "did you mean `--strict`"),
+        (
+            &["build", doc, "--check-only", "--formt", "json"],
+            "did you mean `--format`",
+        ),
+        (&["preview", doc, "--noexec"], "did you mean `--no-exec`"),
+        (&["doctor", "--jsonn"], "did you mean `--json`"),
+        (&["build", doc, "-o", "out.html"], "unknown flag `-o`"),
+        (&["preview", "-o", doc], "unknown flag `-o`"),
+        (&["doctor", "-jsn"], "unknown flag `-jsn`"),
+        (&["init", "-o"], "unknown flag `-o`"),
+        (
+            &["build", doc, "out.html", "extra.html"],
+            "unexpected argument `extra.html`",
+        ),
+        (
+            &["preview", doc, "4400", "extra"],
+            "unexpected argument `extra`",
+        ),
+        (&["doctor", "a", "b"], "unexpected argument `b`"),
+        (&["init", "a", "b"], "unexpected argument `b`"),
+        (&["build", doc, "--out"], "--out requires a directory value"),
+        (
+            &["build", doc, "--out", "-o"],
+            "--out requires a directory value",
+        ),
+        (
+            &["build", doc, "--out="],
+            "--out requires a directory value",
+        ),
+        (&["build", doc, "--format", "yaml"], bad_format),
+        (&["build", doc, "--format=yaml"], bad_format),
+        (&["doctor", "--format=yaml"], bad_format),
+        (&["preview", doc, "--port="], "--port needs a value"),
+    ];
+    for (args, needle) in rows {
+        let line = args.join(" ");
+        let cwd = TempDir::new();
+        let out = taliesin()
+            .args(*args)
+            .current_dir(&cwd)
+            .output()
+            .expect("run taliesin");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "`{line}` must fail: {err}");
+        assert!(err.contains(needle), "`{line}` must say `{needle}`: {err}");
+        assert_eq!(
+            fs::read_dir(&cwd).unwrap().count(),
+            0,
+            "`{line}` wrote into its working directory"
+        );
+        assert_eq!(
+            fs::read_dir(&src).unwrap().count(),
+            1,
+            "`{line}` wrote beside its document"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 //! nested in a container, `\r` progress bars, and `--no-exec` with a `{js}` cell. The tests
 //! that run a cell are gated on `TALIESIN_PYTHON` (`support::live_python`).
 
-use crate::support::{TempDir, build_executed, live_python};
+use crate::support::{TempDir, attr, build_executed, elements, has_element, live_python};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -62,10 +62,11 @@ fn an_executed_figure_carries_no_alt_text_beside_its_caption() {
         String::from_utf8_lossy(&out.stderr)
     );
     let html = std::fs::read_to_string(dir.join("doc.html")).expect("built page");
-    // Needle the emitted tag, not the bare token: the page inlines the whole CSS/JS
+    // Read the emitted tag, not the bare token: the page inlines the whole CSS/JS
     // payload, so a loose substring check can match something that is not this image.
     assert!(
-        html.contains(r#"<img alt="" src="data:image/png;base64,"#),
+        elements(&html, "img").any(|t| attr(&t, "alt").as_deref() == Some("")
+            && attr(&t, "src").is_some_and(|s| s.starts_with("data:image/png;base64,"))),
         "an executed figure is emitted with an empty alt; stderr:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
@@ -419,8 +420,8 @@ fn a_figure_drawn_without_naming_matplotlib_still_follows_the_theme() {
     );
     // The classes also appear in the page's stylesheet, so match the emitted `<img>`s.
     assert!(
-        html.contains("<img class=\"tali-fig tali-fig-light\"")
-            && html.contains("<img class=\"tali-fig tali-fig-dark\""),
+        has_element(&html, "img", &[("class", "tali-fig tali-fig-light")])
+            && has_element(&html, "img", &[("class", "tali-fig tali-fig-dark")]),
         "a figure from an indirect matplotlib import was not rendered for both themes"
     );
 }
@@ -439,22 +440,17 @@ fn the_figure_pair_states_its_size_before_it_decodes() {
     }
     let html = run_probe("import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])", &py);
     let size = |class: &str| {
-        let open = format!("<img class=\"tali-fig {class}\"");
-        let at = html
-            .find(&open)
+        let want = format!("tali-fig {class}");
+        let tag = elements(&html, "img")
+            .find(|t| attr(t, "class").as_deref() == Some(want.as_str()))
             .unwrap_or_else(|| panic!("no {class} image"));
-        let tag = &html[at..at + html[at..].find('>').unwrap()];
-        let attr = |name: &str| -> u32 {
-            let key = format!(" {name}=\"");
-            let from = tag
-                .find(&key)
+        let dim = |name: &str| -> u32 {
+            attr(&tag, name)
                 .unwrap_or_else(|| panic!("the {class} image states no {name}"))
-                + key.len();
-            tag[from..from + tag[from..].find('"').unwrap()]
                 .parse()
                 .unwrap()
         };
-        (attr("width"), attr("height"))
+        (dim("width"), dim("height"))
     };
     let (light, dark) = (size("tali-fig-light"), size("tali-fig-dark"));
     assert!(light.0 > 0 && light.1 > 0, "an empty box: {light:?}");

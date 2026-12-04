@@ -1,46 +1,32 @@
 //! A build's bytes depend on its sources only: not on its path, its process, `--jobs`, or a
 //! kernel's temp paths.
 
-use crate::support::{TempDir, build_executed, live_python};
+use crate::support::{TempDir, build_executed, has_element, live_python};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 // ---------------------------------------------------------------------------------------
-// two processes, two paths
+// one source, one output tree
 // ---------------------------------------------------------------------------------------
 //
-// DET-1 (backlog item 15, AP8 determinism round): an end-to-end **reproducibility**
-// guard. Building the same multi-page site twice, in two independent processes at two
-// different paths, must produce byte-identical output across *every* emitted file — not
-// just the HTML pages.
+// Building the same site twice must give byte-identical output across EVERY emitted file,
+// whatever the process, the path or `--jobs`. The files most exposed to an ordering
+// regression are the aggregates a single page never contains: the Atom feed
+// (`index.xml`), `sitemap.xml` and `robots.txt`, each assembled by walking a collection.
+// A switch from a sorted structure to a `HashMap`/`HashSet`, or a reliance on raw
+// `read_dir` order, would make the build non-reproducible while every page stayed green.
 //
-// Why this is wider than the `--jobs` tests below. They prove the
-// `--jobs 1` vs `--jobs N` *scheduling* invariant, but they only compare `.html` files.
-// The outputs most exposed to a future ordering regression are the *aggregate* assets a
-// single page never contains: the Atom feed (`index.xml`),
-// `sitemap.xml` and `robots.txt`. Each is assembled by
-// walking a collection (pages, xref targets, categories, discovered files) — so an
-// accidental switch from a sorted structure to an unsorted `HashMap`/`HashSet`, or a
-// reliance on raw `read_dir` order, would silently make the build non-reproducible while
-// every `.html`-only test stayed green. AP8 found the build reproducible *by design*; this
-// locks that in so it cannot regress unobserved.
+// Each build is its own process, and Rust's default `HashMap` reseeds its hasher per
+// process, so two builds get different iteration orders; if any such order leaked into
+// output, they would diverge. Building the copies under different absolute paths also
+// varies `read_dir` order and surfaces any absolute-path leak. `--jobs 1` against
+// `--jobs 4` proves parallelism changes scheduling only, never results.
 //
-// Why two separate processes at two different paths. Rust's default `HashMap` reseeds its
-// hasher per process, so two independent `taliesin build` invocations get *different*
-// iteration orders; if any such order leaked into output, the two builds would diverge.
-// Building the two copies under different absolute paths additionally varies the
-// filesystem `read_dir` order and would surface any absolute-path leak into the output
-// (a would-be offline/repro bug). Byte-identical across both ⇒ neither vector leaks.
-//
-// Kernel-free by construction (no code cells), so it is fast and never depends on
-// interpreter-side reproducibility (that is item 15's separate AP8-1 concern).
-//
-// Mutation-checked (per the backlog's "gate the gate" rule): this shape was verified by
-// deleting the deterministic `entries.sort_by` that once fed the cross-page hover index
-// (`Site::build_hover_index`, deleted 2026-08-03 with the hover-preview feature) and
-// confirming `outputs_are_byte_reproducible_across_separate_processes` failed.
+// Mutation-checked: deleting the deterministic `entries.sort_by` that once fed the
+// cross-page hover index (`Site::build_hover_index`, deleted 2026-08-03 with the
+// hover-preview feature) made the separate-process comparison fail.
 
 /// Write a feature-rich, **kernel-free** multi-page website that populates every
 /// aggregate output path at once:
@@ -77,11 +63,11 @@ fn write_repro_site(root: &Path) {
         root.join("concepts.tmd"),
         "---\ntitle: Concepts\ndescription: \"Core definitions and theorems for reproducible builds.\"\n---\n\n\
          # Concepts {#sec-concepts}\n\n\
-         Prose introducing the concepts so the section body is indexed for full-text search.\n\n\
+         Prose introducing the concepts.\n\n\
          ![The alpha property holds for all reproducible builds.](alpha.png){#fig-alpha}\n\n\
          | Beta | Bytes |\n|---|---|\n| seed-independent | yes |\n\n: A beta object {#tbl-beta}\n\n\
          ## Details {#sec-details}\n\n\
-         More prose about details, enough to populate the search body text for this section.\n\n\
+         More prose about the details.\n\n\
          ![Gamma follows from alpha and beta together.](gamma.png){#fig-gamma}\n\n\
          | Delta | Closure |\n|---|---|\n| of gamma | under composition |\n\n: Delta {#tbl-delta}\n",
     )
@@ -120,20 +106,21 @@ fn write_repro_site(root: &Path) {
     }
 }
 
-/// Run `taliesin build <root>` (default jobs) and return **every** file written under
-/// `<root>/_site`, keyed by its path relative to that output dir, as raw bytes. Every file
-/// is compared — HTML, the index `.js`/`.xml` aggregates, the SEO text files, the `og/*.png`
-/// cards, and the content-hashed `_assets/*` — because reproducibility means the whole
-/// portable folder, not just its pages.
-fn build_and_collect_all(root: &Path) -> BTreeMap<String, Vec<u8>> {
+/// Run `taliesin build <root> --jobs <jobs>` and return **every** file written under
+/// `<root>/_site`, keyed by its path relative to that output dir, as raw bytes: the pages,
+/// the feed, the sitemap and robots.txt, and the content-hashed `_assets/*`, because
+/// reproducibility means the whole portable folder, not just its pages.
+fn build_tree(root: &Path, jobs: &str) -> BTreeMap<String, Vec<u8>> {
     let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
         .arg("build")
         .arg(root)
+        .arg("--jobs")
+        .arg(jobs)
         .output()
         .expect("run build");
     assert!(
         out.status.success(),
-        "build failed:\nstdout: {}\nstderr: {}",
+        "build (--jobs {jobs}) failed:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr),
     );
@@ -203,7 +190,7 @@ fn assert_byte_identical(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec
             }
         };
         panic!(
-            "output file `{rel}` differs between two separate-process builds \
+            "output file `{rel}` differs between two builds of the same source \
              ({} vs {} bytes){detail}\n\
              → the build is not byte-reproducible: an emit path leaked HashMap/HashSet \
              iteration order, raw read_dir order, or an absolute path into this file.",
@@ -213,20 +200,49 @@ fn assert_byte_identical(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec
     }
 }
 
-/// The core DET-1 guard: two independent builds of the same site, in separate processes at
-/// separate paths, are byte-identical across every emitted file.
+/// Two fixtures, each built three times: copy A with `--jobs 1`, copy B at another path
+/// with `--jobs 4`, and B again in place. The written site has a listing with its feed, a
+/// sitemap and cross-references; `corpus/journal` adds a bibliography shared across pages.
 #[test]
-fn outputs_are_byte_reproducible_across_separate_processes() {
+fn a_site_builds_byte_identically_across_processes_paths_and_jobs() {
     let base = TempDir::new();
-    let a_root = base.join("a");
-    let b_root = base.join("b");
-    write_repro_site(&a_root);
-    write_repro_site(&b_root);
+    for name in ["site", "journal"] {
+        let write = |root: &Path| match name {
+            "site" => write_repro_site(root),
+            _ => copy_tree(&corpus(name), root),
+        };
+        let (a_root, b_root) = (base.join(name).join("a"), base.join(name).join("b"));
+        write(&a_root);
+        write(&b_root);
+        let seq = build_tree(&a_root, "1");
+        let par = build_tree(&b_root, "4");
+        assert_byte_identical(&seq, &par);
+        assert_byte_identical(&par, &build_tree(&b_root, "4"));
 
-    let a = build_and_collect_all(&a_root);
-    let b = build_and_collect_all(&b_root);
-
-    assert_byte_identical(&a, &b);
+        if name != "site" {
+            continue;
+        }
+        // The listing index is assembled from its SIBLING pages, and under `--jobs 4` they
+        // may finish in any order. Its cards come from sibling front matter resolved at
+        // discovery, never from a sibling's rendered HTML, so every post shows, newest first.
+        let index = String::from_utf8(par["index.html"].clone()).expect("index.html is utf-8");
+        let mut last_pos = 0usize;
+        for i in (0..5).rev() {
+            // Card titles emit as <h2> since 2026-09-01 (heading order under the page h1).
+            let needle = format!("class=\"tali-card-title\">Post Number {i}</h2>");
+            let pos = index[last_pos..].find(&needle).unwrap_or_else(|| {
+                panic!(
+                    "the listing is missing card `Post Number {i}`, or it is out of \
+                     date-desc order, under a concurrent build:\n{index}"
+                )
+            });
+            last_pos += pos + needle.len();
+        }
+        assert!(
+            index.contains("Summary of post 0,"),
+            "a listing card did not carry its sibling's description"
+        );
+    }
 }
 
 /// The guard would pass vacuously if the site never populated the aggregate assets it is
@@ -238,7 +254,7 @@ fn the_repro_site_populates_every_guarded_aggregate() {
     let base = TempDir::new();
     let root = base.join("site");
     write_repro_site(&root);
-    let out = build_and_collect_all(&root);
+    let out = build_tree(&root, "4");
 
     let text = |name: &str| -> String {
         String::from_utf8(
@@ -273,7 +289,8 @@ fn the_repro_site_populates_every_guarded_aggregate() {
     // byte-identical, so nothing failed. A ref that stops resolving now fails here.
     let theory = text("theory.html");
     assert!(
-        theory.contains("href=\"#fig-epsilon\"") && theory.contains("href=\"#tbl-zeta\""),
+        has_element(&theory, "a", &[("href", "#fig-epsilon")])
+            && has_element(&theory, "a", &[("href", "#tbl-zeta")]),
         "the @fig-/@tbl- refs did not resolve on their page: {theory}"
     );
     assert!(
@@ -281,20 +298,6 @@ fn the_repro_site_populates_every_guarded_aggregate() {
         "the refs were not numbered: {theory}"
     );
 }
-
-// ---------------------------------------------------------------------------------------
-// `--jobs 1` against `--jobs N`
-// ---------------------------------------------------------------------------------------
-//
-// The determinism invariant for concurrent site builds (Task 8): building the same
-// multi-page site sequentially (`--jobs 1`) and concurrently (`--jobs N`) must produce
-// byte-identical output. Parallelism may only change *scheduling*, never *results*.
-//
-// The corpus is `corpus/journal` — a small multi-page site with a shared
-// bibliography and a feed but **no code cells**, so the comparison is kernel-free and fast while
-// still exercising the whole concurrent scheduler (spawn N tasks, bound by a semaphore, write
-// per-page files, aggregate in page order). A kernel-needing variant is gated on
-// `TALIESIN_PYTHON`, mirroring the rest of the suite.
 
 /// The workspace `corpus/` dir (this crate lives two levels down at `crates/server`).
 fn corpus(name: &str) -> PathBuf {
@@ -322,193 +325,6 @@ fn copy_tree(src: &Path, dst: &Path) {
             fs::copy(&from, &to).unwrap();
         }
     }
-}
-
-/// Run `taliesin build <root> --jobs <jobs>` and return every rendered HTML file under
-/// `<root>/<out_subdir>`, keyed by its path relative to that output dir.
-fn build_and_collect(root: &Path, out_subdir: &str, jobs: &str) -> BTreeMap<String, Vec<u8>> {
-    let status = Command::new(env!("CARGO_BIN_EXE_taliesin"))
-        .arg("build")
-        .arg(root)
-        .arg("--jobs")
-        .arg(jobs)
-        .output()
-        .expect("run build");
-    assert!(
-        status.status.success(),
-        "build (--jobs {jobs}) failed:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&status.stdout),
-        String::from_utf8_lossy(&status.stderr),
-    );
-    let out = root.join(out_subdir);
-    let mut map = BTreeMap::new();
-    collect_html(&out, &out, &mut map);
-    assert!(
-        !map.is_empty(),
-        "no .html produced under {} (--jobs {jobs})",
-        out.display()
-    );
-    map
-}
-
-fn collect_html(dir: &Path, base: &Path, map: &mut BTreeMap<String, Vec<u8>>) {
-    for entry in fs::read_dir(dir).unwrap() {
-        let entry = entry.unwrap();
-        let p = entry.path();
-        if p.is_dir() {
-            collect_html(&p, base, map);
-        } else if p.extension().and_then(|e| e.to_str()) == Some("html") {
-            let rel = p.strip_prefix(base).unwrap().to_string_lossy().to_string();
-            map.insert(rel, fs::read(&p).unwrap());
-        }
-    }
-}
-
-/// Assert two output maps are byte-identical (same set of files, identical bytes).
-fn assert_identical(seq: &BTreeMap<String, Vec<u8>>, par: &BTreeMap<String, Vec<u8>>) {
-    let seq_keys: Vec<&String> = seq.keys().collect();
-    let par_keys: Vec<&String> = par.keys().collect();
-    assert_eq!(
-        seq_keys, par_keys,
-        "sequential and concurrent builds produced a different set of pages"
-    );
-    for (rel, seq_bytes) in seq {
-        let par_bytes = &par[rel];
-        assert_eq!(
-            seq_bytes,
-            par_bytes,
-            "page {rel} differs between sequential (--jobs 1) and concurrent (--jobs 4) build \
-             ({} vs {} bytes) — parallelism changed the result, breaking the determinism invariant",
-            seq_bytes.len(),
-            par_bytes.len(),
-        );
-    }
-}
-
-#[test]
-fn sequential_and_concurrent_site_build_are_byte_identical() {
-    // Two independent copies of the same source, built sequentially and concurrently, so
-    // a shared `_freeze` can't make the second run trivially match the first.
-    let base = TempDir::new();
-    let seq_root = base.join("seq");
-    let par_root = base.join("par");
-    copy_tree(&corpus("journal"), &seq_root);
-    copy_tree(&corpus("journal"), &par_root);
-
-    let seq = build_and_collect(&seq_root, "_site", "1");
-    let par = build_and_collect(&par_root, "_site", "4");
-
-    assert_identical(&seq, &par);
-    assert!(
-        seq.len() >= 3,
-        "expected the multi-page site to render >=3 pages, got {}: {:?}",
-        seq.len(),
-        seq.keys().collect::<Vec<_>>()
-    );
-}
-
-#[test]
-fn concurrent_build_is_self_consistent_across_runs() {
-    // The same source built concurrently twice must also be byte-identical (catches any
-    // ordering nondeterminism the seq-vs-par test could miss if both happened to share a
-    // bias). Second run reuses the same tree, so `_freeze` is warm — still must match.
-    let base = TempDir::new();
-    let root = base.join("site");
-    copy_tree(&corpus("journal"), &root);
-
-    let first = build_and_collect(&root, "_site", "4");
-    let second = build_and_collect(&root, "_site", "4");
-    assert_identical(&first, &second);
-}
-
-/// Write a minimal website whose `index.tmd` carries a `listing:` over a `posts/`
-/// directory of N sibling pages. The index is the canonical *cross-page consumer*: its
-/// rendered cards are built from each sibling's front matter (title/date/description/
-/// category). No code cells, so the build is kernel-free and fast. Returns the sibling
-/// titles in the order the listing should show them (newest date first, the spec default).
-fn write_listing_site(root: &Path, n_posts: usize) -> Vec<String> {
-    fs::create_dir_all(root.join("posts")).unwrap();
-    fs::write(
-        root.join("_site.yml"),
-        "title: Listing Site\nnav:\n  left:\n    - text: Blog\n      href: index.tmd\n",
-    )
-    .unwrap();
-    // The index page: a `listing:` grid over `posts/`. This is the page whose *output*
-    // would depend on its siblings if any build-order edge existed.
-    fs::write(
-        root.join("index.tmd"),
-        "---\ntitle: Blog\nlisting:\n  contents: posts\n  sort: \"date desc\"\n  type: list\n---\n\nWelcome to the blog.\n",
-    )
-    .unwrap();
-    // Siblings with ascending dates → the listing (date desc) shows them newest first.
-    let mut titles_newest_first = Vec::new();
-    for i in 0..n_posts {
-        let title = format!("Post Number {i}");
-        let dir = root.join(format!("posts/post-{i}"));
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("index.tmd"),
-            format!(
-                "---\ntitle: \"{title}\"\ndate: \"2026-01-{day:02}\"\n\
-                 description: \"Summary of post {i}.\"\ncategories: [cat{i}]\n---\n\n\
-                 # {title}\n\nBody of post {i}.\n",
-                day = i + 1,
-            ),
-        )
-        .unwrap();
-        titles_newest_first.push(title);
-    }
-    titles_newest_first.reverse(); // newest date (highest i) first
-    titles_newest_first
-}
-
-/// Cross-page ordering safety (Task 9). A `listing:` index page is the canonical case the
-/// brief flags: its output is assembled from its *sibling* pages. We assert two things at
-/// once: (1) the jobs=1 and jobs=N builds are byte-identical (so concurrency never reordered
-/// what the index renders), and (2) the index's cards reflect *every* sibling, in the
-/// listing's declared order. Together these lock in the finding that this path has **no
-/// build-order dependency**: listing cards come from sibling front matter resolved on the
-/// in-memory `Site` model at discovery (before any page builds), never from a sibling's
-/// rendered HTML — so a future change that started reading built output would break this.
-#[test]
-fn listing_index_reflects_all_siblings_jobs1_vs_jobs_n() {
-    let base = TempDir::new();
-    let seq_root = base.join("seq");
-    let par_root = base.join("par");
-    let titles_newest_first = write_listing_site(&seq_root, 6);
-    write_listing_site(&par_root, 6);
-
-    let seq = build_and_collect(&seq_root, "_site", "1");
-    let par = build_and_collect(&par_root, "_site", "4");
-
-    // (1) Determinism: the whole site (index + every post) is byte-identical.
-    assert_identical(&seq, &par);
-
-    // (2) The concurrent index reflects every sibling, in listing order. Read the
-    //     concurrently-built index (the harder case: posts may finish in any order).
-    let index = String::from_utf8(par["index.html"].clone()).expect("index.html is utf-8");
-    let mut last_pos = 0usize;
-    for title in &titles_newest_first {
-        // Card titles emit as <h2> since 2026-09-01 (T12: heading order under the page h1).
-        let needle = format!("class=\"tali-card-title\">{title}</h2>");
-        let pos = index.as_str()[last_pos..].find(&needle).unwrap_or_else(|| {
-            panic!(
-                "listing index is missing sibling card `{title}` (or it is out of date-desc \
-                 order) under a concurrent build — cross-page listing aggregation is not \
-                 honoring all siblings:\n{index}"
-            )
-        });
-        last_pos += pos + needle.len();
-    }
-    // Each sibling's description also rode along (the row is built from front matter).
-    // The category badge was the second witness of that until 2026-08-15, when spec §9's
-    // cut #12 took the chips off a listing row; `categories:` itself survives and still
-    // tags the Atom feed, but it no longer reaches this file, so the description carries
-    // the assertion alone.
-    assert!(
-        index.contains("Summary of post 0."),
-        "listing card did not carry the sibling's description"
-    );
 }
 
 /// Write a minimal multi-page site (`_site.yml` + N pages) whose Python cells emit
@@ -556,14 +372,11 @@ fn sequential_and_concurrent_match_with_code_cells() {
     write_kernel_site(&seq_root, 5);
     write_kernel_site(&par_root, 5);
 
-    let seq = build_and_collect(&seq_root, "_site", "1");
-    let par = build_and_collect(&par_root, "_site", "4");
-    assert_identical(&seq, &par);
-    assert!(
-        seq.len() >= 5,
-        "expected >=5 kernel-built pages, got {}",
-        seq.len()
-    );
+    let seq = build_tree(&seq_root, "1");
+    let par = build_tree(&par_root, "4");
+    assert_byte_identical(&seq, &par);
+    let pages = seq.keys().filter(|k| k.ends_with(".html")).count();
+    assert!(pages >= 5, "expected >=5 kernel-built pages, got {pages}");
 }
 
 /// File-isolation under concurrency (brief Step 5): two pages that export to the *same
@@ -612,7 +425,7 @@ fn concurrent_pages_with_same_relative_export_do_not_clobber() {
     fs::write(root.join("beta/index.tmd"), page("Beta", "[4, 1, 0]")).unwrap();
 
     // Concurrent build: both pages' kernels run with cwd = their own dir.
-    build_and_collect(&root, "_site", "4");
+    build_tree(&root, "4");
 
     // The PDFs land beside each page's *source* (cwd = page dir), not in `_site`.
     let alpha_pdf = root.join("alpha/figures/x.pdf");

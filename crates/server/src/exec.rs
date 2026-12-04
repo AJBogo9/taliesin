@@ -2613,30 +2613,35 @@ mod tests {
         }
     }
 
+    /// An executor whose warm-kernel record says it ran `codes`, with no kernel behind it
+    /// and an interpreter that cannot start: the planner reads only the record, so this is
+    /// a warm session for `plan()` and the cell-state zones, and a cell the plan sends to
+    /// the kernel fails to boot rather than running.
+    async fn warm_record(codes: &[&str]) -> Executor {
+        let mut ex = Executor::new();
+        ex.python.path = PathBuf::from("/nonexistent/taliesin-no-such-python");
+        let interp = interp_id(&ex.python.path).await;
+        ex.state.ran = freeze::cumulative_hashes(&interp, codes)
+            .into_iter()
+            .map(|hash| Ran {
+                hash,
+                output: CellOut::ok("<pre>warm</pre>".to_string()),
+            })
+            .collect();
+        ex
+    }
+
     #[test]
     fn cell_state_reuses_earlier_cells_and_reruns_only_the_edited_last_cell() {
         // After editing only the last cell, the warm prefix must restore (each earlier
-        // cell emits exactly `done`, no running), and only the edited cell re-runs
-        // (queued → running → done). This pins that emission tracks the `plan()` zones
-        // — observation of what actually ran, not a blanket "everything ran".
-        let Some(py) = live_python() else { return };
-
-        let mut ex = on_live(Executor::new(), &py);
-        ex.set_progress(None, Some("ch1.tmd".into()));
-        let base = vec![
-            python_cell_block_with("b-1", "a = 1"),
-            python_cell_block_with("b-2", "b = 2"),
-            python_cell_block_with("b-3", "print(a + b)"),
-        ];
-
+        // cell emits exactly `done`, no running), and only the edited cell is queued to
+        // re-run. This pins that emission tracks the `plan()` zones, not a blanket
+        // "everything ran". The edited cell then fails to boot a kernel and ends on
+        // `error`, as `boot_failure_emits_error_build_state_and_errors_run_range_cells`
+        // pins; a cell that does run goes on to `running` and `done`, as
+        // `cell_state_emits_queued_running_done_per_cell_and_error_for_failures` pins.
         let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            // First run warms the kernel for [b-1, b-2, b-3].
-            let _ = ex.run(base.clone()).await;
-        });
-        assert_booted(&ex);
-
-        // Second run: edit only the last cell, capturing this pass's cell-states.
+        let mut ex = rt.block_on(warm_record(&["a = 1", "b = 2", "print(a + b)"]));
         let (sink, captured) = capturing_sink();
         ex.set_progress(sink, Some("ch1.tmd".into()));
         let edited = vec![
@@ -2657,11 +2662,11 @@ mod tests {
                 "warm-prefix cell {id} must restore as `done` without re-running",
             );
         }
-        // Only the edited last cell re-runs: queued → running → done.
+        // Only the edited last cell is queued to re-run.
         assert_eq!(
             cell_states(&msgs, "b-3"),
-            vec!["queued", "running", "done"],
-            "the edited last cell must re-run queued→running→done",
+            vec!["queued", "error"],
+            "the edited last cell must be the one queued to re-run",
         );
     }
 
@@ -3081,20 +3086,13 @@ mod tests {
         // Brief Step 2: a fully-cached rebuild (warm executor, nothing changed →
         // to_run == 0) must settle on a single `idle` and never claim a cell ran:
         // zero `running`/`error` cell-states, zero `warming-kernel`/`executing`.
-        let Some(py) = live_python() else { return };
-
-        let mut ex = on_live(Executor::new(), &py);
-        ex.set_progress(None, Some("ch1.tmd".into()));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut ex = rt.block_on(warm_record(&["a = 1", "b = 2", "print(a + b)"]));
         let doc = vec![
             python_cell_block_with("b-1", "a = 1"),
             python_cell_block_with("b-2", "b = 2"),
             python_cell_block_with("b-3", "print(a + b)"),
         ];
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            let _ = ex.run(doc.clone()).await; // warm the kernel
-        });
-        assert_booted(&ex);
 
         // Re-run the identical doc against the warm executor: to_run == 0.
         let (sink, captured) = capturing_sink();
@@ -3102,6 +3100,10 @@ mod tests {
         rt.block_on(async {
             let _ = ex.run(doc).await;
         });
+        assert!(
+            ex.diagnostic().is_none(),
+            "an all-cached rebuild must never try to boot a kernel"
+        );
 
         let msgs = captured.lock().unwrap();
         let phases = build_phases(&msgs);

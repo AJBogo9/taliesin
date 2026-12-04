@@ -399,20 +399,6 @@ mod tests {
         assert!(p.no_exec && p.open && p.port == 4321);
     }
 
-    /// `preview` reads its argv by the grammar every verb shares (audit 2026-09-24, leads
-    /// cluster 10), and each case below misbehaved before it did.
-    #[test]
-    fn preview_args_follow_the_grammar_every_verb_shares() {
-        // A single-dash token is a flag, not the document: `preview -o doc.tmd` took `-o`
-        // as the path and then refused `doc.tmd` as a port.
-        let err = parse_serve_args(&argv(&["taliesin", "preview", "-o", "doc.tmd"])).unwrap_err();
-        assert!(err.contains("unknown flag `-o`"), "{err}");
-        // A third positional is refused, not silently dropped.
-        let err = parse_serve_args(&argv(&["taliesin", "preview", "doc.tmd", "4400", "extra"]))
-            .unwrap_err();
-        assert!(err.contains("`extra`"), "names the extra argument: {err}");
-    }
-
     #[test]
     fn init_scaffolds_a_previewable_site() {
         let base = crate::testutil::TempDir::new();

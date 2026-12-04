@@ -97,3 +97,24 @@ impl Drop for TempDir {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+/// Every `<name>` element in a finished page, read through the tag walker rather than a
+/// substring scan: page text and the inlined CSS and scripts can all spell markup.
+pub fn elements<'a>(
+    html: &'a str,
+    name: &'a str,
+) -> impl Iterator<Item = taliesin_core::render::Tag<'a>> + 'a {
+    taliesin_core::render::tags(html).filter(move |t| t.name.eq_ignore_ascii_case(name))
+}
+
+/// The decoded value of `tag`'s attribute `name`: `Some("")` for a valueless one (`defer`).
+pub fn attr(tag: &taliesin_core::render::Tag<'_>, name: &str) -> Option<String> {
+    taliesin_core::render::attrs(tag)
+        .find(|a| a.name.eq_ignore_ascii_case(name))
+        .map(|a| a.value.into_owned())
+}
+
+/// Whether the page has a `<name>` element carrying every `(attribute, value)` pair.
+pub fn has_element(html: &str, name: &str, want: &[(&str, &str)]) -> bool {
+    elements(html, name).any(|t| want.iter().all(|(k, v)| attr(&t, k).as_deref() == Some(*v)))
+}

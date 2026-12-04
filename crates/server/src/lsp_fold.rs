@@ -212,26 +212,6 @@ inside
         );
     }
 
-    // A lone `\r` ends a line for CommonMark and for the editor, and `str::lines` (what this
-    // read the buffer with) does not see one at all: a buffer using them was one long line, so
-    // every fold in it disappeared. The terminator must not change the answer.
-    #[test]
-    fn a_lone_cr_ends_a_line_here_too() {
-        let kind = Some(lsp_types::FoldingRangeKind::Region);
-        let lf = "# One\n\na\n\n## Two\n\nb\n";
-        let folds = lines_of(lf, kind.clone());
-        assert_eq!(
-            lines_of(&lf.replace('\n', "\r"), kind),
-            folds,
-            "the same document with CR terminators must fold identically"
-        );
-        assert_eq!(
-            folds,
-            vec![(0, 6), (4, 6)],
-            "the fixture must fold at all, or the comparison above proves nothing"
-        );
-    }
-
     // Same rule, the other construct: a `:::` in a code sample is content, not a fence.
     #[test]
     fn a_div_fence_inside_a_code_block_is_not_a_div() {

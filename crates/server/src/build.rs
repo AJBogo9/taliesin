@@ -3318,41 +3318,7 @@ mod mirror_tests {
         // a missing path is a usage error.
         assert!(parse_build_args(&argv(&["taliesin", "build"])).is_err());
         assert!(parse_build_args(&argv(&["taliesin", "build", "--strict"])).is_err());
-    }
 
-    #[test]
-    fn build_unknown_flag_errors_with_did_you_mean() {
-        let argv = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        // A typo'd flag is a hard error (not silently dropped) and suggests the real one.
-        let err = parse_build_args(&argv(&["taliesin", "build", "doc.tmd", "--stict"]))
-            .expect_err("--stict must error");
-        assert!(err.contains("--stict"), "names the bad flag: {err}");
-        assert!(err.contains("--strict"), "suggests the near match: {err}");
-        // A flag with no near match still errors (no wild guess).
-        let err = parse_build_args(&argv(&["taliesin", "build", "doc.tmd", "--frobnicate"]))
-            .expect_err("unknown flag must error");
-        assert!(err.contains("--frobnicate"), "{err}");
-        assert!(!err.contains("did you mean"), "no wild guess: {err}");
-        // The real flags still parse (no regression).
-        assert!(parse_build_args(&argv(&["taliesin", "build", "doc.tmd", "--strict"])).is_ok());
-    }
-
-    /// A SINGLE-dash token is a flag too, not a path. `-o` is the output flag in most other
-    /// renderers, so `build index.tmd -o out.html` is a plausible typo; with only `--`
-    /// rejected it fell through to the positionals and `-o` became the *output file*, with
-    /// `out.html` silently discarded and exit 0. Same reclassification `init`/`new` took in
-    /// wave 8 when `-y` was removed.
-    #[test]
-    fn a_single_dash_token_is_a_flag_error_not_the_output_path() {
-        let argv = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        let err = parse_build_args(&argv(&["taliesin", "build", "doc.tmd", "-o", "out.html"]))
-            .expect_err("-o must error rather than becoming the output path");
-        assert!(err.contains("-o"), "names the bad token: {err}");
-        // `--out` must not swallow one as its directory value either — same defect, one
-        // token later (`--out -o` used to write a *directory* called `-o`).
-        let err = parse_build_args(&argv(&["taliesin", "build", "doc.tmd", "--out", "-o"]))
-            .expect_err("--out must not take a flag as its directory");
-        assert!(err.contains("--out") && err.contains("requires"), "{err}");
         // The one short flag `build` really does take still parses.
         assert!(parse_build_args(&argv(&["taliesin", "build", "doc.tmd", "-j", "2"])).is_ok());
         // A genuinely dash-named source file is still buildable, spelled portably.
@@ -3360,36 +3326,9 @@ mod mirror_tests {
         assert_eq!(parse_build_args(&a).unwrap().path, "./-weird.tmd");
     }
 
-    /// `build` reads its argv by the grammar every verb shares (audit 2026-09-24, leads
-    /// cluster 10), and each case below misbehaved before it did.
     #[test]
-    fn build_args_follow_the_grammar_every_verb_shares() {
+    fn check_only_refuses_jobs_whatever_its_value() {
         let argv = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
-        // `--flag=value` means `--flag value`. `--format=json` was an unknown flag with no
-        // did-you-mean.
-        let a = argv(&[
-            "taliesin",
-            "build",
-            "doc.tmd",
-            "--check-only",
-            "--format=json",
-        ]);
-        assert_eq!(parse_build_args(&a).unwrap().format, "json");
-        let a = argv(&["taliesin", "build", "doc.tmd", "--out=dist"]);
-        assert_eq!(parse_build_args(&a).unwrap().out_dir, Some("dist"));
-        // A third positional is refused, not silently dropped.
-        let err = parse_build_args(&argv(&[
-            "taliesin",
-            "build",
-            "a.tmd",
-            "out.html",
-            "extra.html",
-        ]))
-        .expect_err("a third positional must be refused");
-        assert!(
-            err.contains("`extra.html`"),
-            "names the extra argument: {err}"
-        );
         // `--jobs` describes output whatever its value, so `--check-only` refuses `0` and
         // `auto` too. Both passed (they parse to "no cap") while `--jobs 4` was refused.
         for v in ["0", "auto", "4"] {
@@ -3832,7 +3771,7 @@ mod jobs_tests {
 }
 
 #[cfg(test)]
-mod dx11_tests {
+mod output_target_tests {
     use super::*;
 
     /// Build a `build` argv (`["taliesin", "build", …tokens]`) so `parse_build_args`,
