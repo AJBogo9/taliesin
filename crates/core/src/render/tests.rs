@@ -107,7 +107,7 @@ fn title_block_style_none_injects_a_hidden_h1_but_no_visible_block() {
 
 #[test]
 fn title_block_style_none_does_not_duplicate_an_existing_h1() {
-    // A `hero:` landing (or any page with its own `# Heading`) already has an `<h1>`, so the
+    // A page with its own `# Heading` already has an `<h1>`, so the
     // hidden-title injection must stay out — one `<h1>` per page.
     let doc =
         render_document("---\ntitle: Home\ntitle-block-style: none\n---\n\n# Welcome\n\nHi.\n");
@@ -278,7 +278,7 @@ fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
     assert_eq!(toc("toc: OFF\n"), Some(false));
     // Only the TOP-LEVEL key is the document's: a `toc:` nested under another block is
     // that block's sub-key.
-    assert_eq!(toc("title: X\nhero:\n  headline: Hi\n  toc: true\n"), None);
+    assert_eq!(toc("title: X\nexecute:\n  cache: true\n  toc: true\n"), None);
     assert_eq!(
         toc("format:\n  html:\n    toc: false\ntoc: true\n"),
         Some(true)
@@ -3797,76 +3797,6 @@ fn the_chrome_margins_are_on_the_spacing_scale_too() {
     );
 }
 
-/// Spec §15.2: the landing page is an editorial masthead and prose. The masthead form already
-/// existed for reading-measure pages (`base.css`'s `:not(.tali-wide)` branch); this makes it
-/// the ONLY form, which is what deletes the centred hero, the viewport-scaled headline and
-/// the three-card feature grid in one go.
-#[test]
-fn the_landing_page_is_a_masthead_and_prose() {
-    // Scoped to the masthead's OWN rules, not to the whole sheet: an author's
-    // `.tali-figure-center`, a flex-centred copy button and the reading grid's own
-    // `justify-content` are all legitimate and unrelated. The first draft of this gate
-    // banned centring outright and called them all a violation.
-    let masthead: String = BASE_CSS
-        .lines()
-        .skip_while(|l| !l.contains("THE MASTHEAD"))
-        .take_while(|l| !l.contains("Heading scale on the vertical-rhythm unit"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        masthead.contains(".hero-eyebrow {"),
-        "the masthead block must be findable, or this gate scans nothing and passes forever"
-    );
-    for (needle, why) in [
-        ("text-align: center", "no centred hero (spec §15.2)"),
-        (
-            "justify-content: center",
-            "the hero's actions sit where the prose starts",
-        ),
-    ] {
-        assert!(
-            !masthead.contains(needle),
-            "the masthead still has `{needle}`: {why}"
-        );
-    }
-    // These two are sheet-wide, and correctly so: `clamp()` was the ONLY viewport-relative
-    // type size in the tree, and `.feature-grid` is a class nothing may style anywhere.
-    for (needle, why) in [
-        (
-            "clamp(",
-            "the last viewport-relative type size went with the centred hero",
-        ),
-        (
-            ".feature-grid",
-            "the three-card feature grid becomes ruled sections",
-        ),
-    ] {
-        assert!(
-            !BASE_CSS.contains(needle),
-            "base.css still has `{needle}`: {why}"
-        );
-    }
-    // The eyebrow is the AUTHOR's word (`hero.eyebrow:` in front matter). It shipped as 600
-    // weight, .8rem, .12em tracking, uppercase: the letterspaced all-caps eyebrow.
-    let eyebrow = BASE_CSS
-        .split_once(".hero-eyebrow {")
-        .expect(".hero-eyebrow exists")
-        .1
-        .split_once('}')
-        .expect("the rule is closed")
-        .0;
-    for banned in [
-        "text-transform: uppercase",
-        "var(--tali-font-mono)",
-        "letter-spacing: .12em",
-    ] {
-        assert!(
-            !eyebrow.contains(banned),
-            "`.hero-eyebrow` still carries `{banned}` on text the author wrote"
-        );
-    }
-}
-
 /// A listing is a ruled list. A "card" in this theme is a box with radius 0, no ground and no
 /// colour — which is a hairline rule with extra steps (ruling R4) — and its title was 17.28px
 /// against a 20px body, the exact defect `the_serif_reading_scale_never_drops_below_the_body`
@@ -6268,8 +6198,7 @@ fn the_serif_reading_scale_never_drops_below_the_body() {
         "the body is 20px; the scale is derived from it"
     );
 
-    // Newline-anchored: a bare `h2 {` is also the tail of `.hero h1, .hero h2 {`, whose
-    // `clamp()` belongs to the marketing masthead and is not on this scale.
+    // Newline-anchored, so a compound selector that ends in `h2 {` cannot match.
     for sel in [
         "\n  .tali-title-block .title {",
         "\n  h1 {",
@@ -6394,9 +6323,8 @@ fn the_reading_surface_margins_are_on_the_spacing_scale() {
         );
     }
     // The heading ladder, with the ratios the spec's own rule asks for: 4:1 then 3:1.
-    // Anchored on the newline and indent, not a bare `h2 {`: the FIRST `h2 {` in the sheet
-    // belongs to `.hero`, and matching that one made this assertion read a rule it was never
-    // about — the same trap `layout_escapes.rs`'s `rule()` helper carries a comment for.
+    // Anchored on the newline and indent, not a bare `h2 {`, so a compound selector that ends
+    // in `h2 {` cannot match: the trap `layout_escapes.rs`'s `rule()` helper carries a comment for.
     for want in [
         "\n  h2 { font-size: 1.6rem; line-height: 1.2; margin: calc(2 * var(--tali-u)) 0 calc(.5 * var(--tali-u)); }",
         "\n  h3 { font-size: 1.3rem; line-height: 1.3; margin: calc(1.5 * var(--tali-u)) 0 calc(.5 * var(--tali-u)); }",

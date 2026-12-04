@@ -1722,7 +1722,7 @@ async fn build_page(
         pass.execute(exec).await;
     }
     // Finish the executed blocks exactly as the build does (cross-refs + broken-ref
-    // warnings, `hero:` and `listing:` expansion, a post's back link). Queries the
+    // warnings, `listing:` expansion, a post's back link). Queries the
     // whole site, so it needs the site lock.
     let tab_title = {
         let site = project.site.lock();

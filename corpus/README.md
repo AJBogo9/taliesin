@@ -49,7 +49,7 @@ the regression net.
 
 | Path | Pass | What it is |
 |---|---|---|
-| `tech-blog/` | eye | The author's real deployed blog (19 docs): `_site.yml`, navbar/footer, listings, the `hero:` homepage header, `.tmd`→`.html` link rewriting, a `logo:` brand image, a draft post, and the three heavy posts (`em-algorithm` math, `pca-geometry` `{js}`+Three.js, `fourier-transform` Python→`{js}` bridge + raw `{=html}` audio). The only realistic multi-page workload in the suite. |
+| `tech-blog/` | eye | The author's real deployed blog (19 docs): `_site.yml`, navbar/footer, listings, `.tmd`→`.html` link rewriting, a `logo:` brand image, a draft post, and the three heavy posts (`em-algorithm` math, `pca-geometry` `{js}`+Three.js, `fourier-transform` Python→`{js}` bridge + raw `{=html}` audio). The only realistic multi-page workload in the suite. |
 | `analyst/` | machine | A two-page computational report that **executes**: `{python}` cleans and charts one committed CSV, and one table counter is shared by the authored `: caption {#tbl-}` path and the executed `#\| label: tbl-` path in document order. |
 | `descent/` | machine | A single-page explorable explanation: `{{< input >}}` sliders driving a draggable `{js}` graphic, a select-driven scene walk, a reactive Observable Plot chart, math, and two numbered theme-adaptive SVG figures. |
 | `single-page-report/` | machine | One page assembled from seven `subsections/` includes, with cross-refs, a bibliography, `toc: true`, and document-order figure numbering across both cell figures and labelled image figures. |

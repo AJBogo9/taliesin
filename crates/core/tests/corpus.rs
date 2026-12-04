@@ -1201,7 +1201,7 @@ fn site_auto_gates_on_this_page_toc_by_heading_count() {
         "a long, chunkable post should keep the auto-gated sidebar TOC"
     );
 
-    // A 2-heading project article (below MIN_TOC_HEADINGS, no hero/listing, no explicit
+    // A 2-heading project article (below MIN_TOC_HEADINGS, no listing, no explicit
     // `toc:`) -> a single reading column, no near-empty TOC, despite the site enabling TOCs.
     let short = site
         .render_page("projects/iphone-premium-analysis/index.tmd")

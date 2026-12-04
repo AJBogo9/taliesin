@@ -4,7 +4,7 @@
 //! recognized key set. A key taliesin does not
 //! implement, whether a typo like `treme:` or a legacy term it does not honor, is
 //! flagged by [`validate_front_matter`]: every unknown top-level key, plus every
-//! unknown immediate child of the nested `execute:` / `listing:` / `hero:`
+//! unknown immediate child of the nested `execute:` / `listing:`
 //! blocks, each suggesting the closest known key. It only warns (located
 //! for click-to-source); rendering is unaffected, an unknown key still renders.
 
@@ -16,7 +16,7 @@ use crate::vocab::{Named, ON_OFF, Term, Vocab};
 /// actually implements, plus every key the corpus/docs use. Intentionally tight
 /// (the native flip), so a key taliesin doesn't implement, or a typo,
 /// now warns instead of being silently ignored. Top-level keys plus the immediate
-/// children of `execute:` / `listing:` / `hero:` are linted; `format:` is not a key,
+/// children of `execute:` / `listing:` are linted; `format:` is not a key,
 /// so it draws the ordinary unknown-key warning. Each row also carries the description
 /// completion and hover show, and the closed values completion offers.
 pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
@@ -60,7 +60,6 @@ pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
     Term::new("execute", "Document-level code-cell execution defaults."),
     // Listings / project pages
     Term::new("listing", "Auto-generated listing of child pages."),
-    Term::new("hero", "Landing-page hero block configuration."),
 ]);
 
 /// `execute:` sub-keys taliesin honors (document-level cell defaults; see
@@ -93,32 +92,9 @@ pub(crate) const LISTING_KEYS: Vocab = Vocab(&[
 /// rather than accepted in silence.
 const LISTING_TYPES: &[Named] = &[("list", "Rows with thumbnails.")];
 
-/// `hero:` sub-keys taliesin honors (see `site::frontmatter::parse_hero`).
-///
-/// Text and links only: the banner is type, not a figure. `image`/`image-alt` were retired
-/// on 2026-08-02 unused.
-pub(crate) const HERO_KEYS: Vocab = Vocab(&[
-    Term::new("eyebrow", "Small label above the headline."),
-    Term::new("headline", "Hero headline."),
-    Term::new("lead", "Hero lead paragraph."),
-    Term::new("actions", "Call-to-action buttons."),
-]);
-
-/// The keys of one `hero.actions:` entry (`{ text, href, primary }`). A typo here used to
-/// be silent — the item parses, the button renders with no label or no link — so it warns.
-pub(crate) const HERO_ACTION_KEYS: Vocab = Vocab(&[
-    Term::new("text", "The button's visible label."),
-    Term::new("href", "Where the button links."),
-    Term::new(
-        "primary",
-        "`true` styles this as the filled, primary button.",
-    )
-    .with_values(ON_OFF),
-]);
-
 /// Validate a document's front matter against taliesin's vocabulary: every unknown
-/// top-level key, plus every unknown immediate child of the nested `execute:`,
-/// `listing:`, and `hero:` blocks. Membership is decided by a real YAML
+/// top-level key, plus every unknown immediate child of the nested `execute:`
+/// and `listing:` blocks. Membership is decided by a real YAML
 /// parse (so structure, lists, nested maps, never causes a false positive); each
 /// warning is best-effort located (click-to-source) at the offending key's source
 /// line. Empty when there is no front matter, it is not a mapping, or it fails to
@@ -161,8 +137,6 @@ pub(crate) fn validate_parsed(fm: &FrontMatter) -> Vec<Warning> {
     }
     validate_image_alt(map, block, &mut out);
     validate_nested(map, "execute", "execute key", EXECUTE_KEYS, block, &mut out);
-    validate_nested(map, "hero", "hero key", HERO_KEYS, block, &mut out);
-    validate_hero_actions(map, block, &mut out);
     // `listing:` is one mapping or a sequence of mappings (a page carrying two lists).
     match map.get("listing") {
         Some(serde_yaml::Value::Mapping(m)) => {
@@ -184,7 +158,7 @@ pub(crate) fn validate_parsed(fm: &FrontMatter) -> Vec<Warning> {
 
 /// A parsed YAML value as a boolean: a real bool, or one of the YAML-1.1 words
 /// [`yaml_bool_word`] catches. `None` for anything else. The one boolean read of a parsed
-/// value (`toc:`, `execute: cache:`, a hero action's `primary:`).
+/// value (`toc:`, `execute: cache:`).
 pub(crate) fn value_bool(v: &serde_yaml::Value) -> Option<bool> {
     match v {
         serde_yaml::Value::Bool(b) => Some(*b),
@@ -261,7 +235,7 @@ fn days_in_month(year: u32, month: u32) -> u32 {
 }
 
 /// PA-M13: an `image:` with no `image-alt:` emits `alt=""`, which tells a screen-reader
-/// user the image is *decorative* — but a card thumbnail or hero image carries meaning, so
+/// user the image is *decorative* — but a card thumbnail carries meaning, so
 /// the empty alt is an omission rather than a choice. A body `<img>` has been linted for
 /// this since the a11y pass (`diagnostics::a11y`); front-matter images were the hole,
 /// because by the time they reach the emitted HTML the omission and a deliberate
@@ -289,10 +263,6 @@ fn validate_image_alt(map: &serde_yaml::Mapping, block: &str, out: &mut Vec<Warn
             block_key_span(block, "image"),
         ));
     }
-    // No `hero.image` arm: `image`/`image-alt` were retired from `hero:` on 2026-08-02, so a
-    // leftover `hero: { image: … }` already draws the retired-key diagnostic. Asking the
-    // author to add `image-alt:` to a key that no longer exists would be a second, contrary
-    // instruction on the same line.
 }
 
 /// `date:` is the one front-matter value read by MACHINES (the sitemap's `<lastmod>`, the
@@ -425,35 +395,6 @@ fn validate_listing_values(m: &serde_yaml::Mapping, block: &str, out: &mut Vec<W
             ),
             nested_key_span(block, "listing", "max-items"),
         ));
-    }
-}
-
-/// Validate each entry of `hero.actions:`, the list of buttons under a landing banner.
-///
-/// This vocabulary was unvalidated until 2026-08-02, and unlike a top-level key its typo
-/// is *silent and visible*: `hef:` renders a button that goes nowhere, `txt:` renders one
-/// with no label, and `check` stays green, so it earns a diagnostic.
-///
-/// Located at the misspelled key, in a flow-style entry (`- { txt: Go }`, the form every
-/// real page uses) as in a block-style one; falls back to the `hero:` key when the key
-/// cannot be found.
-fn validate_hero_actions(map: &serde_yaml::Mapping, block: &str, out: &mut Vec<Warning>) {
-    let Some(serde_yaml::Value::Mapping(hero)) = map.get("hero") else {
-        return;
-    };
-    let Some(serde_yaml::Value::Sequence(actions)) = hero.get("actions") else {
-        return;
-    };
-    for item in actions {
-        let Some(m) = item.as_mapping() else { continue };
-        for key in m.keys().filter_map(|k| k.as_str()) {
-            if !HERO_ACTION_KEYS.contains(&key) {
-                out.push(located_span(
-                    unknown_key("hero action key", key, &HERO_ACTION_KEYS.names()),
-                    nested_key_span(block, "hero", key).or_else(|| block_key_span(block, "hero")),
-                ));
-            }
-        }
     }
 }
 
@@ -621,7 +562,7 @@ impl<'a> FrontMatter<'a> {
     }
 
     /// A top-level key's raw value, for the readers that take a YAML value (`listing:`,
-    /// `hero:`, `draft:`).
+    /// `draft:`).
     pub(crate) fn get(&self, key: &str) -> Option<&serde_yaml::Value> {
         self.value.get(key)
     }
@@ -968,17 +909,8 @@ mod tests {
     }
 
     #[test]
-    fn flags_unknown_hero_children() {
-        let h = msgs("---\ntitle: X\nhero:\n  headlin: Hi\n---\n");
-        assert_eq!(
-            h,
-            vec!["unknown hero key `headlin` (did you mean `headline`?)"]
-        );
-    }
-
-    #[test]
     fn retired_about_key_warns_as_unknown() {
-        // `about:` was removed (superseded by `hero:`); a stale author config should now
+        // `about:` was removed; a stale author config should now
         // warn that the key is unknown, not be silently accepted.
         let a = msgs("---\ntitle: X\nabout:\n  template: jolla\n---\n");
         assert!(
@@ -1243,21 +1175,20 @@ mod tests {
         }
     }
 
-    /// A hero action is written as a flow mapping on its own line, and a typo in one used
-    /// to be located at the `hero:` key, whatever the doc comment promised, because the
-    /// locator only matched a key at the start of an unindented line.
+    /// A listing entry can be a flow mapping on its own line, and a typo in one is located
+    /// at the misspelled key, not at the `listing:` key: the locator does not only match a
+    /// key at the start of an unindented line.
     #[test]
-    fn a_hero_action_key_typo_is_located_at_the_key() {
-        let src = "---\ntitle: T\nhero:\n  headline: H\n  actions:\n    \
-                   - { text: Go, href: a.tmd }\n    - { txt: Typo, href: a.tmd }\n---\n";
+    fn a_flow_mapping_key_typo_is_located_at_the_key() {
+        let src = "---\ntitle: T\nlisting:\n  - { contents: posts }\n  - { contnts: x }\n---\n";
         let w = validate_front_matter(src);
         let d = w
             .iter()
-            .find(|w| w.message.contains("`txt`"))
+            .find(|w| w.message.contains("`contnts`"))
             .unwrap_or_else(|| panic!("{w:?}"));
         assert_eq!(
             (d.line, d.col, d.end_col),
-            (Some(7), Some(9), Some(12)),
+            (Some(5), Some(7), Some(14)),
             "{d:?}"
         );
     }
@@ -1319,21 +1250,6 @@ mod tests {
             "a page with no `image:` at all has nothing to warn about"
         );
 
-        // `hero.image` was retired on 2026-08-02 and `parse_hero` stopped reading it, so it
-        // must NOT draw an alt-text warning: telling an author to add `image-alt:` to a key
-        // that no longer exists is a second, contrary instruction on the same line.
-        let src = "---\ntitle: A page\nhero:\n  headline: Hi\n  image: h.png\n---\n";
-        assert!(
-            warn_texts(src).is_empty(),
-            "a retired `hero.image` must not draw an alt-text warning: {:?}",
-            warn_texts(src)
-        );
-        assert!(
-            validate_front_matter(src)
-                .iter()
-                .any(|w| w.message.contains("hero key `image`")),
-            "it must still be diagnosed, as an unknown key"
-        );
     }
 
     /// The calibration guard. `image:` inside a fenced YAML EXAMPLE is prose, not front

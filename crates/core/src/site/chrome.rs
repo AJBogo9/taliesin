@@ -34,7 +34,7 @@ use super::*;
 ///   attach to here.
 ///
 /// Two ordering constraints, both load-bearing. The TOC lookup sits AFTER all three
-/// handlers are attached, because most pages (every listing, every hero page, every short
+/// handlers are attached, because most pages (every listing, every short
 /// one) have no `#TOC` and a `return` above the wiring would leave all of them with a dead
 /// burger button. And it is **deferred to `DOMContentLoaded`**: this script is emitted
 /// inside `<header>`, so it runs when the parser reaches it — before `<main>` and the
@@ -572,7 +572,7 @@ mod tests {
     /// page, and each such value is escaped and, for a link, scheme-checked like a markdown
     /// link (`safe_url`). They were interpolated raw: a `"` in a nav or footer href, or in a
     /// page's file name (brand, card, back link, cross-page reference), wrote a live event
-    /// handler; `javascript:` in a nav href, a hero action or `logo:` shipped as written;
+    /// handler; `javascript:` in a nav href or `logo:` shipped as written;
     /// `window.TALIESIN_PAGE_URL` broke its script; and a time in `date:` made the Atom feed
     /// unparseable.
     #[test]
@@ -590,8 +590,7 @@ mod tests {
                 ),
                 (
                     "blog\"&.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\nhero:\n  headline: Hi\n  \
-                     actions:\n    - text: Go\n      href: \"javascript:alert(4)\"\n---\n\nx\n",
+                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
                 ),
                 (
                     "posts/a\"b&c.tmd",
@@ -1084,7 +1083,7 @@ mod tests {
     #[test]
     fn a_page_without_a_toc_still_wires_the_burger() {
         // The TOC block must not be reachable before the burger's own handlers are attached:
-        // most pages (every listing, every hero page, every short one) have no `#TOC` at all,
+        // most pages (every listing, every short one) have no `#TOC` at all,
         // and an early return placed above the wiring would leave those pages with a burger
         // button that does nothing.
         let js = NAV_TOGGLE_SCRIPT;

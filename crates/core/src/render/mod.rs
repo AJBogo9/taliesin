@@ -529,7 +529,7 @@ fn render_internal_impl(
     // collected through the whole render and surfaced in the dev menu / build log.
     let mut warnings: Vec<Warning> = Vec::new();
     // Validate the document's front matter against taliesin's vocabulary (top-level
-    // keys + the nested execute/listing/hero children); located warnings flow to
+    // keys + the nested execute/listing children); located warnings flow to
     // the dev panel as click-to-source diagnostics, the same channel as broken refs.
     warnings.extend(crate::frontmatter::validate_parsed(&front));
     // An unterminated `:::` fence drops its wrapper silently (the callout/columns never
@@ -1263,8 +1263,8 @@ fn render_internal_impl(
         // `title-block-style: none` suppresses the *visible* title, but a listing/section/
         // landing page still needs one `<h1>` for SEO + heading-nav (PA-H2): without it the
         // outline opens at an H2/H3 card with no page context. Inject a visually-hidden `<h1>`
-        // — but only when the body carries no `<h1>` of its own, so a `hero:` landing (which
-        // renders its own `<h1>`) never gets a duplicate.
+        // — but only when the body carries no `<h1>` of its own, so a page that writes its
+        // own `# Heading` never gets a duplicate.
         let mut h1 = String::from("<h1 class=\"tali-sr-only\" data-block-id=\"tali-sr-title\">");
         escape_html(t, &mut h1);
         h1.push_str("</h1>");

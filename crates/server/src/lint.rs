@@ -440,7 +440,7 @@ impl PageRender {
 ///
 /// There were five sequences until the 2026-09-24 audit, and each drifted: the front-matter
 /// YAML check was written out five times, the static checks called from five places and the
-/// executor set up three times, so the single-file build dropped a `hero:` the preview
+/// executor set up three times, so the single-file build dropped what the preview
 /// rendered, and `--check-only` on a file passed a reference `build` of the same file failed.
 pub(crate) struct PagePass {
     /// The page's source, line endings normalized: every scan below reads this one text.
@@ -564,7 +564,7 @@ impl PagePass {
     }
 
     /// Finish the page as its project publishes it (cross-references and
-    /// the broken ones, `listing:`/`hero:` expansion, the table-of-contents gate) and report
+    /// the broken ones, `listing:` expansion, the table-of-contents gate) and report
     /// the render's and the finish's warnings.
     pub(crate) fn finish(&mut self, site: &taliesin_core::Site, page: &taliesin_core::site::Page) {
         // No cells ran: the blocks are still the author's, and a listing's cards are not

@@ -77,7 +77,7 @@
      `currentColor` at full weight — the design's one link treatment, defined and unread.
      Chrome links (nav, cards, footer, `a.btn`) set `text-decoration: none` and are untouched. */
   a { color: var(--tali-link); text-decoration-color: var(--tali-underline); }
-  /* button-style links: `hero:`'s `actions:`, or a raw `<a class="btn btn-outline-* btn-sm">` */
+  /* button-style links: a raw `<a class="btn btn-outline-* btn-sm">` */
   a.btn { display: inline-block; font: var(--tali-font-body); font-size: .85rem; line-height: 1.2;
     text-decoration: none;
     padding: .4rem .95rem; border-radius: var(--tali-radius); border: 1px solid var(--tali-accent);
@@ -86,39 +86,6 @@
   a.btn-outline-secondary { border-color: var(--tali-border-strong); color: var(--tali-muted); }
   a.btn-outline-secondary:hover { background: var(--tali-fg); color: var(--tali-bg); border-color: var(--tali-fg); }
   a.btn-sm { font-size: .8rem; padding: .25rem .7rem; }
-  /* Filled + large button variants, layered on `.btn` (a landing-page primary CTA is a
-     `hero:` action, which emits `class="btn btn-primary btn-lg"`; base `.btn` is outline). */
-  a.btn-primary { background: var(--tali-accent-fill); border-color: var(--tali-accent-fill); color: var(--tali-on-accent); }
-  /* A filled button is already the ink, so hover has no second ground to move to — which
-     is why this reached for `filter: brightness()`, a colour nobody chose and nothing
-     scores. Spec §3 allows a hover to change an underline OR a ground; with the ground
-     taken, it is the underline. */
-  a.btn-primary:hover { background: var(--tali-accent-fill); color: var(--tali-on-accent);
-    text-decoration: underline; text-underline-offset: 3px; }
-  a.btn-lg { font-size: 1.02rem; padding: .62rem 1.35rem; border-radius: var(--tali-radius); }
-  /* THE MASTHEAD. Spec §15.2, an author decision: a landing page is an editorial masthead
-     and prose — no centred hero, no letterspaced all-caps eyebrow, no three-card feature
-     grid, no repeated bottom CTA. The left-aligned form already existed here for
-     reading-measure pages and is now the only form, which is what deletes the centred
-     branch, its viewport-scaled headline (the last `vw` type size on the site) and the
-     centred actions row.
-
-     The eyebrow is the AUTHOR's word (`hero.eyebrow:` in front matter), set in the serif,
-     italic and muted. It shipped as 600 weight, .8rem, .12em tracking, uppercase: the
-     letterspaced all-caps eyebrow this masthead exists to avoid. */
-  .hero { padding: calc(2 * var(--tali-u)) 0 var(--tali-u); }
-  .hero h1, .hero h2 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -.008em;
-    margin: 0 0 calc(.5 * var(--tali-u)); }
-  .hero p, .hero .hero-lead { font-size: 1.25rem; color: var(--tali-muted);
-    max-width: none; margin: 0 0 var(--tali-u); line-height: 1.5; }
-  .hero-eyebrow { font: var(--tali-font-body); font-size: .92rem; font-style: italic;
-    color: var(--tali-muted); margin: 0 0 calc(.5 * var(--tali-u)); }
-  /* The hairline under the eyebrow is the masthead's one mark, and it is the ink: a rule
-     the width of a word, not a coloured band. */
-  .hero-eyebrow::after { content: ""; display: block; width: 2.5rem; height: 2px;
-    background: var(--tali-fg); margin-top: calc(.25 * var(--tali-u)); }
-  .hero-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: var(--tali-u); }
-  .hero a.btn, .hero-actions a.btn { margin: 0; }
   /* Heading scale on the vertical-rhythm unit (`--tali-u`, tokens.css): h1-h3 ease down in
      size and inherit Literata (no font-family override, no third face). Sizes are re-derived
      against the 1.25rem (20px) body: the first cut of this scale (2/1.35/1.12rem) was carried
@@ -143,7 +110,7 @@
   /* Prose rhythm: an explicit paragraph bottom-margin (was the browser default) and a
      flat, tokenised `<hr>` (was the browser's beveled default). List margins are left to
      the UA default so a low-specificity rule can't leak into chrome nav/TOC `<li>`s;
-     `.hero p` etc. keep their own tighter margins by specificity. */
+     chrome keeps its own tighter margins by specificity. */
   p { margin: 0 0 var(--tali-u); }
   hr { border: 0; border-top: 1px solid var(--tali-border); margin: calc(2 * var(--tali-u)) 0; }
   h1 { font-size: 2.25rem; line-height: 1.1; letter-spacing: -.008em; margin: 0 0 calc(.5 * var(--tali-u)); }

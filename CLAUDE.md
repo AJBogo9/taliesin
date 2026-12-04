@@ -297,11 +297,11 @@ bypassed by `--no-verify`.
   distance 2, a bare "unknown", or (for div classes, an open vocabulary) silence and the
   author's own CSS. **Do not reintroduce a retirement register, a compatibility note, or a
   "did you mean <another tool's key>" answer.** Withdrawing a construct means deleting the
-  *read* as well as the vocabulary entry: a key dropped from `KNOWN_KEYS`/`HERO_KEYS`/… is
+  *read* as well as the vocabulary entry: a key dropped from `KNOWN_KEYS`/`LISTING_KEYS`/… is
   only *diagnosed*, and one the parser still honours goes on working. A parser-side pin is
   the only thing that says the read is gone.
 - **A new front-matter key is one `Term` row** in `frontmatter::KNOWN_KEYS` (or a nested
-  table such as `HERO_KEYS`), description and values included: the validator, completion
+  table such as `LISTING_KEYS`), description and values included: the validator, completion
   and hover all read that row.
 - **A new subcommand is ONE row in `main.rs`'s `COMMANDS` table** (dispatch, the
   did-you-mean and both help surfaces derive from it). Every prose claim here is ungated:

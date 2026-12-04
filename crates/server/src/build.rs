@@ -384,7 +384,7 @@ pub(crate) fn cmd_build(args: &[String]) -> ExitCode {
     // shell and into an editor's "open at line". `stem` stays the freeze key + page title.
     let executed = crate::serve::guarded(|| {
         // The project this document belongs to, discovered for this one document: the same
-        // `Site` its preview finishes the page through, so the two agree on its `hero:`, its
+        // `Site` its preview finishes the page through, so the two agree on its
         // `listing:`, its numbering and its table of contents (audit 2026-09-24,
         // config-seam #4), and on the project `_freeze/` entry and `python:` it runs with.
         let site = taliesin_core::Site::discover_document(p);

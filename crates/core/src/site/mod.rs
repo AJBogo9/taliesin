@@ -53,9 +53,6 @@ pub struct Page {
     pub categories: Vec<String>,
     /// `listing:` blocks declared on this page (the blog index, projects, etc.).
     pub listings: Vec<ListingSpec>,
-    /// `hero:` landing block (headline + lead + CTAs), if declared. Replaces the
-    /// title block.
-    pub hero: Option<HeroSpec>,
     /// `draft: true` in front matter. `false` for every published page; `true` only for a
     /// draft surfaced in `DraftMode::Include` (preview). Drives the DRAFT badge/banner; a
     /// built page is always `false`, so those affordances are inert in a build.
@@ -72,31 +69,6 @@ impl Page {
             .as_deref()
             .and_then(crate::frontmatter::calendar_date)
     }
-}
-
-/// A `hero:` front-matter block: the headline + lead + call-to-action band at the
-/// top of a landing/home page. Authored entirely in YAML, so a landing page needs
-/// no bespoke HTML — it renders into the framework's `.hero` primitive. Reusable
-/// for a product page, a researcher's homepage, or a lab/group site.
-#[derive(Debug, Clone)]
-pub struct HeroSpec {
-    /// Short italic line above the headline (`eyebrow:`); optional.
-    pub eyebrow: Option<String>,
-    /// The big headline; falls back to the page `title:` when omitted.
-    pub headline: Option<String>,
-    /// The supporting sentence under the headline (`lead:`); optional.
-    pub lead: Option<String>,
-    /// Call-to-action buttons (`actions:` — a list of `{text, href, primary}`).
-    pub actions: Vec<HeroAction>,
-}
-
-/// One `hero:` call-to-action button.
-#[derive(Debug, Clone)]
-pub struct HeroAction {
-    pub text: String,
-    pub href: String,
-    /// `primary: true` renders the filled accent button; otherwise the outline style.
-    pub primary: bool,
 }
 
 /// A `listing:` front-matter block: a request to render a list of cards for the
@@ -845,7 +817,7 @@ impl Site {
     /// is computed** (Fable audit FA17). `page_toc` reads the block list, and three callers
     /// asked it before this ran while `serve_site::build_page` asked it after. That was
     /// benign only by accident of the gate's own short-circuit (`page_toc` consults the
-    /// blocks only for a page with no `listing:` and no `hero:`, which was then exactly the
+    /// blocks only for a page with no `listing:`, which was then exactly the
     /// page `expand_page` left alone), i.e. by a coincidence between two functions that do not
     /// know about each other. Returning it here retires the question instead of restating
     /// the convention in four comments.
@@ -952,7 +924,7 @@ impl Site {
     /// explicit `toc: false` suppresses it, an explicit `toc: true` forces it on regardless
     /// of length); otherwise it is **automatic**, and an article page earns one by being
     /// long enough — the page's rendered `blocks` are counted by `render::toc_entry_count`,
-    /// and a page below [`MIN_TOC_HEADINGS`] (or a listing / hero page) reads as a single
+    /// and a page below [`MIN_TOC_HEADINGS`] (or a listing page) reads as a single
     /// column instead of getting a near-empty TOC. Used by the static build and preview alike.
     ///
     /// **There is no site-wide `toc:` any more** (retired 2026-08-02). It was a switch in
@@ -964,7 +936,6 @@ impl Site {
     pub fn page_toc(&self, page: &Page, doc_toc: Option<bool>, blocks: &[Block]) -> bool {
         doc_toc.unwrap_or_else(|| {
             page.listings.is_empty()
-                && page.hero.is_none()
                 // The gate (NN/g: show a TOC only on long, chunkable pages).
                 && render::toc_entry_count(blocks) >= MIN_TOC_HEADINGS
         })
@@ -972,8 +943,8 @@ impl Site {
 
     // --- listings ---------------------------------------------------------
 
-    /// Apply this page's site-level blocks to its rendered `blocks`, mutating in place: a
-    /// `hero:` block replaces the title block, each `listing:` expands into post cards, and
+    /// Apply this page's site-level blocks to its rendered `blocks`, mutating in place: each
+    /// `listing:` expands into post cards, and
     /// a page that one listing owns opens with a link back to it. Both the static build and
     /// the live preview call this, so the results stay in the block model (mounted + diffed
     /// like any other block). `src` is the page's source when the caller holds it, which
@@ -985,10 +956,6 @@ impl Site {
         warnings: &mut Vec<Warning>,
         src: Option<&str>,
     ) {
-        // A `hero:` block replaces the title block (a landing-page header treatment).
-        if let Some(hero) = &page.hero {
-            set_title_block(blocks, self.hero_html(page, hero));
-        }
         // A listing's cards are the project's other pages, which a document built on its own
         // does not have: like the navbar it also leaves out, the listing goes, with one note.
         let listings = if self.standalone && !page.listings.is_empty() {
@@ -1255,60 +1222,6 @@ impl Site {
         )
     }
 
-    // --- hero ---------------------------------------------------------------
-
-    /// Render a `hero:` landing header (eyebrow + headline + lead + CTA buttons)
-    /// into the framework's `.hero` primitive — no bespoke HTML on the page. The
-    /// headline falls back to the page `title:`. Replaces the title block.
-    fn hero_html(&self, page: &Page, hero: &HeroSpec) -> String {
-        let headline = hero
-            .headline
-            .clone()
-            .or_else(|| page.title.clone())
-            .unwrap_or_default();
-        let eyebrow = hero
-            .eyebrow
-            .as_deref()
-            .map(|e| format!("<div class=\"hero-eyebrow\">{}</div>", esc(e)))
-            .unwrap_or_default();
-        let lead = hero
-            .lead
-            .as_deref()
-            .map(|l| format!("<p class=\"hero-lead\">{}</p>", esc(l)))
-            .unwrap_or_default();
-        let actions = if hero.actions.is_empty() {
-            String::new()
-        } else {
-            let items: String = hero
-                .actions
-                .iter()
-                .map(|a| {
-                    let cls = if a.primary {
-                        "btn btn-primary btn-lg"
-                    } else {
-                        "btn btn-lg"
-                    };
-                    // Scheme-checked like a markdown link: `javascript:` is blanked.
-                    format!(
-                        "<a class=\"{cls}\" href=\"{}\">{}</a>",
-                        esc(render::safe_url(&a.href, false)),
-                        esc(&a.text)
-                    )
-                })
-                .collect();
-            format!("<div class=\"hero-actions\">{items}</div>")
-        };
-        let src = esc(&page.rel);
-        let headline = esc(&headline);
-        let inner = format!("{eyebrow}<h1>{headline}</h1>{lead}{actions}");
-        // The hero banner is type, not a figure. `hero.image:`/`image-alt:` were retired on
-        // 2026-08-02 and the two-column portrait layout they drove was deleted on
-        // 2026-08-08; this is byte-identical to the emission that predated the slot.
-        format!(
-            "<header class=\"hero\" data-block-id=\"tali-title-block\" data-tali-src=\"{src}\">{inner}</header>"
-        )
-    }
-
     // --- chrome -----------------------------------------------------------
 }
 
@@ -1336,26 +1249,6 @@ fn listing_block(id: String, cards_html: String) -> Block {
         html: cards_html,
         cell: None,
         nested: Vec::new(),
-    }
-}
-
-/// Set the page's title-block content to `html` (a `hero:` header): reuse
-/// the existing `tali-title-block` so source-mapping + diffing are preserved, or
-/// insert it at the top if the page has no title block.
-fn set_title_block(blocks: &mut Vec<Block>, html: String) {
-    match blocks.iter_mut().find(|b| b.id == "tali-title-block") {
-        Some(tb) => tb.html = html,
-        None => blocks.insert(
-            0,
-            Block {
-                id: "tali-title-block".to_string(),
-                sourcepos: String::new(),
-                source_file: None,
-                html,
-                cell: None,
-                nested: Vec::new(),
-            },
-        ),
     }
 }
 
@@ -1756,8 +1649,7 @@ pub(crate) mod tests {
     /// "newest first is the only order now, so delete the key" — but `parse_listing_spec`
     /// went on reading it until 2026-08-13, so `sort: "date asc"` really did reverse the
     /// cards while the tool said the key did not exist. The register entry cannot say the
-    /// parser stopped consuming it; this does (the sibling of
-    /// `parse_hero_ignores_the_retired_image_keys`).
+    /// parser stopped consuming it; this does.
     ///
     /// Both surfaces, because `feed_hosts` calls the same `collection`: a document claim is
     /// at least the author's to make, but the Atom feed's order is not, and it was coming

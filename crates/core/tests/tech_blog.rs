@@ -342,8 +342,7 @@ fn listing_frontmatter_emits_post_cards() {
         "blog: card image-alt not emitted from post front matter"
     );
 
-    // The homepage carried a second, capped `::: {#recent-posts}` listing until
-    // 2026-08-14; its hero now links straight to this page instead. An id-targeted
+    // An id-targeted
     // listing and the `max-items:` cap are pinned by `an_id_listing_lands_at_its_target`
     // and `max_items_caps_the_cards_a_listing_renders` in `site::mod`'s tests.
 }
@@ -391,45 +390,6 @@ fn listing_card_titles_are_h2_on_the_real_blog_index() {
 // §9's cut #12 removed the estimate from the title block. The `date:`-gates-an-article rule it
 // leaned on survives and still gates the standalone `og:type`, which
 // `standalone_doc_carries_opengraph_seo_meta` in `corpus.rs` pins directly (both arms).
-
-/// The homepage renders the Marginalia hero (native text-only `hero:`), not the old
-/// Quarto `about: jolla` profile block. Site-level, exercised on the real blog.
-#[test]
-fn home_page_renders_marginalia_hero() {
-    let site = Site::discover(&corpus_dir().join("tech-blog"));
-    let home = site.render_page("index.tmd").expect("home renders");
-    assert!(
-        home.contains("<header class=\"hero\""),
-        "homepage: Marginalia hero header missing"
-    );
-    assert!(
-        home.contains("ML · STATISTICS · ALGORITHMS"),
-        "homepage: mono eyebrow missing"
-    );
-    assert!(
-        home.contains("<h1>Machine learning, worked out from first principles</h1>"),
-        "homepage: POV headline missing"
-    );
-    assert!(
-        home.contains("Notes on concepts I'm working to understand"),
-        "homepage: trimmed lead missing"
-    );
-    // The photo was removed (let the content speak): the hero is text-only, no portrait.
-    assert!(
-        !home.contains("<img class=\"hero-media\""),
-        "homepage: hero should be photoless"
-    );
-    // The `about:` block was removed from the framework (superseded by `hero:`), so its
-    // `.tali-about*` markup must never appear.
-    assert!(
-        !home.contains("class=\"tali-about"),
-        "about: header markup should be gone (the feature was removed)"
-    );
-    assert!(
-        !home.contains("class=\"tali-title-block\""),
-        "homepage: hero should replace the default title block"
-    );
-}
 
 /// The de-Quarto sweep stays swept. The blog dropped its Quarto nav-prefetch stack (CDN
 /// preconnects, a speculation-rules PRERENDER hint, the third-party instant.page module), so

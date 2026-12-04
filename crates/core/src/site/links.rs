@@ -561,7 +561,6 @@ mod tests {
                 card_image_alt: None,
                 categories: Vec::new(),
                 listings: Vec::new(),
-                hero: None,
                 draft: false,
             }
         }

@@ -6,7 +6,7 @@ the cross-page link check.
 
 Module map:
 - `mod.rs`        the `Site` type + its `impl` (`discover`, `discover_document`, page render,
-                  listings, `hero:` blocks)
+                  listings)
 - `discovery.rs`  the `.tmd` page filesystem walk (`website_pages`) and `discovery_digest`,
                   what discovery reads of a page (its front matter and leading `# H1`): the
                   preview re-discovers only on a save that moves it

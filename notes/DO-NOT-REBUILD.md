@@ -180,8 +180,16 @@ them:** `lsp_refs.rs` and `lsp_select.rs` (cut wave 10, 2026-08-09), the MCP ser
 resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `features_cli.rs` (cut
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
 2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04), cross-page references
-(cut 2026-12-04), Mermaid diagrams (cut 2026-12-04) and subtitles and page authors (cut
-2026-12-04).
+(cut 2026-12-04), Mermaid diagrams (cut 2026-12-04), subtitles and page authors (cut
+2026-12-04) and the `hero:` banner (cut 2026-12-04).
+
+- **2026-12-04 the `hero:` banner was cut** (owner ruling 2026-12-04: build the smallest
+  product; the blog's home page dropped its `hero:` on 2026-10-29 and no branch sets one). `hero:`
+  is an unknown front-matter key. A landing page is a page: its title block, or
+  `title-block-style: none` and its own prose. Gone with it: `HeroSpec`, `HERO_KEYS`,
+  `HERO_ACTION_KEYS` and the action-key lint, the masthead CSS and the `btn-primary`/`btn-lg`
+  buttons. The outline `a.btn btn-outline-secondary btn-sm` stays: the blog's project pages
+  write it by hand. **Do not re-add a front-matter page header.**
 
 - **2026-12-04 subtitles and page-level authors were cut** (owner ruling 2026-12-04: build the
   smallest product; no branch of the blog sets `subtitle:` or a page `author:`). Both are

@@ -102,7 +102,6 @@ pub(super) fn website_page(root: &Path, input: PathBuf, warnings: &mut Vec<Warni
         card_image_alt: fm.image_alt,
         categories: fm.categories,
         listings: fm.listings,
-        hero: fm.hero,
         draft: fm.draft,
     }
 }

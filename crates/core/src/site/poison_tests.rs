@@ -43,7 +43,7 @@ fn fm_value(key: &str, p: &str) -> String {
         "toc" => "true".to_string(),
         "execute" => "\n  cache: false".to_string(),
         // Only a listing page carries these; see `listing_page`.
-        "listing" | "hero" => String::new(),
+        "listing" => String::new(),
         // Everything else is free text, poisoned automatically.
         _ => yq(&format!("{key} {p}")),
     }
@@ -119,17 +119,10 @@ fn project(tag: &str, poison: &Poison) -> PathBuf {
          ```{{js}}\nconst s = \"{js}\";\n```\n\n## Two\n\nx\n\n## Three\n\ny\n",
     );
     let listing = format!(
-        "---\ntitle: {}\nlisting:\n  contents: {}\n  id: {}\nhero:\n  eyebrow: {}\n  \
-         headline: {}\n  lead: {}\n  actions:\n    - text: {}\n      href: {}\n      \
-         primary: true\n---\n\nSee @sec-one.\n",
+        "---\ntitle: {}\nlisting:\n  contents: {}\n  id: {}\n---\n\nSee @sec-one.\n",
         yq(&format!("Home {p}")),
         yq(&format!("posts{p}")),
         yq(&format!("list{p}")),
-        yq(&format!("Eye {p}")),
-        yq(&format!("Head {p}")),
-        yq(&format!("Lead {p}")),
-        yq(&format!("Go {p}")),
-        yq(&format!("posts{p}/p{p}.tmd")),
     );
     let bib =
         "@article{key, author = {A. Person}, title = {A title}, journal = {J}, year = {2020}}\n";
@@ -179,13 +172,13 @@ fn shapes(root: &Path) -> Vec<(String, Vec<String>)> {
 }
 
 /// The fixture reaches every key: a front-matter key is set on the post (or, for
-/// `listing:`/`hero:`, on the listing page), and every `_site.yml` key is either set or
+/// `listing:`, on the listing page), and every `_site.yml` key is either set or
 /// excluded above with its reason.
 #[test]
 fn the_poison_fixture_covers_every_known_key() {
     for k in KNOWN_KEYS.names() {
         assert!(
-            !fm_value(k, "p").is_empty() || matches!(k, "listing" | "hero"),
+            !fm_value(k, "p").is_empty() || k == "listing",
             "front-matter key `{k}` is not in the poison fixture"
         );
     }
