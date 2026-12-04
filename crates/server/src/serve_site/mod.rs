@@ -2398,21 +2398,17 @@ mod protocol_contract {
         let fr = parse(full_render_json(&render_markdown_only(&site, &page)));
         assert_eq!(fr["title"], "Blog · Andreas Bogossian");
 
-        // 2. A titleless page takes its leading `# H1` — the same fallback `Page.title`
-        //    already resolves. The wire used to carry the front-matter title verbatim, so
-        //    this was null and the client's `msg.title || "Taliesin"` literally tabbed the
-        //    tool's name over the page's.
+        // A titleless page's tab takes its leading `# H1` by the same route, the resolved
+        // `Page.title`, whose fallback core pins (`site`'s
+        // `a_titleless_website_page_falls_back_to_its_leading_h1`). The wire used to carry
+        // the front-matter title verbatim, which case 1 catches as well.
+
+        // 2. The home page stays bare (no "Name · Name"), i.e. the suffix policy is
+        //    applied by `title_with_site_suffix`, not re-decided here.
         let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: A Small Site\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Welcome\n---\n\nHome.\n").unwrap();
-        std::fs::write(dir.join("intro.tmd"), "# Introduction\n\nText.\n").unwrap();
         let site = Site::discover(&dir);
-        let page = site.page("intro.tmd").expect("intro.tmd").clone();
-        let fr = parse(full_render_json(&render_markdown_only(&site, &page)));
-        assert_eq!(fr["title"], "Introduction · A Small Site");
-
-        // 3. The home page stays bare (no "Name · Name"), i.e. the suffix policy is
-        //    applied by `title_with_site_suffix`, not re-decided here.
         let page = site.page("index.tmd").expect("index.tmd").clone();
         let fr = parse(full_render_json(&render_markdown_only(&site, &page)));
         assert_eq!(fr["title"], "Welcome");

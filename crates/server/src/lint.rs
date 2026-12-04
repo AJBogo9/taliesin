@@ -1714,12 +1714,11 @@ mod tests {
         let f = dir.join("doc.tmd");
         fs::write(
             &f,
-            "---\ntitle: T\n---\n\n## A {#dup}\n\n## B {#dup}\n\nSee [bad](#nope) and ![x](missing.png) and [@key2020].\n",
+            "---\ntitle: T\n---\n\nSee [bad](#nope) and ![x](missing.png) and [@key2020].\n",
         )
         .unwrap();
         let diags = collect_diagnostics(&f, &mut 0).expect("ok");
         let has = |needle: &str| diags.iter().any(|d| d.message.contains(needle));
-        assert!(has("duplicate heading id"), "dup id: {diags:?}");
         assert!(has("#nope"), "broken anchor: {diags:?}");
         assert!(has("missing.png"), "missing asset: {diags:?}");
         assert!(has("bibliography"), "citation w/o bib: {diags:?}");
@@ -1741,6 +1740,8 @@ mod tests {
         )
         .unwrap();
         let diags = collect_diagnostics(&dir, &mut 0).expect("site ok");
+        // A render warning, located through the site path. Core's
+        // `a_repeated_id_is_renamed_and_reported_and_a_shown_one_is_not` owns the rule.
         assert!(
             diags
                 .iter()

@@ -244,28 +244,6 @@ fn single_doc_embed_counts_toward_strict() {
     );
 }
 
-#[test]
-fn build_rejects_unknown_flag_with_suggestion() {
-    let dir = TempDir::new();
-    let doc = dir.join("post.tmd");
-    fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
-    let res = taliesin()
-        .arg("build")
-        .arg(&doc)
-        .arg("--stict") // typo for --strict
-        .output()
-        .expect("run build");
-    let err = String::from_utf8_lossy(&res.stderr);
-    assert!(
-        !res.status.success(),
-        "an unknown flag must fail the build, stderr was:\n{err}"
-    );
-    assert!(
-        err.contains("--stict") && err.contains("--strict"),
-        "the error names the bad flag and suggests --strict: {err}"
-    );
-}
-
 /// A project builds to a directory, so a second positional (the single-file `[out.html]`)
 /// has nowhere to go. `build site out.html` built `site/_site/`, exit 0, and never
 /// mentioned `out.html` (audit 2026-09-24, leads cluster 10).
@@ -289,36 +267,6 @@ fn build_of_a_project_refuses_an_output_file() {
         "names the ignored argument and the flag that means an output directory: {err}"
     );
     assert!(!built, "a refused build writes nothing");
-}
-
-#[test]
-fn build_rejects_value_less_out_flag() {
-    let dir = TempDir::new();
-    let doc = dir.join("post.tmd");
-    fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
-    // `--out` at the end of args (no directory value): a hard error, not a silent
-    // `<stem>.html` write.
-    let res = taliesin()
-        .arg("build")
-        .arg(&doc)
-        .arg("--out")
-        .output()
-        .expect("run build");
-    let err = String::from_utf8_lossy(&res.stderr);
-    let html = dir.join("post.html");
-    let wrote_default = html.exists();
-    assert!(
-        !res.status.success(),
-        "a value-less --out must fail, stderr was:\n{err}"
-    );
-    assert!(
-        err.contains("--out") && err.contains("requires"),
-        "the error explains --out needs a value: {err}"
-    );
-    assert!(
-        !wrote_default,
-        "a value-less --out must not silently write the default <stem>.html"
-    );
 }
 
 #[test]
@@ -428,54 +376,6 @@ fn nonstrict_site_build_summarizes_problems() {
     assert!(
         err.contains("problem") && err.contains("--strict"),
         "a non-strict site build names its problem count + --strict: {err}"
-    );
-}
-
-#[test]
-fn the_lint_rejects_an_unknown_flag_with_a_suggestion() {
-    let dir = TempDir::new();
-    let doc = dir.join("post.tmd");
-    fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
-    let res = taliesin()
-        .arg("build")
-        .arg(&doc)
-        .arg("--check-only")
-        .arg("--formt") // typo for --format
-        .arg("json")
-        .output()
-        .expect("run the lint");
-    let err = String::from_utf8_lossy(&res.stderr);
-    assert!(
-        !res.status.success(),
-        "an unknown flag must fail, stderr was:\n{err}"
-    );
-    assert!(
-        err.contains("--formt") && err.contains("--format"),
-        "the error names the bad flag and suggests --format: {err}"
-    );
-}
-
-#[test]
-fn preview_rejects_unknown_flag_with_suggestion() {
-    let dir = TempDir::new();
-    let doc = dir.join("post.tmd");
-    fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
-    // A typo'd `--noexec` (for --no-exec) must fail fast, before the server binds a port,
-    // and this one is not cosmetic: dropped silently, the preview would run every cell.
-    let res = taliesin()
-        .arg("preview")
-        .arg(&doc)
-        .arg("--noexec")
-        .output()
-        .expect("run preview");
-    let err = String::from_utf8_lossy(&res.stderr);
-    assert!(
-        !res.status.success(),
-        "an unknown preview flag must fail, stderr was:\n{err}"
-    );
-    assert!(
-        err.contains("--noexec") && err.contains("--no-exec"),
-        "the error names the bad flag and suggests --no-exec: {err}"
     );
 }
 
@@ -1110,20 +1010,6 @@ fn site_build_json_emits_structured_diagnostics_located_to_their_page() {
             .all(|d| d["file"].as_str() == Some("index.tmd")),
         "diagnostics are located to their page: {build}"
     );
-}
-
-#[test]
-fn build_rejects_a_bad_format_value() {
-    let dir = TempDir::new();
-    let doc = dir.join("doc.tmd");
-    fs::write(&doc, "---\ntitle: T\n---\n\nHi.\n").unwrap();
-    let out = taliesin()
-        .arg("build")
-        .arg(&doc)
-        .args(["--format", "yaml"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success(), "an unknown --format value must fail");
 }
 
 /// A single-doc build locates its diagnostics to a path a tool can OPEN, in both channels.

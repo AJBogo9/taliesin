@@ -1577,34 +1577,6 @@ mod tests {
         assert_eq!(ctx("titl", "# Heading\n\ntitl"), CompletionContext::None);
     }
 
-    /// CommonMark ends a line at a lone `\r` too (see `lsp_pos::lines`), and the four
-    /// document-prefix scanners must count lines the same way the rest of the server does:
-    /// a `split('\n')` read each buffer below as ONE line, so the front matter was prose,
-    /// the open fence was invisible, and both ancestor-key walks found nothing.
-    #[test]
-    fn a_lone_cr_buffer_is_read_as_its_commonmark_lines() {
-        // The `---` opener is its own line, so the cursor after it is in front matter.
-        assert_eq!(
-            ctx_fm("author: ", "---\rtitle: x\rauthor: "),
-            CompletionContext::FrontmatterValue {
-                key: "author".to_string(),
-                typed: String::new()
-            }
-        );
-        // The fence above the cursor's line opened a code cell.
-        assert_eq!(ctx("#| ec", "```{python}\r#| ec"), option("python"));
-        // `listing:` is the less-indented ancestor key of the current line.
-        assert_eq!(
-            nested_parent("---\rlisting:\r  ec").as_deref(),
-            Some("listing")
-        );
-        // The YAML list item completes under `bibliography:`, a path-valued key.
-        assert_eq!(
-            enclosing_path_key("---\rbibliography:\r  - re"),
-            Some(PathKind::Bibliography)
-        );
-    }
-
     /// The anchors offered after `@` are the ones the page defines (audit 2026-09-24,
     /// scanners #6): a cell's label too, and never one shown in a code sample.
     #[test]

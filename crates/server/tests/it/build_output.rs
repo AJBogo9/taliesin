@@ -2,7 +2,7 @@
 //! page references copied beside it (single file, `--out`, site, percent-encoded names), and
 //! the sweep of stale output.
 
-use crate::support::{TempDir, taliesin};
+use crate::support::{TempDir, attr, has_element, taliesin};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -101,7 +101,11 @@ fn site_build_externalizes_shared_assets() {
     // guessed at. This is the same rule the page's `/` home link already follows, and it is
     // the reason the 404 cannot simply reuse a page's depth-adjusted hrefs.
     assert!(
-        not_found.contains(&format!("href=\"/_assets/{app_css}\"")),
+        has_element(
+            &not_found,
+            "link",
+            &[("href", &format!("/_assets/{app_css}"))]
+        ),
         "404 links the shared css root-absolutely"
     );
     assert!(
@@ -336,7 +340,11 @@ fn external_inlines_enhancer_registry_before_an_author_script() {
         .find(|n| n.starts_with("app.") && n.ends_with(".js"))
         .unwrap_or_else(|| panic!("no app.<hash>.js in {assets:?}"));
     assert!(
-        index.contains(&format!("<script src=\"_assets/{app_js}\" defer></script>")),
+        has_element(
+            &index,
+            "script",
+            &[("src", &format!("_assets/{app_js}")), ("defer", "")]
+        ),
         "app.js must stay deferred + external alongside the inline registry"
     );
 }
@@ -430,13 +438,28 @@ fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
         .find(|n| n.starts_with("literata-latin-wght-normal"))
         .expect("a roman face");
     assert!(
-        index.contains(&format!(
-            "<link rel=\"preload\" as=\"font\" type=\"font/woff2\" href=\"_assets/{roman}\" crossorigin>"
-        )),
+        has_element(
+            &index,
+            "link",
+            &[
+                ("rel", "preload"),
+                ("as", "font"),
+                ("type", "font/woff2"),
+                ("href", &format!("_assets/{roman}")),
+                ("crossorigin", ""),
+            ]
+        ),
         "a root page must preload the roman face"
     );
     assert!(
-        deep.contains(&format!("href=\"../_assets/{roman}\" crossorigin>")),
+        has_element(
+            &deep,
+            "link",
+            &[
+                ("href", &format!("../_assets/{roman}")),
+                ("crossorigin", "")
+            ]
+        ),
         "a nested page's preload must climb: {deep:.0}"
     );
     // Preload only pays if it starts before the sheet it beats.
@@ -711,17 +734,26 @@ fn stdout_prints_a_full_html_page_and_writes_no_file() {
     assert!(ok, "build --stdout exited non-zero: {stderr}");
     assert!(html.contains("<!DOCTYPE html>"), "a full page: {html:.200}");
     assert!(
-        html.contains("<html lang=\"en\">"),
+        has_element(&html, "html", &[("lang", "en")]),
         "html element: {html:.200}"
     );
     assert!(html.contains("CLI Doc"), "the title is rendered");
     // The block model is present: every emitted block carries these. This is what the
     // retired `blocks` listing existed to show.
-    assert!(html.contains("data-block-id="), "block ids present");
-    assert!(html.contains("data-sourcepos="), "sourcepos present");
+    let values = |name: &str| -> Vec<String> {
+        taliesin_core::render::tags(&html)
+            .filter_map(|t| attr(&t, name))
+            .collect()
+    };
+    assert!(!values("data-block-id").is_empty(), "block ids present");
+    let spans = values("data-sourcepos");
+    assert!(!spans.is_empty(), "sourcepos present");
     assert!(html.contains("A paragraph."), "body content rendered");
     // The heading is on line 5 of the fixture, so a real `L:C-L:C` span reaches the page.
-    assert!(html.contains("5:1-"), "a body block carries its sourcepos");
+    assert!(
+        spans.iter().any(|s| s.starts_with("5:1-")),
+        "a body block carries its sourcepos: {spans:?}"
+    );
 
     // Nothing was written: `--stdout` is the whole output. A default `build` would have
     // left `doc.html` beside the source.

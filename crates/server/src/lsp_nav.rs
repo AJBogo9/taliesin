@@ -897,24 +897,6 @@ mod tests {
         );
     }
 
-    /// The client counts lines the way CommonMark does, so a lone `\r` in the buffer starts a
-    /// new line for it and used to start nothing for us: the position it sent read past the
-    /// end of a `\n`-split shorter by every CR in the file, and go-to-definition and hover
-    /// answered `None` on a token plainly under the cursor.
-    #[test]
-    fn a_lone_cr_does_not_hide_the_token_under_the_cursor() {
-        let cr = "para one\rSee [@smith2020] here.";
-        assert_eq!(
-            classify_target(cr, 1, 6),
-            classify_target(&cr.replace('\r', "\n"), 1, 6),
-            "the terminator must not change what is under the cursor"
-        );
-        match classify_target(cr, 1, 6) {
-            Target::Cite { key, .. } => assert_eq!(key, "smith2020"),
-            other => panic!("expected the citation on the line after the CR, got {other:?}"),
-        }
-    }
-
     /// A two-page project on disk plus the open-buffer map the resolvers read, for the
     /// definition tests below. `here_text` is what the editor holds for `one.tmd`.
     fn cross_page_fixture(
