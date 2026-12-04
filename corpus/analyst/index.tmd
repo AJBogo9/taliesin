@@ -185,7 +185,6 @@ simplest model that can answer the question; @sec-next says what it does not cov
 
 ```{python}
 #| echo: false
-#| include: false
 
 import numpy as np
 from scipy import stats

@@ -167,9 +167,7 @@ pub fn validate_js_reactive_graph(blocks: &[Block]) -> Vec<Warning> {
     //
     // Only a cell that runs on a kernel publishes anything. A display fence (`{bash}`,
     // `{scheme}`, `{c}`) never runs, so its `define` neither defines a name nor switches the
-    // check off. A define in an `include: false` cell still publishes its names: the
-    // `<script type="tali-define">` blob is a side channel, not the cell's visible output,
-    // so hiding the output does not drop it.
+    // check off.
     //
     // Asked through `Block::cells()`, not `b.cell`: a bridge cell inside a `.callout-note`
     // or a `layout-ncol` grid executes and publishes its name at runtime exactly like a

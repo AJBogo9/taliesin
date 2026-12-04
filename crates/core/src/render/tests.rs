@@ -1157,7 +1157,7 @@ fn a_leading_dot_fence_is_display_only_and_never_executes() {
 }
 
 #[test]
-fn echo_and_include_false_hide_source_but_keep_the_cell() {
+fn echo_false_hides_source_but_keeps_the_cell() {
     // echo:false hides the source; the cell stays (so the executor still runs
     // it) and its output (added by the executor) is unaffected.
     let echo = render_document("```{python}\n#| echo: false\nprint(1)\n```\n");
@@ -1165,10 +1165,6 @@ fn echo_and_include_false_hide_source_but_keep_the_cell() {
     assert!(
         b.cell.is_some(),
         "cell metadata must survive so the executor runs it"
-    );
-    assert!(
-        b.cell.as_ref().unwrap().include,
-        "echo:false keeps include true"
     );
     assert!(
         !b.html.contains("print(1)"),
@@ -1181,26 +1177,31 @@ fn echo_and_include_false_hide_source_but_keep_the_cell() {
         b.html
     );
 
-    // include:false hides the source too and flags the cell so the executor
-    // suppresses its output.
-    let inc = render_document("```{python}\n#| include: false\nprint(1)\n```\n");
-    let b = &inc.blocks[0];
-    assert!(b.cell.is_some());
-    assert!(
-        !b.cell.as_ref().unwrap().include,
-        "include:false must be recorded on the cell"
-    );
-    assert!(
-        !b.html.contains("print(1)"),
-        "include:false must hide the source: {}",
-        b.html
-    );
-
     // A plain cell still shows its source.
     let plain = render_document("```{python}\nprint(1)\n```\n");
     assert!(
         strip_tags(&plain.blocks[0].html).contains("print(1)"),
         "default cell shows source"
+    );
+}
+
+/// `echo: false` hides only the SOURCE; the output, and with it the anchor, still renders,
+/// so a labelled figure cell under it stays referenceable and draws no warning.
+#[test]
+fn an_echo_false_figure_cell_still_registers_its_anchor() {
+    let doc = render_document(
+        "```{python}\n#| label: fig-quiet\n#| fig-cap: Source hidden\n#| echo: false\nplot(1)\n\
+         ```\n\nSee @fig-quiet.\n",
+    );
+    let body: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
+    assert!(
+        body.contains("href=\"#fig-quiet\"") && body.contains("Figure&nbsp;1"),
+        "an `echo: false` figure must stay referenceable: {body}"
+    );
+    assert!(
+        !doc.warnings.iter().any(|w| w.message.contains("cross-referenc")),
+        "{:?}",
+        doc.warnings
     );
 }
 
@@ -2317,7 +2318,7 @@ fn a_trailing_yaml_comment_on_a_cell_option_is_a_comment() {
         "echo",
         true
     ));
-    assert!(!cell_flag_or("#| include: no # x\n1", "include", true));
+    assert!(!cell_flag_or("#| echo: no # x\n1", "echo", true));
     assert_eq!(
         cell_option("#| label: fig-a  # the scatter\n1", "label"),
         Some("fig-a")

@@ -80,7 +80,7 @@ pub(super) fn cell_flag_or(literal: &str, key: &str, default: bool) -> bool {
     }
 }
 
-/// A code cell whose source is suppressed (`#| echo: false` / `#| include: false`)
+/// A code cell whose source is suppressed (`#| echo: false`)
 /// still needs a block in the list so the executor runs it and the output can be
 /// placed after it; render it as an empty hidden marker carrying the data attrs.
 pub(super) fn hidden_cell(attrs: &str) -> String {

@@ -26,10 +26,6 @@ pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
         ("true", "Show the cell's source."),
         ("false", "Hide the cell's source."),
     ]),
-    Term::new("include", "Include the cell's output.").with_values(&[
-        ("true", "Include the cell's output."),
-        ("false", "Run the cell but show nothing."),
-    ]),
     Term::new(
         "cache",
         "Persist the cell's output in `_freeze/` (no effect on a `{js}` cell).",
@@ -63,9 +59,9 @@ const CLIENT_ONLY: &[&str] = &["name", "viewof", "input"];
 
 /// Options a client-language cell never reads, so each is inert on one. A running client
 /// cell hands its source to the browser before the `echo` check, and the Figure and Table
-/// arms read only `include` for a non-kernel language. `include` is NOT here: it hides a
-/// `lst-`/`tbl-` cell of any language. (`echo` on a listing is inert in every language, and
-/// a client table cell never runs, so each has its own reason in `inert_option_message`.)
+/// arms read no option for a non-kernel language. (`echo` on a listing is inert in every
+/// language, and a client table cell never runs, so each has its own reason in
+/// `inert_option_message`.)
 /// `cache` has a rule of its own: it keys `_freeze/`, which only a cell a kernel runs reaches.
 const NOT_ON_CLIENT: &[&str] = &["echo"];
 
@@ -205,20 +201,19 @@ fn inert_option_message(
     }
     if key == "echo" {
         match role {
-            // The Listing arm reads only `include`, whatever the language.
+            // The Listing arm never reads `echo`, whatever the language.
             Some(CellRole::Listing { .. }) => {
                 return Some(
-                    "`echo` has no effect on a listing: a listing always shows its source \
-                     (`include: false` hides it)"
+                    "`echo` has no effect on a listing: a listing always shows its source"
                         .to_string(),
                 );
             }
             // The Table arm runs, and reads `echo` for, only a kernel language. A client
-            // table cell keeps its source instead, which only `include: false` hides.
+            // table cell keeps its source instead.
             Some(CellRole::Table { .. }) if client => {
                 return Some(format!(
                     "`echo` has no effect on a `{{{lang}}}` table cell: it never runs, so it \
-                     always shows its source (`include: false` hides it)"
+                     always shows its source"
                 ));
             }
             _ => {}
@@ -390,7 +385,7 @@ mod tests {
 
     #[test]
     fn recognized_cell_options_are_silent() {
-        let py = "#| echo: false\n#| include: false\n#| cache: false\n#| label: fig-x\n\
+        let py = "#| echo: false\n#| cache: false\n#| label: fig-x\n\
                   #| fig-cap: A\n#| code-fold: true\n#| code-summary: S\n";
         assert!(
             validate_cell_options(py, "python", None, 1, None).is_empty(),
@@ -401,7 +396,7 @@ mod tests {
             validate_cell_options(reactive, "js", None, 1, None).is_empty(),
             "every reactive key acts on a running {{js}} cell"
         );
-        let lst = "//| label: lst-x\n//| lst-cap: A\n//| include: false\n//| code-fold: true\n";
+        let lst = "//| label: lst-x\n//| lst-cap: A\n//| code-fold: true\n";
         assert!(
             validate_cell_options(lst, "js", Some(&listing()), 1, None).is_empty(),
             "every key acts on a {{js}} listing"
@@ -409,7 +404,7 @@ mod tests {
     }
 
     /// `echo` and `cache` are never read for a client-language cell: the Figure and Table
-    /// arms read only `include` for a non-kernel language, the plain arm hands the source to
+    /// arms read no option for a non-kernel language, the plain arm hands the source to
     /// the browser before the echo check, and `cache` keys `_freeze/`, which only a kernel
     /// cell reaches.
     #[test]
@@ -441,7 +436,7 @@ mod tests {
             && w.severity == crate::render::Severity::Warning));
     }
 
-    /// The Listing arm reads only `include`, for every language, so `echo` on a listing is
+    /// The Listing arm never reads `echo`, in any language, so `echo` on a listing is
     /// inert whether the cell is `{js}`, `{python}` or a display fence. The reason names the
     /// listing, not the language, because the language is not why.
     #[test]
@@ -458,8 +453,7 @@ mod tests {
             assert_eq!(
                 got,
                 [(
-                    "`echo` has no effect on a listing: a listing always shows its source \
-                     (`include: false` hides it)",
+                    "`echo` has no effect on a listing: a listing always shows its source",
                     Some(3)
                 )],
                 "for {{{lang}}}"
@@ -468,7 +462,7 @@ mod tests {
     }
 
     /// The Table arm reads `echo` only for a kernel language. A `{js}` table cell never
-    /// runs there: it keeps its source, which only `include: false` hides, so the reason is
+    /// runs there: it keeps its source, so the reason is
     /// the table's, not the running cell's.
     #[test]
     fn echo_on_a_js_table_cell_warns_with_the_table_reason() {
@@ -484,7 +478,7 @@ mod tests {
             got,
             [(
                 "`echo` has no effect on a `{js}` table cell: it never runs, so it always shows \
-                 its source (`include: false` hides it)",
+                 its source",
                 Some(3)
             )]
         );
@@ -527,15 +521,6 @@ mod tests {
                 "for {{{lang}}}"
             );
         }
-    }
-
-    /// A deliberate false negative. `include` on a plain `{js}` cell is inert (the plain
-    /// client arm never reads it), but it acts on a `{js}` listing or table cell, and the
-    /// validator stays silent on the plain case rather than re-derive each arm's reading.
-    /// `include_false_hides_a_js_listing_and_is_not_reported` pins the case where it acts.
-    #[test]
-    fn include_on_a_plain_client_cell_is_a_deliberate_false_negative() {
-        assert!(validate_cell_options("//| include: false\n", "js", None, 1, None).is_empty());
     }
 
     /// The language half of the rule is the one question completion asks too (a cell is

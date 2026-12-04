@@ -735,10 +735,7 @@ fn failure_reason(failure: exec::Failure) -> &'static str {
 
 /// The "cell error" diagnostics (build-only additions over `check`'s superset), in document
 /// order: each failed cell's own sentence, for the console and for `--format json` alike.
-///
-/// A hidden (`#| include: false`) cell's failure is counted but not repeated here: the
-/// executor already reported it, located, with what the cell raised. The executor says which
-/// cells failed ([`exec::Executor::take_failures`]); reading it back out of the HTML was
+/// The executor says which cells failed ([`exec::Executor::take_failures`]); reading it back out of the HTML was
 /// spoofable by a cell that merely printed the error markup (audit exec #11).
 fn cell_error_diagnostics(
     failures: &[exec::CellFailure],
@@ -746,7 +743,6 @@ fn cell_error_diagnostics(
 ) -> Vec<crate::lint::Diagnostic> {
     failures
         .iter()
-        .filter(|f| !f.hidden)
         .map(|f| {
             crate::lint::Diagnostic::new(
                 page_label.to_string(),
@@ -3770,7 +3766,6 @@ mod build_diag_tests {
             sourcepos: "7:1-9:3".into(),
             source_file: None,
             failure: f,
-            hidden: false,
         };
         let unavailable = failure(crate::exec::Failure::NotRun(
             crate::exec::NOT_RUN_UNAVAILABLE,
@@ -3821,7 +3816,6 @@ mod build_diag_tests {
                 figure: None,
                 table: None,
                 echo: true,
-                include: true,
                 cache: true,
                 js: JsOpts::default(),
             })

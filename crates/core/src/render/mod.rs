@@ -726,7 +726,6 @@ fn render_internal_impl(
                             figure: None,
                             table: None,
                             echo: cell_flag_or(&cb.literal, "echo", true),
-                            include: cell_flag_or(&cb.literal, "include", true),
                             cache: cell_flag_or(&cb.literal, "cache", exec_cache),
                             js,
                         }
@@ -917,19 +916,16 @@ fn render_internal_impl(
             let code = cell.as_ref().map(|c| c.code.clone()).unwrap_or_default();
             match role {
                 CellRole::Figure { anchor, caption } => {
-                    // Register from what will EXIST, like the `Listing` arm below — not
-                    // from what the label declares. A figure materializes only when it is
-                    // emitted here at render time (`{js}`) OR the cell executes
-                    // against the kernel with its output kept (`include: true`);
-                    // `include: false` drops that output block outright (`exec.rs`).
+                    // Register from what will EXIST, not from what the label declares. A
+                    // figure materializes only when it is emitted here at render time
+                    // (`{js}`) OR the cell executes against the kernel.
                     //
                     // Any OTHER lang — `{bash}`, `{sql}`, `{julia}`, … — is neither
-                    // emitted here nor executed, so it has no figure for ANY value of
-                    // `include`. Registering an anchor + burning a number for one would
+                    // emitted here nor executed, so it has no figure. Registering an
+                    // anchor + burning a number for one would
                     // point `@fig-x` at a "Figure N" no element carries and shift every
                     // later figure down by one. `executes_to_kernel` is the canonical
                     // executable set (the executor picks its cells by it too).
-                    let include = cell.as_ref().is_none_or(|c| c.include);
                     // Under `--no-exec` a client-side figure (`{js}`) no longer
                     // materializes, so it must not burn a figure number or register an
                     // anchor — the same reasoning the comment above gives for
@@ -937,34 +933,19 @@ fn render_internal_impl(
                     // float). It falls through to the keeps-its-source arm below and warns
                     // like any other non-executing labelled cell.
                     let emitted_at_render_time = is_client_lang(&lang) && !no_exec_in_force();
-                    if !(emitted_at_render_time || (executes_to_kernel(&lang) && include)) {
+                    if !(emitted_at_render_time || executes_to_kernel(&lang)) {
                         if let Some(a) = anchor {
-                            warnings.push(if include {
-                                unreferenceable_nonexec_label(
-                                    "figure",
-                                    a,
-                                    &lang,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            } else {
-                                unreferenceable_hidden_label(
-                                    "figure",
-                                    a,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            });
+                            warnings.push(unreferenceable_nonexec_label(
+                                "figure",
+                                a,
+                                &lang,
+                                source_file.clone(),
+                                src_line,
+                            ));
                         }
-                        // A visible non-executable cell keeps its source (the author wants
-                        // to show the code), just not wrapped as a numbered figure. An
-                        // `include: false` cell still RUNS (if executable) but its output
-                        // is dropped, so hide the source.
-                        if include {
-                            emit(node, &attrs, &mut html);
-                        } else {
-                            html.push_str(&hidden_cell(&attrs));
-                        }
+                        // A non-executable cell keeps its source (the author wants to show
+                        // the code), just not wrapped as a numbered figure.
+                        emit(node, &attrs, &mut html);
                     } else {
                         fig_count += 1;
                         let fig_num = fig_count.to_string();
@@ -1003,8 +984,6 @@ fn render_internal_impl(
                                 }
                                 // `echo: false` hides the code but keeps the figure
                                 // tagging, so the executed output still becomes Figure N.
-                                // (`include: false` never reaches here — it is handled
-                                // above, where the figure is known not to materialize.)
                                 if cell.as_ref().is_some_and(|c| !c.echo) {
                                     html.push_str(&hidden_cell(&attrs));
                                 } else {
@@ -1019,33 +998,28 @@ fn render_internal_impl(
                     caption,
                     fold,
                 } => {
-                    // A listing exists to show source, so only `include: false`
-                    // (hide everything) suppresses it.
-                    if cell.as_ref().is_some_and(|c| !c.include) {
-                        html.push_str(&hidden_cell(&attrs));
-                    } else {
-                        lst_count += 1;
-                        let lst_num = lst_count.to_string();
-                        if let Some(a) = anchor {
-                            register_xref(
-                                &mut xref_registry,
-                                &mut warnings,
-                                a,
-                                lst_num.clone(),
-                                source_file.as_deref(),
-                                src_line as u32,
-                            );
-                        }
-                        html.push_str(&emit_code_listing(
-                            &code,
-                            &lang,
-                            anchor.as_deref(),
-                            caption.as_deref(),
-                            fold.as_ref(),
-                            &attrs,
-                            &lst_num,
-                        ));
+                    // A listing exists to show source, so it always shows it.
+                    lst_count += 1;
+                    let lst_num = lst_count.to_string();
+                    if let Some(a) = anchor {
+                        register_xref(
+                            &mut xref_registry,
+                            &mut warnings,
+                            a,
+                            lst_num.clone(),
+                            source_file.as_deref(),
+                            src_line as u32,
+                        );
                     }
+                    html.push_str(&emit_code_listing(
+                        &code,
+                        &lang,
+                        anchor.as_deref(),
+                        caption.as_deref(),
+                        fold.as_ref(),
+                        &attrs,
+                        &lst_num,
+                    ));
                 }
                 CellRole::Table { anchor, caption } => {
                     // The table is the cell's executed output (e.g. a pandas
@@ -1056,12 +1030,11 @@ fn render_internal_impl(
                     //
                     // A table has no render-time emission path at all — unlike a figure,
                     // which `{js}` can produce here — so it materializes ONLY when
-                    // the cell executes against the kernel with its output kept. `include: false`
-                    // or a non-executable lang (`{bash}`, `{sql}`, …) means no `<table>`
-                    // and no anchor; leaving `c.table` unset is what keeps
-                    // `apply_table_captions` from numbering and registering a phantom.
-                    let include = cell.as_ref().is_none_or(|c| c.include);
-                    if executes_to_kernel(&lang) && include {
+                    // the cell executes against the kernel. A non-executable lang (`{bash}`,
+                    // `{sql}`, …) means no `<table>` and no anchor; leaving `c.table` unset
+                    // is what keeps `apply_table_captions` from numbering and registering a
+                    // phantom.
+                    if executes_to_kernel(&lang) {
                         if let Some(c) = cell.as_mut() {
                             c.table = Some(CellTable {
                                 anchor: anchor.clone(),
@@ -1077,30 +1050,16 @@ fn render_internal_impl(
                         }
                     } else {
                         if let Some(a) = anchor {
-                            warnings.push(if include {
-                                unreferenceable_nonexec_label(
-                                    "table",
-                                    a,
-                                    &lang,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            } else {
-                                unreferenceable_hidden_label(
-                                    "table",
-                                    a,
-                                    source_file.clone(),
-                                    src_line,
-                                )
-                            });
+                            warnings.push(unreferenceable_nonexec_label(
+                                "table",
+                                a,
+                                &lang,
+                                source_file.clone(),
+                                src_line,
+                            ));
                         }
-                        // A visible non-executable cell keeps its source; an
-                        // `include: false` cell hides it (the executor drops the output).
-                        if include {
-                            emit(node, &attrs, &mut html);
-                        } else {
-                            html.push_str(&hidden_cell(&attrs));
-                        }
+                        // A non-executable cell keeps its source.
+                        emit(node, &attrs, &mut html);
                     }
                 }
             }
@@ -1119,9 +1078,9 @@ fn render_internal_impl(
                 // browser (no Observable runtime).
                 html.push_str(&emit_client_cell(&c.code, &id, &c.js, &attrs));
             }
-        } else if cell.as_ref().is_some_and(|c| !c.echo || !c.include) {
-            // `echo: false` / `include: false`: keep the block so the executor still
-            // runs it, but hide its source.
+        } else if cell.as_ref().is_some_and(|c| !c.echo) {
+            // `echo: false`: keep the block so the executor still runs it, but hide its
+            // source.
             html.push_str(&hidden_cell(&attrs));
         } else if h_attr.is_some() {
             // Heading with a Pandoc attribute: render it, then drop the trailing
@@ -2315,28 +2274,9 @@ pub fn sourcepos_start_line(sp: &str) -> Option<u32> {
     sp.split(':').next()?.parse::<u32>().ok().filter(|&l| l > 0)
 }
 
-/// A labelled cell whose output the executor will never emit (`#| include: false`) has
-/// nothing to carry its anchor, so the label is unreachable. Warn at the cell rather than
-/// at the reference site: its own "broken cross-reference: @fig-x"
-/// reads as a lie to an author looking straight at the `label: fig-x` they wrote, and an
-/// unreferenced one would otherwise die silently. `kind` names the construct ("figure",
-/// "table") so the message says which label it means.
-fn unreferenceable_hidden_label(
-    kind: &str,
-    anchor: &str,
-    file: Option<String>,
-    line: usize,
-) -> Warning {
-    Warning::new(format!(
-        "{kind} label \u{201c}{anchor}\u{201d} cannot be cross-referenced: `include: false` drops \
-         the cell's output, so nothing carries the anchor and `@{anchor}` won't resolve"
-    ))
-    .at(file, line as u32)
-}
-
 /// A labelled figure/table cell whose language Taliesin never runs (`{bash}`, `{sql}`,
-/// `{julia}`, …) can't produce the output the label points at. Unlike the `include:
-/// false` case, the source still shows; the label just cannot resolve, so say why (a
+/// `{julia}`, …) can't produce the output the label points at. The source still shows;
+/// the label just cannot resolve, so say why (a
 /// listing label `lst-*` would work, since a listing IS the source).
 fn unreferenceable_nonexec_label(
     kind: &str,

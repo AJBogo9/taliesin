@@ -181,7 +181,15 @@ resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `feature
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
 2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04), cross-page references
 (cut 2026-12-04), Mermaid diagrams (cut 2026-12-04), subtitles and page authors (cut
-2026-12-04) and the `hero:` banner (cut 2026-12-04).
+2026-12-04), the `hero:` banner (cut 2026-12-04) and `#| include` (cut 2026-12-04).
+
+- **2026-12-04 the `#| include` cell option was cut** (owner ruling 2026-12-04: build the
+  smallest product; no branch of the blog sets it). It is an unknown cell option. A setup cell
+  that prints nothing hides with `#| echo: false`, and a cell with output the reader should not
+  see does not belong on the page. Gone with it: the hidden-cell branches of the figure, table
+  and listing arms, `unreferenceable_hidden_label`, the executor's hidden-failure diagnostic,
+  the bridge-only `_freeze` entries and their `:hidden` key, and `Output::Bridge` (the `define()`
+  blob is ordinary rich output again). **Do not re-add a run-but-hide-everything option.**
 
 - **2026-12-04 the `hero:` banner was cut** (owner ruling 2026-12-04: build the smallest
   product; the blog's home page dropped its `hero:` on 2026-10-29 and no branch sets one). `hero:`

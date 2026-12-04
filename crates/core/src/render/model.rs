@@ -50,9 +50,6 @@ pub struct Cell {
     pub table: Option<CellTable>,
     /// `#| echo: false` hides the source (the cell still runs, output still shows).
     pub echo: bool,
-    /// `#| include: false` hides both source and output, but the cell still runs
-    /// (so downstream cells see its kernel state).
-    pub include: bool,
     /// `#| cache: false` opts this cell out of the persistent execution cache: it
     /// always re-executes and its output is never written to `_freeze/`. The escape
     /// hatch for non-deterministic cells (RNG/time/network) whose output shouldn't

@@ -2764,7 +2764,6 @@ mod project_tests {
                 figure: None,
                 table: None,
                 echo: true,
-                include: true,
                 cache: true,
                 js: Default::default(),
             }),
@@ -3000,10 +2999,6 @@ mod project_tests {
         // A non-executing fenced block is not a cell at all.
         assert!(is_cell_free(&render(
             "---\ntitle: T\n---\n\n```python\nprint(1)\n```\n"
-        )));
-        // A hidden cell still runs, so it still needs the lane that can run it.
-        assert!(!is_cell_free(&render(
-            "---\ntitle: T\n---\n\n```{python}\n#| include: false\nprint(1)\n```\n"
         )));
         // A cell a `:::` container folded away runs too (item 210), and asking `b.cell`
         // alone here does not see it. Found by hand, not by this suite: the first build

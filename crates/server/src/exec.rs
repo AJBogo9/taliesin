@@ -175,8 +175,6 @@ struct CellRef {
     figure: Option<CellFigure>,
     /// When set, the cell's executed `<table>` gets a numbered caption + `#tbl-` id.
     table: Option<CellTable>,
-    /// `#| include: false`: run the cell (for downstream state) but emit no output.
-    include: bool,
     /// `#| cache: false`: never restore from / persist to the disk cache; always
     /// re-executes (the escape hatch for non-deterministic cells).
     cache: bool,
@@ -270,14 +268,7 @@ pub(crate) enum Failure {
 #[derive(Clone, Debug, Default)]
 struct CellOut {
     html: String,
-    /// The cell's `define(...)` blobs alone ([`crate::kernel::Output::Bridge`]), rendered.
-    /// Part of `html` too; kept apart because it is the one part of the output that
-    /// `#| include: false` keeps, since it is a side channel to `{js}` cells, not output.
-    bridge: String,
     failure: Option<Failure>,
-    /// The interpreter's `ename: evalue` when the cell raised, for the one place that has
-    /// to say it in words: a hidden cell's diagnostic, since its traceback is not on the page.
-    raised: Option<String>,
 }
 
 impl CellOut {
@@ -296,36 +287,6 @@ impl CellOut {
         }
     }
 
-    /// What a cell restored from `_freeze` holds. A hidden (`include: false`) cell stores
-    /// only its bridge (see [`freeze_key`]), which is the only part of its output it shows.
-    fn restored(cell: &CellRef, value: String) -> Self {
-        match cell.include {
-            true => CellOut::ok(value),
-            false => CellOut {
-                bridge: value,
-                ..CellOut::default()
-            },
-        }
-    }
-
-    /// What a cell stores in `_freeze`: its output, or for a hidden cell only its bridge.
-    fn stored(&self, cell: &CellRef) -> String {
-        match cell.include {
-            true => self.html.clone(),
-            false => self.bridge.clone(),
-        }
-    }
-}
-
-/// The `_freeze` key a cell's output is stored under: its cumulative key, suffixed for a
-/// hidden (`#| include: false`) cell, which stores only its define bridge. The suffix keeps
-/// the two shapes apart, since the cumulative key strips cell options: toggling `include`
-/// on unchanged code would otherwise restore one shape where the other is expected.
-fn freeze_key(cell: &CellRef, hash: &str) -> String {
-    match cell.include {
-        true => hash.to_string(),
-        false => format!("{hash}:hidden"),
-    }
 }
 
 /// A cell of the last run that failed, located, for the build to report and count.
@@ -334,10 +295,6 @@ pub(crate) struct CellFailure {
     pub sourcepos: String,
     pub source_file: Option<String>,
     pub failure: Failure,
-    /// A `#| include: false` cell: its output (the traceback) is not on the page, so the
-    /// executor has already said so as a located error diagnostic, which the build must
-    /// count but not repeat.
-    pub hidden: bool,
 }
 
 /// How one run split between replay and re-execution, so the caller can print one legible
@@ -575,27 +532,6 @@ impl Executor {
             });
     }
 
-    /// A failed `#| include: false` cell drops its output by design, and with it the only
-    /// place the failure showed: the page, the console, `--strict` and the JSON all said
-    /// nothing while every later cell ran without its state (audit E4). So it becomes a
-    /// located, error-severity diagnostic at the cell, in the same channel as the other
-    /// execution-only defects.
-    fn hidden_failure(&mut self, cell: &CellRef, failure: Failure, raised: Option<&str>) {
-        let what = match failure {
-            Failure::Raised => format!("raised {}", raised.unwrap_or("an uncaught exception")),
-            Failure::NotRun(kind) => format!("did not complete ({kind})"),
-            Failure::Truncated => "had its output cut at an output cap".to_string(),
-        };
-        let message = format!(
-            "the `#| include: false` cell {what}; its output is hidden, so the page does not \
-             show this, and the cells after it ran without its state"
-        );
-        self.warn_at(
-            cell,
-            render::Warning::new(message).severity(render::Severity::Error),
-        );
-    }
-
     /// Drain the cells the last [`Executor::run`] saw fail (see [`Failure`]), in document
     /// order. This, not the output HTML, is what a build counts as a cell error.
     pub(crate) fn take_failures(&mut self) -> Vec<CellFailure> {
@@ -711,7 +647,6 @@ impl Executor {
                         source_file: cell_block.source_file.clone(),
                         figure: c.figure.clone(),
                         table: c.table.clone(),
-                        include: c.include,
                         cache: c.cache,
                         out,
                     });
@@ -738,30 +673,9 @@ impl Executor {
                     sourcepos: cell.sourcepos.clone(),
                     source_file: cell.source_file.clone(),
                     failure,
-                    hidden: !cell.include,
                 });
-                if !cell.include {
-                    self.hidden_failure(cell, failure, out.raised.as_deref());
-                }
             }
             let inner = &out.html;
-            // `include: false` cells run (above) for their kernel-state side
-            // effects but contribute no visible output. Their define bridge is not
-            // output, so it goes out in a `hidden` block (or the container's slot).
-            if !cell.include {
-                if !out.bridge.is_empty() {
-                    match &cell.out {
-                        OutTarget::Sibling => {
-                            output_blocks.insert(cell.block_index, bridge_block(cell, &out.bridge));
-                        }
-                        OutTarget::Slot(id) => slot_fills
-                            .entry(cell.block_index)
-                            .or_default()
-                            .push((id.clone(), out.bridge.clone())),
-                    }
-                }
-                continue;
-            }
             if inner.trim().is_empty() {
                 // A labelled figure/table cell that ran but emitted nothing left a
                 // dead `@fig-`/`@tbl-` anchor render already committed to — only
@@ -847,7 +761,7 @@ impl Executor {
                 && cells[i].cache
                 && self
                     .freeze
-                    .get(&freeze_key(&cells[i], &hashes[i]))
+                    .get(&hashes[i])
                     .is_some()
         };
         let ran: Vec<String> = self.state.ran.iter().map(|r| r.hash.clone()).collect();
@@ -931,8 +845,8 @@ impl Executor {
             .collect();
         let tail: Vec<CellOut> = (run_end..cells.len())
             .map(|i| {
-                let value = self.freeze.get(&freeze_key(&cells[i], &hashes[i]));
-                CellOut::restored(&cells[i], value.unwrap_or_default().to_string())
+                let value = self.freeze.get(&hashes[i]);
+                CellOut::ok(value.unwrap_or_default().to_string())
             })
             .collect();
 
@@ -964,13 +878,13 @@ impl Executor {
                     // as an error AND uncacheable, so the diagnostic is never persisted.)
                     let cached = if !force && cell.cache {
                         self.freeze
-                            .get(&freeze_key(cell, &hashes[i]))
+                            .get(&hashes[i])
                             .map(str::to_string)
                     } else {
                         None
                     };
                     outputs.push(match cached {
-                        Some(value) => CellOut::restored(cell, value),
+                        Some(value) => CellOut::ok(value),
                         None => CellOut::failed(
                             kernel_unavailable_html(self.state.last_error.as_deref()),
                             Failure::NotRun(NOT_RUN_UNAVAILABLE),
@@ -1109,8 +1023,8 @@ impl Executor {
                 }
                 if cells[i].cache && outputs[i].failure.is_none() {
                     self.freeze.put(
-                        freeze_key(&cells[i], &hashes[i]),
-                        outputs[i].stored(&cells[i]),
+                        hashes[i].clone(),
+                        outputs[i].html.clone(),
                     );
                 }
             }
@@ -1396,27 +1310,10 @@ impl Executor {
         match result {
             Ok(outs) => {
                 let failure = failure_of(&outs);
-                let bridge: Vec<_> = outs
-                    .list()
-                    .iter()
-                    .filter(|o| matches!(o, crate::kernel::Output::Bridge(_)))
-                    .cloned()
-                    .collect();
-                let raised = outs.list().iter().find_map(|o| match o {
-                    crate::kernel::Output::Error {
-                        ename,
-                        evalue,
-                        not_run: None,
-                        ..
-                    } => Some(format!("{ename}: {evalue}")),
-                    _ => None,
-                });
                 let outs: Vec<_> = outs.into_vec().iter().map(|o| paths.apply(o)).collect();
                 CellOut {
                     html: render_outputs(&outs),
-                    bridge: render_outputs(&bridge),
                     failure,
-                    raised,
                 }
             }
             Err(e) => {
@@ -1662,13 +1559,11 @@ pub(crate) fn execution_error_html(err: &str) -> String {
 /// build/serve warning naming the anchor so the author can drop the label or make the
 /// cell emit output.
 ///
-/// Deliberately narrow: `include: false` is excluded (that output is *meant* to be
-/// dropped, and render already warns the label is unreachable via
-/// `unreferenceable_hidden_label`); a kernel-unavailable cell is excluded implicitly,
+/// Deliberately narrow: a kernel-unavailable cell is excluded implicitly,
 /// its `inner` being the non-empty "kernel unavailable" diagnostic rather than empty;
 /// and an unlabelled empty cell (`x = 1`) is normal, not a phantom.
 fn empty_labelled_float_warning(cell: &CellRef, inner: &str) -> Option<String> {
-    if !cell.include || !inner.trim().is_empty() {
+    if !inner.trim().is_empty() {
         return None;
     }
     let (kind, anchor) = cell
@@ -1743,23 +1638,14 @@ fn output_inner(cell: &CellRef, inner: &str) -> String {
 }
 
 fn output_block(cell: &CellRef, inner: &str) -> Block {
-    wrapped_output(cell, &output_inner(cell, inner), "")
-}
-
-/// The block a hidden (`#| include: false`) cell's define bridge goes out in: `hidden`, so
-/// it shows nothing, while `{js}` cells still find its `tali-define` script element.
-fn bridge_block(cell: &CellRef, bridge: &str) -> Block {
-    wrapped_output(cell, bridge, " hidden")
-}
-
-fn wrapped_output(cell: &CellRef, inner: &str, extra: &str) -> Block {
+    let inner = output_inner(cell, inner);
     let id = format!("{}-out", cell.id);
     let source_file_attr = match &cell.source_file {
         Some(f) => format!(" data-source-file=\"{}\"", esc(f)),
         None => String::new(),
     };
     let html = format!(
-        "<div class=\"tali-output\"{extra} data-block-id=\"{id}\" data-sourcepos=\"{}\"{source_file_attr}>{inner}</div>",
+        "<div class=\"tali-output\" data-block-id=\"{id}\" data-sourcepos=\"{}\"{source_file_attr}>{inner}</div>",
         cell.sourcepos
     );
     Block {
@@ -1971,7 +1857,6 @@ mod tests {
             source_file: None,
             figure: None,
             table: None,
-            include: true,
             cache: true,
             out: OutTarget::Sibling,
         }
@@ -2015,8 +1900,7 @@ mod tests {
 
     /// The warning is precisely scoped to the phantom, so none of the everyday cases
     /// speak: a figure that DID emit output (the common path), an unlabelled cell that
-    /// happens to print nothing (`x = 1`), and an `include: false` cell (its output is
-    /// meant to be dropped, and render already warned the label is unreachable).
+    /// happens to print nothing (`x = 1`).
     #[test]
     fn empty_output_warning_stays_silent_off_the_phantom_path() {
         let mut fig = cell("fig-real");
@@ -2035,17 +1919,6 @@ mod tests {
             "an unlabelled empty cell is normal, not a phantom"
         );
 
-        let mut hidden = cell("fig-hidden");
-        hidden.include = false;
-        hidden.figure = Some(CellFigure {
-            anchor: Some("fig-hidden".into()),
-            caption: None,
-            number: "1".into(),
-        });
-        assert!(
-            empty_labelled_float_warning(&hidden, "").is_none(),
-            "include: false drops output by design (render already warned)"
-        );
     }
 
     fn python_cell_block(id: &str) -> Block {
@@ -2060,7 +1933,6 @@ mod tests {
                 figure: None,
                 table: None,
                 echo: true,
-                include: true,
                 cache: true,
                 js: Default::default(),
             }),
@@ -2321,60 +2193,6 @@ mod tests {
             after,
             "the restarted kernel's output was stamped with the pre-install digest"
         );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// `#| include: false` hides a cell's output, but the `define(...)` bridge is not output:
-    /// it is how Python state reaches `{js}` cells, and the guide recommends `include: false`
-    /// for exactly such setup cells. The whole output used to be dropped, blob included, so
-    /// a hidden `define(x=1)` left every `{js}` cell reading `x` with `undefined`. The blob
-    /// now survives in a `hidden` output block, the cell's visible output does not, and the
-    /// same holds when the cell is restored from `_freeze` instead of run.
-    #[test]
-    fn a_hidden_cells_define_bridge_survives_include_false() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise the define bridge; this run did not."
-            );
-            return;
-        }
-        if std::env::var_os("TALIESIN_NO_CACHE").is_some() {
-            eprintln!("SKIPPED: TALIESIN_NO_CACHE disables the freeze cache this test reads.");
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("tali-hiddendefine-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let page = dir.join("page.json");
-        let mut hidden = python_cell_block_with("h-1", "print('SECRET' + '-SETUP')\ndefine(x=41)");
-        if let Some(c) = hidden.cell.as_mut() {
-            c.include = false;
-        }
-        let blocks = vec![hidden, python_cell_block_with("h-2", "print('after')")];
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        for pass in ["executed", "restored from _freeze"] {
-            let mut ex = Executor::with_freeze(page.clone());
-            let out = rt.block_on(ex.run(blocks.clone()));
-            if ex.diagnostic().is_some() {
-                let _ = std::fs::remove_dir_all(&dir);
-                return; // no working python kernel here
-            }
-            let html: String = out.iter().map(|b| b.html.as_str()).collect();
-            let bridge = out.iter().find(|b| b.id == "h-1-out").unwrap_or_else(|| {
-                panic!("({pass}) the hidden cell's define blob was dropped: {html}")
-            });
-            assert!(
-                bridge.html.contains("<script type=\"tali-define\">")
-                    && bridge.html.contains("\"x\"")
-                    && bridge.html.contains(" hidden"),
-                "({pass}) the bridge block must carry the blob and stay hidden: {}",
-                bridge.html
-            );
-            assert!(
-                !html.contains("SECRET-SETUP"),
-                "({pass}) include: false published the cell's visible output: {html}"
-            );
-        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -4026,7 +3844,7 @@ mod tests {
         let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAFUlEQVR4nGM8ISfHwMDAwMDAxAADABMuAQhqwGVhAAAAAElFTkSuQmCC";
         let cached = format!("<img class=\"tali-fig tali-fig-light\" alt=\"\" src=\"{png}\">");
         let c = cell("fig");
-        let replayed = CellOut::restored(&c, cached.clone());
+        let replayed = CellOut::ok(cached.clone());
         let sized = format!(
             "<img class=\"tali-fig tali-fig-light\" alt=\"\" src=\"{png}\" width=\"3\" height=\"2\">"
         );
@@ -4036,6 +3854,6 @@ mod tests {
         );
         assert_eq!(output_inner(&c, &replayed.html), sized, "slot path");
         // What is stored stays what the kernel returned: the sizes are added on the way out.
-        assert_eq!(replayed.stored(&c), cached);
+        assert_eq!(replayed.html, cached);
     }
 }

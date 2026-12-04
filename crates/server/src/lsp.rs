@@ -3380,7 +3380,7 @@ mod tests {
             assert!(!js.iter().any(|l| l == key), "`{key}` on {{js}}: {js:?}");
         }
         let python = offered(7);
-        for key in ["echo", "cache", "include", "label"] {
+        for key in ["echo", "cache", "label"] {
             assert!(
                 python.iter().any(|l| l == key),
                 "`{key}` on {{python}}: {python:?}"
@@ -3412,7 +3412,7 @@ mod tests {
             !repeated.iter().any(|l| l == "echo"),
             "echo set above: {repeated:?}"
         );
-        assert!(repeated.iter().any(|l| l == "include"), "{repeated:?}");
+        assert!(repeated.iter().any(|l| l == "label"), "{repeated:?}");
         // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
         let bash = offered(19);
         assert!(

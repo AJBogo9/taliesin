@@ -316,27 +316,6 @@ fn a_define_in_a_display_fence_neither_defines_nor_suppresses() {
     }
 }
 
-/// The define bridge is a side channel, not visible output: the `<script type="tali-define">`
-/// blob survives `include: false`, so a define in an `include: false` cell still publishes
-/// its names. A keyword call defines them, so a typo beside one is still reported, and a
-/// splat still suppresses the check.
-#[test]
-fn an_include_false_define_still_publishes_its_names() {
-    for body in ["define(x=1)", "d = {\"x\": 1}\ndefine(**d)"] {
-        let fence = format!("```{{python}}\n#| include: false\n{body}\n```");
-        assert!(dangling_x_after(&fence).is_empty(), "for {body:?}");
-    }
-    let doc = render_document(
-        "```{python}\n#| include: false\ndefine(x=1)\n```\n\n\
-         ```{js}\n//| input: x, nope\nreturn x;\n```\n",
-    );
-    let m = msgs(&validate_js_reactive_graph(&doc.blocks));
-    assert!(
-        m.len() == 1 && m[0].contains("`nope`"),
-        "`x` is defined and `nope` is reported: {m:?}"
-    );
-}
-
 /// `obj.define(...)` is some object's method, not the kernel bridge.
 #[test]
 fn a_method_named_define_is_not_the_bridge() {
