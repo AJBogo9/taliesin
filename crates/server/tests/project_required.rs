@@ -101,7 +101,12 @@ fn build_of_a_subdirectory_of_a_project_names_the_project() {
 
 #[test]
 fn build_of_a_real_project_still_works() {
-    let (ok, _out, stderr) = run(&["build", &corpus("journal"), "--no-exec"]);
+    // build into a temp dir: a default `_site/` inside the corpus outlives the document
+    // when a cut deletes it, and corpus.rs then reads the leftover folder as a document
+    let out = std::env::temp_dir().join(format!("tali-real-project-{}", std::process::id()));
+    let out_s = out.to_string_lossy().into_owned();
+    let (ok, _out, stderr) = run(&["build", &corpus("journal"), "--out", &out_s, "--no-exec"]);
+    let _ = std::fs::remove_dir_all(&out);
     assert!(
         ok,
         "a directory WITH _site.yml still builds; stderr: {stderr}"
