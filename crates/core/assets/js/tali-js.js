@@ -92,7 +92,7 @@
   function readValue(el) {
     if (!el) return undefined;
     if (el.type === "checkbox") return el.checked;
-    if (el.type === "range" || el.type === "number") return el.valueAsNumber;
+    if (el.type === "range") return el.valueAsNumber;
     if (el.value !== undefined) return el.value;
     return undefined;
   }

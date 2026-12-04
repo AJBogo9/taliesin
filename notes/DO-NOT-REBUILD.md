@@ -185,7 +185,14 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 `execute:` with `#| cache` (cut 2026-12-04), nav `right:`, footer `center:` and four social
 icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
 `warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04) and
-`{layout-ncol=N}` (cut 2026-12-04).
+`{layout-ncol=N}` (cut 2026-12-04) and the `number` and `text` inputs (cut 2026-12-04).
+
+- **2026-12-04 the `number` and `text` input types were cut** (owner ruling 2026-12-04: build
+  the smallest product; the blog's one `{{< input >}}` page uses `slider`, `select` and
+  `checkbox`). Either is an unknown input type, diagnosed, and builds no control. A `{js}` cell
+  that wants another field builds it and binds it through `viewof`, as the Fourier post does.
+  `readValue` in `tali-js.js` lost its `number` branch with them. **Do not re-add an input
+  type no page uses.**
 
 - **2026-12-04 `{layout-ncol=N}` was cut** (owner ruling 2026-12-04: build the smallest
   product; no branch of the blog writes one). A `layout-ncol` div is a plain div now, its

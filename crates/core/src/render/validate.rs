@@ -104,8 +104,9 @@ pub(crate) const DIV_FEATURE_CLASSES: &[&str] = &["column-margin", "column-page"
 /// each carried a special case through the emitter, the a11y markup and the URL-state
 /// serializer. A document that wants a frame pump drives one from a `{js}` cell.
 /// `range` was retired on 2026-08-08: it was a second spelling of `slider` and nothing but
-/// its own fixture used it, so it bought a synonym in five registration sites.
-pub(crate) const INPUT_TYPES: &[&str] = &["slider", "number", "checkbox", "text", "select"];
+/// its own fixture used it, so it bought a synonym in five registration sites. `number`
+/// and `text` went on 2026-12-04: no page used either.
+pub(crate) const INPUT_TYPES: &[&str] = &["slider", "checkbox", "select"];
 
 /// Enumerate a cell's leading options, each as its key, its unquoted value (as
 /// `cell_option` reads it) and its 0-based line offset within `literal` (the fence body).

@@ -2591,19 +2591,21 @@ fn duplicate_input_names_get_deduped_control_ids() {
 
 #[test]
 fn input_shortcode_other_types_emit_their_native_control() {
+    // `number` and `text` were cut on 2026-12-04: an unknown type, diagnosed, never a field.
+    for t in ["number", "text"] {
+        let doc = render_document_scoped_with_site(
+            &format!("{{{{< input name=\"n\" type=\"{t}\" >}}}}\n"),
+            std::path::Path::new("."),
+            None,
+        );
+        assert!(!doc.body_html().contains(&format!("type=\"{t}\"")), "{t}");
+        assert!(
+            doc.warnings.iter().any(|w| w.message.contains("unknown input type")),
+            "{t}: {:?}",
+            doc.warnings
+        );
+    }
     let p = std::path::Path::new(".");
-    let num = render_document_scoped_with_site(
-        "{{< input name=\"n\" type=\"number\" step=\"0.1\" >}}\n",
-        p,
-        None,
-    )
-    .body_html();
-    assert!(num.contains("type=\"number\"") && num.contains("step=\"0.1\""));
-    assert!(
-        !num.contains("data-tali-out"),
-        "no readout on number: {num}"
-    );
-
     let cb = render_document_scoped_with_site(
         "{{< input name=\"on\" type=\"checkbox\" value=\"true\" >}}\n",
         p,
@@ -2614,14 +2616,6 @@ fn input_shortcode_other_types_emit_their_native_control() {
         cb.contains("type=\"checkbox\"") && cb.contains(" checked"),
         "checked: {cb}"
     );
-
-    let tx = render_document_scoped_with_site(
-        "{{< input name=\"q\" type=\"text\" value=\"hi\" >}}\n",
-        p,
-        None,
-    )
-    .body_html();
-    assert!(tx.contains("type=\"text\"") && tx.contains("value=\"hi\""));
 
     let sel = render_document_scoped_with_site(
         "{{< input name=\"c\" type=\"select\" options=\"a,b,c\" value=\"b\" >}}\n",
