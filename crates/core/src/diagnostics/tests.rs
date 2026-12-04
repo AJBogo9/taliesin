@@ -1,30 +1,8 @@
 use super::*;
 use crate::frontmatter::FrontMatter;
 use crate::render::{Warning, render_document, render_document_scoped_with_site};
+use crate::testutil::TempDir;
 use std::path::Path;
-
-/// A throwaway directory under the system temp dir, removed on drop.
-struct Tmp(std::path::PathBuf);
-impl Tmp {
-    fn new(tag: &str) -> Self {
-        let p = std::env::temp_dir().join(format!(
-            "tali-diag-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        Tmp(p)
-    }
-}
-impl Drop for Tmp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn msgs(ws: &[Warning]) -> Vec<String> {
     ws.iter().map(|w| w.message.clone()).collect()
@@ -32,7 +10,7 @@ fn msgs(ws: &[Warning]) -> Vec<String> {
 
 #[test]
 fn local_links_flag_missing_relative_target_only() {
-    let dir = Tmp::new("links");
+    let dir = TempDir::new();
     std::fs::write(dir.0.join("exists.tmd"), "x").unwrap();
     let doc = render_document(
         "[gone](missing.tmd) [here](exists.tmd) [ext](https://example.com) \
@@ -65,7 +43,7 @@ fn local_links_flag_html_link_whose_only_source_is_the_retired_ext() {
     // After the .tmd-only flip, a `.qmd` file on disk is no longer a recognized source:
     // an `.html` link (or directory link) whose only on-disk source is `.qmd` is now
     // flagged broken, same as any other missing target.
-    let dir = Tmp::new("links-html-retired-ext-gone");
+    let dir = TempDir::new();
     std::fs::write(dir.0.join("page.qmd"), "x").unwrap();
     std::fs::create_dir_all(dir.0.join("guide")).unwrap();
     std::fs::write(dir.0.join("guide/index.qmd"), "x").unwrap();
@@ -87,7 +65,7 @@ fn local_links_accept_html_link_with_tmd_source() {
     // Unlike `local_links_flag_html_link_whose_only_source_is_the_retired_ext`, the on-disk source
     // here is spelled `.tmd` (Taliesin's native and only source extension), so the
     // probe finds it and the `.html` link resolves clean.
-    let dir = Tmp::new("links-html-tmd");
+    let dir = TempDir::new();
     std::fs::write(dir.0.join("page.tmd"), "x").unwrap();
     std::fs::create_dir_all(dir.0.join("guide")).unwrap();
     std::fs::write(dir.0.join("guide/index.tmd"), "x").unwrap();
@@ -196,7 +174,7 @@ fn js_reactive_graph_did_you_mean_over_defines() {
 #[test]
 fn js_reactive_graph_input_shortcode_define_clears_dangling() {
     // A declarative `{{< input name="k" >}}` defines `k`, so a cell consuming it is clean.
-    let dir = Tmp::new("js-input");
+    let dir = TempDir::new();
     let doc = render_document_scoped_with_site(
         "{{< input name=\"k\" type=\"slider\" min=\"0\" max=\"10\" >}}\n\n\
          ```{js}\n//| input: k\nreturn k;\n```\n",
@@ -542,7 +520,7 @@ fn a11y_clean_document_is_silent() {
 /// bibtex #8).
 #[test]
 fn only_a_page_that_declares_no_bibliography_is_told_none_is_declared() {
-    let dir = Tmp::new("bib-none");
+    let dir = TempDir::new();
     let src = "---\ntitle: P\n---\n\nSee [@k].\n";
     let doc = crate::render::render_single_doc(src, &dir.0);
     let w = citations_without_bibliography(&FrontMatter::of(src), &doc.blocks);
@@ -585,7 +563,7 @@ fn only_a_page_that_declares_no_bibliography_is_told_none_is_declared() {
 /// on a page whose only sin is carrying a hand-written `<script>`.
 #[test]
 fn the_asset_check_reads_tags_not_a_substring_scan() {
-    let dir = Tmp::new("assets-walker");
+    let dir = TempDir::new();
     let doc = render_document_scoped_with_site(
         concat!(
             "---\ntitle: T\n---\n\n",
@@ -628,7 +606,7 @@ fn the_asset_check_reads_tags_not_a_substring_scan() {
 /// defect, and an invalid escape stays literal.
 #[test]
 fn the_asset_check_percent_decodes_a_ref_before_resolving_it() {
-    let dir = Tmp::new("assets-pct");
+    let dir = TempDir::new();
     std::fs::write(dir.0.join("my image.png"), "x").unwrap();
     std::fs::write(dir.0.join("50%.png"), "x").unwrap();
     let doc = render_document_scoped_with_site(
@@ -664,8 +642,8 @@ fn the_asset_check_refuses_what_the_build_cannot_publish() {
     //   <dir>/proj/.hidden/a.png       private
     //   <dir>/proj/_images/hero.png    referenced from an underscore folder
     //   <dir>/proj/posts/p/leak.png -> <elsewhere>/secret.png   out of the checkout
-    let dir = Tmp::new("assets-publish");
-    let elsewhere = Tmp::new("assets-publish-elsewhere");
+    let dir = TempDir::new();
+    let elsewhere = TempDir::new();
     let root = dir.0.join("proj");
     let page = root.join("posts/p");
     for d in [".hidden", "_images", "posts/p"] {
@@ -714,7 +692,7 @@ fn the_asset_check_refuses_what_the_build_cannot_publish() {
 /// so a `srcset` naming a file that does not exist passed `--strict`.
 #[test]
 fn the_asset_check_reads_every_srcset_candidate() {
-    let dir = Tmp::new("assets-srcset");
+    let dir = TempDir::new();
     std::fs::write(dir.0.join("fig.png"), "x").unwrap();
     let doc = render_document_scoped_with_site(
         concat!(
@@ -742,7 +720,7 @@ fn the_asset_check_reads_every_srcset_candidate() {
 /// path (from the project root) and an external URL are all fine.
 #[test]
 fn a_front_matter_image_must_name_a_file_the_build_publishes() {
-    let dir = Tmp::new("fm-image");
+    let dir = TempDir::new();
     let root = &dir.0;
     std::fs::create_dir_all(root.join("posts")).unwrap();
     std::fs::write(root.join("_site.yml"), "title: S\n").unwrap();
@@ -788,7 +766,7 @@ fn msgs_and_lines(ws: &[Warning]) -> Vec<(String, Option<u32>)> {
 /// file is still reported, under the name the author wrote.
 #[test]
 fn the_asset_and_link_checks_resolve_an_ampersand_in_a_file_name() {
-    let dir = Tmp::new("amp");
+    let dir = TempDir::new();
     std::fs::create_dir_all(dir.0.join("img")).unwrap();
     std::fs::write(dir.0.join("img/R&D.png"), "x").unwrap();
     std::fs::write(dir.0.join("Q&A data.csv"), "x").unwrap();
@@ -815,7 +793,7 @@ fn the_asset_and_link_checks_resolve_an_ampersand_in_a_file_name() {
 /// `[f](my%20file.txt)` and a working `[u](#%C3%BCber)` each failed the publish gate.
 #[test]
 fn the_link_and_anchor_checks_percent_decode_like_a_browser() {
-    let dir = Tmp::new("pct-links");
+    let dir = TempDir::new();
     std::fs::write(dir.0.join("my file.txt"), "x").unwrap();
     let doc = render_document_scoped_with_site(
         concat!(
@@ -838,7 +816,7 @@ fn the_link_and_anchor_checks_percent_decode_like_a_browser() {
 /// The same rule on the link and alt-text checks, which shared the scan.
 #[test]
 fn the_link_and_alt_checks_read_tags_not_a_substring_scan() {
-    let dir = Tmp::new("links-walker");
+    let dir = TempDir::new();
     let doc = render_document_scoped_with_site(
         concat!(
             "---\ntitle: T\n---\n\n",

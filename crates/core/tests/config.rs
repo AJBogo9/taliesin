@@ -4,12 +4,12 @@
 use taliesin_core::Site;
 
 mod common;
-use common::{RenderPage, TempProj};
+use common::{RenderPage, TempDir};
 
 /// A throwaway site project: `_site.yml` = `config`, plus a minimal `index.tmd`
 /// (so `Site::discover` always has a home page).
-fn site(config: &str) -> TempProj {
-    let d = TempProj::new();
+fn site(config: &str) -> TempDir {
+    let d = TempDir::new();
     d.file("_site.yml", config);
     d.file("index.tmd", "---\ntitle: Home\n---\n\n# Hi\n");
     d
@@ -77,7 +77,7 @@ fn an_icon_link_is_named_by_its_text_in_the_navbar_and_the_footer() {
 /// diagnostic while the parser went on injecting.
 #[test]
 fn the_retired_raw_injection_slots_are_inert_and_diagnosed() {
-    let d = TempProj::new();
+    let d = TempDir::new();
     d.file(
         "_site.yml",
         "title: T\n\

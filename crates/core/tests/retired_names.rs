@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{RenderPage, TempProj, corpus_dir};
+use common::{RenderPage, TempDir, corpus_dir};
 
 /// The retired token, assembled at runtime so this file can hunt for it without
 /// containing it as a literal (which would make the guard flag itself).
@@ -369,7 +369,7 @@ fn the_alt_click_gesture_stays_retired() {
 /// the FORWARD direction (a `@fig-x` -> its target) must survive this deletion untouched.
 #[test]
 fn forward_xrefs_survive_the_backlink_deletion() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     proj.file("_site.yml", "title: \"Xrefs\"\n").file(
         "results.tmd",
         "# Results\n\n![The three estimation stages.](pipeline.svg){#fig-pipeline}\n\n\

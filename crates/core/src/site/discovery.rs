@@ -225,6 +225,7 @@ fn rel_str(root: &Path, p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::discovery_digest;
+    use crate::testutil::TempDir;
 
     /// The digest moves with everything discovery reads of a page and with nothing else, so
     /// the preview neither misses a retitled page nor re-discovers on a body edit.
@@ -258,8 +259,7 @@ mod tests {
     /// digests as an empty one, which is what discovery makes of it.
     #[test]
     fn the_digests_read_each_source_as_discovery_does_in_order() {
-        let dir = std::env::temp_dir().join(format!("tali-digests-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let (one, two) = ("---\ntitle: A\n---\n\n# One\n", "# Two\n");
         std::fs::write(dir.join("one.tmd"), one).unwrap();
         std::fs::write(dir.join("two.tmd"), two).unwrap();
@@ -268,6 +268,5 @@ mod tests {
             super::discovery_digests(&paths),
             [two, "", one].map(discovery_digest)
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

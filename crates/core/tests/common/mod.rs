@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 use std::fs;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -104,12 +105,12 @@ pub fn markup_only(page: &str) -> String {
     out
 }
 
-/// A throwaway project directory built up in-test, so each case can express
-/// exactly the manifest/config/files it needs without committed fixtures. The
-/// directory is removed on drop.
-pub struct TempProj(pub PathBuf);
+/// A fresh directory under the system temp dir, removed on drop, so a test that fails an
+/// assert cleans up too. Derefs to its path. The same type as `taliesin_core`'s
+/// `testutil::TempDir`, which the unit tests use.
+pub struct TempDir(pub PathBuf);
 
-impl TempProj {
+impl TempDir {
     pub fn new() -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let p = std::env::temp_dir().join(format!(
@@ -119,25 +120,38 @@ impl TempProj {
         ));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
-        TempProj(p)
+        TempDir(p)
     }
 
-    /// Write a file (creating parent dirs) relative to the project root.
-    pub fn file(&self, rel: &str, content: &str) -> &Self {
+    /// Write a file (creating parent dirs) relative to the root.
+    pub fn file(&self, rel: &str, body: impl AsRef<[u8]>) -> &Self {
         let f = self.0.join(rel);
         fs::create_dir_all(f.parent().unwrap()).unwrap();
-        fs::write(f, content).unwrap();
+        fs::write(f, body).unwrap();
         self
     }
 }
 
-impl Default for TempProj {
+impl Default for TempDir {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Drop for TempProj {
+impl Deref for TempDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for TempDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }

@@ -12,20 +12,14 @@
 //! suggestion also lifts into the structured `suggestion.replacement` an agent or an editor
 //! quick fix applies, which is where the value actually lands.
 
-use std::path::{Path, PathBuf};
-
-fn tmp(tag: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("tali-migrated-links-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod common;
+use common::TempDir;
+use std::path::Path;
 
 /// A project whose links carry foreign extensions, with the renamed sources present and one
 /// genuinely-shipped `.md` beside them.
-fn fixture(tag: &str) -> PathBuf {
-    let dir = tmp(tag);
+fn fixture() -> TempDir {
+    let dir = TempDir::new();
     std::fs::write(dir.join("_site.yml"), "title: Migrated\n").unwrap();
     std::fs::write(
         dir.join("index.tmd"),
@@ -56,7 +50,7 @@ fn single_doc_warnings(dir: &Path) -> Vec<String> {
 
 #[test]
 fn a_single_doc_check_suggests_the_renamed_source() {
-    let dir = fixture("single");
+    let dir = fixture();
     let msgs = single_doc_warnings(&dir);
     let joined = msgs.join("\n");
 
@@ -88,7 +82,6 @@ fn a_single_doc_check_suggests_the_renamed_source() {
         !gone.contains("did you mean"),
         "no suggestion may be invented for a target that does not exist: {gone}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -96,7 +89,7 @@ fn a_site_check_suggests_the_renamed_source_too() {
     // The two validators are separate code paths answering the same question — the site one
     // resolves through the page registry — so both need the row, or a migration is still a
     // wall of bare errors whichever command the newcomer runs.
-    let dir = fixture("site");
+    let dir = fixture();
     let site = taliesin_core::Site::discover(&dir);
     let msgs: Vec<String> = site
         .validate_cross_page_links()
@@ -118,7 +111,6 @@ fn a_site_check_suggests_the_renamed_source_too() {
         !joined.contains("notes.md"),
         "a real shipped `.md` is not broken in a site either:\n{joined}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A link from a subdirectory must resolve the way the *site* resolves it, not relative to the
@@ -126,7 +118,7 @@ fn a_site_check_suggests_the_renamed_source_too() {
 /// real book (chapters in folders) needs it.
 #[test]
 fn the_suggestion_survives_a_link_from_a_subdirectory() {
-    let dir = tmp("nested");
+    let dir = TempDir::new();
     std::fs::write(dir.join("_site.yml"), "title: Nested\n").unwrap();
     std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
     std::fs::create_dir_all(dir.join("part")).unwrap();
@@ -151,5 +143,4 @@ fn the_suggestion_survives_a_link_from_a_subdirectory() {
         hit.contains("did you mean `two.tmd`?"),
         "shown as the author wrote it (`two.qmd`, not `part/two.qmd`): {hit}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

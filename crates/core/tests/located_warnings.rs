@@ -1,11 +1,11 @@
 mod common;
-use common::TempProj;
+use common::TempDir;
 
 /// A broken cross-reference warning carries the source line of the block that
 /// contains the dangling `@ref`, so the dev panel can jump to it.
 #[test]
 fn broken_crossref_warning_is_located() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     let doc = taliesin_core::render_document_scoped_with_site(
         "# Title\n\nIntro.\n\nSee @fig-nope for details.\n",
         &proj.0,
@@ -27,7 +27,7 @@ fn broken_crossref_warning_is_located() {
 /// An unknown-shortcode warning carries the line where the shortcode appears.
 #[test]
 fn unknown_shortcode_warning_is_located() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     let doc = taliesin_core::render_document_scoped_with_site(
         "# Title\n\nIntro.\n\n{{< videoo clip.mp4 >}}\n",
         &proj.0,
@@ -45,7 +45,7 @@ fn unknown_shortcode_warning_is_located() {
 /// carries the line of the block where the citation appears.
 #[test]
 fn broken_citation_warning_is_located() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     proj.file(
         "refs.bib",
         "@article{real, title={Real}, author={A}, year={2020}, journal={J}}\n",

@@ -1,22 +1,15 @@
 //! `.bib` diagnostics (a duplicate key, a missing file) point at the front
 //! matter's `bibliography:` line so they are click-to-source, not unlocated.
 
+mod common;
+use common::TempDir;
 use std::fs;
-use std::path::PathBuf;
 
 use taliesin_core::render_document_scoped_with_site;
 
-/// A throwaway dir under the system temp, unique per test name + process.
-fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("tali-bibwarn-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
-}
-
 #[test]
 fn duplicate_bib_key_warning_points_at_the_bibliography_line() {
-    let dir = tmp("dupkey");
+    let dir = TempDir::new();
     // Two `@book` entries share the key `dup` — the second wins with a warning.
     fs::write(
         dir.join("refs.bib"),
@@ -42,7 +35,7 @@ fn duplicate_bib_key_warning_points_at_the_bibliography_line() {
 
 #[test]
 fn missing_bib_file_warning_points_at_the_bibliography_line() {
-    let dir = tmp("missing");
+    let dir = TempDir::new();
     // No refs.bib written: the declared file can't be read.
     let src = "---\ntitle: T\nbibliography: refs.bib\n---\n\nSee [@x].\n";
     let doc = render_document_scoped_with_site(src, &dir, None);
@@ -61,7 +54,7 @@ fn missing_bib_file_warning_points_at_the_bibliography_line() {
 
 #[test]
 fn non_bib_bibliography_is_flagged_not_silently_ignored() {
-    let dir = tmp("nonbib");
+    let dir = TempDir::new();
     // A CSL-YAML/JSON path (not `.bib`) is unsupported; it must warn (located at the
     // `bibliography:` line) rather than silently resolving no citations.
     let src = "---\ntitle: T\nbibliography: refs.yaml\n---\n\nSee [@x].\n";
@@ -90,7 +83,7 @@ fn non_bib_bibliography_is_flagged_not_silently_ignored() {
 /// so `b1` vanished and the only message was "broken citation: @b1".
 #[test]
 fn an_unclosed_entry_is_confined_to_its_own_file_and_reported_there() {
-    let dir = tmp("unclosed");
+    let dir = TempDir::new();
     fs::write(
         dir.join("a.bib"),
         "@article{a1, title={From a}, year={2001}}\n@article{a2, title={Unclosed}, year={2002}\n",
@@ -130,7 +123,7 @@ fn an_unclosed_entry_is_confined_to_its_own_file_and_reported_there() {
 /// macros (`month = jan`) are defined, so they draw nothing.
 #[test]
 fn an_undefined_string_macro_is_reported_at_the_bibliography_line() {
-    let dir = tmp("undefined-macro");
+    let dir = TempDir::new();
     fs::write(
         dir.join("refs.bib"),
         "@article{k, title={T}, journal=nosuch, month=jan, year=2020}\n",
@@ -158,7 +151,7 @@ fn an_undefined_string_macro_is_reported_at_the_bibliography_line() {
 /// the file as UTF-8.
 #[test]
 fn a_bib_that_is_not_utf8_is_reported_as_such_not_as_missing() {
-    let dir = tmp("latin1");
+    let dir = TempDir::new();
     // `M\xfcller` is "Müller" in Latin-1, and invalid as UTF-8.
     fs::write(
         dir.join("refs.bib"),

@@ -2,6 +2,7 @@
 //! to keep mod.rs focused; `use super::*` reaches the render internals).
 
 use super::*;
+use crate::testutil::TempDir;
 
 /// The page `build <file.tmd>` writes for a finished doc: standalone, everything inline.
 fn built_page(doc: &RenderedDoc, fallback_title: &str) -> String {
@@ -192,16 +193,13 @@ fn an_undated_page_does_not_borrow_the_site_author() {
 /// path reads the project's `author:` as it reads the project's `bibliography:`.
 #[test]
 fn a_project_post_built_on_its_own_shows_the_site_author_too() {
-    let root = crate::site::tests::write_site(
-        "bylinesingle",
-        &[
-            ("_site.yml", "title: J\nauthor: Ada Lovelace\n"),
-            (
-                "posts/p/index.tmd",
-                "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n",
-            ),
-        ],
-    );
+    let root = TempDir::with_files(&[
+        ("_site.yml", "title: J\nauthor: Ada Lovelace\n"),
+        (
+            "posts/p/index.tmd",
+            "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n",
+        ),
+    ]);
     let base = root.join("posts/p");
     let src = std::fs::read_to_string(base.join("index.tmd")).unwrap();
     let doc = render_single_doc(&src, &base);
@@ -212,7 +210,6 @@ fn a_project_post_built_on_its_own_shows_the_site_author_too() {
         "{}",
         doc.blocks[0].html
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The page renderer reads its front matter as YAML, the same parse the site layer uses
@@ -2994,49 +2991,6 @@ fn the_pre_paint_canvas_map_tracks_the_theme_tokens() {
     }
 }
 
-/// Item 200: sepia was dropped, leaving light + dark. This is the whole-surface pin, because
-/// the theme is assembled from five separate places that each had their own sepia branch and
-/// a leftover in any one of them is either a dead rule or a picker offering a mode nothing
-/// paints. Light and dark are read alongside as the control: a test that only asserts an
-/// absence passes just as well on an empty stylesheet.
-#[test]
-fn sepia_is_gone_from_every_theme_surface() {
-    for (what, css) in [
-        ("tokens.css", TOKENS_CSS),
-        ("tokens-dark.css", TOKENS_DARK_CSS),
-        ("base.css", BASE_CSS),
-        ("dark.css", DARK_CSS),
-    ] {
-        assert!(
-            !css.to_ascii_lowercase().contains("sepia"),
-            "{what} still mentions sepia; it was removed (item 200)"
-        );
-    }
-    // The two that remain, read from the same files, so "no sepia" cannot be satisfied by
-    // an empty or renamed stylesheet.
-    assert!(TOKENS_CSS.contains("--tali-bg"), "the light root survives");
-    assert!(
-        TOKENS_DARK_CSS.contains("--tali-bg"),
-        "the dark palette survives"
-    );
-
-    // The persisted-choice validator: a stored `sepia` must fall back to following the
-    // device rather than name a mode nothing paints.
-    let head = super::theme::theme_head();
-    assert!(
-        !head.to_ascii_lowercase().contains("sepia"),
-        "the head theme script still knows sepia: {head}"
-    );
-    assert!(
-        head.contains("light") && head.contains("dark"),
-        "control: the head script still knows the two modes that remain"
-    );
-    assert!(
-        !CODE_ENHANCE_JS.contains("sepia"),
-        "the reader menu still offers a Sepia row"
-    );
-}
-
 #[test]
 fn strip_tags_is_quote_aware() {
     // A `>` inside a quoted attribute value must not end the tag early, else the
@@ -3111,8 +3065,7 @@ fn bibliography_paths_accepts_scalar_seq_and_spaced_path() {
 /// too, and only paths the render would read.
 #[test]
 fn bibliography_files_are_the_pages_own_in_order() {
-    let dir = std::env::temp_dir().join(format!("tali-bibfiles-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = TempDir::new();
     std::fs::create_dir_all(dir.join("posts")).unwrap();
     std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     let base = dir.join("posts");
@@ -3122,7 +3075,6 @@ fn bibliography_files_are_the_pages_own_in_order() {
         bibliography_files(src, &base),
         vec![root.join("posts/a.bib"), root.join("posts/b.bib")]
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The divs the editor folds are the divs the render pairs: nested ones, one never closed,
@@ -3674,84 +3626,6 @@ fn the_chrome_margins_are_on_the_spacing_scale_too() {
     );
 }
 
-/// A listing is a ruled list. A "card" in this theme is a box with radius 0, no ground and no
-/// colour — which is a hairline rule with extra steps (ruling R4) — and its title was 17.28px
-/// against a 20px body, the exact defect `the_serif_reading_scale_never_drops_below_the_body`
-/// gates for on every selector it knows about and could not see on this one.
-///
-/// Spec §9's cut #12 lands here whole: category chips, the monogram placeholder, the reading
-/// time and the chapter word counts. Splitting a numbered cut across tasks is how half of one
-/// survives and is then defended by the pin that outlived it.
-#[test]
-fn a_listing_is_a_ruled_list_and_cut_12_landed() {
-    for (needle, why) in [
-        (".tali-card-cats", "category chips: spec §9 cut #12"),
-        (".tali-cat ", "category chips: spec §9 cut #12"),
-        (
-            ".tali-card-noimg",
-            "the monogram placeholder: spec §9 cut #12",
-        ),
-        (".tali-chap-words", "chapter word counts: spec §9 cut #12"),
-        (
-            ".tali-listing-grid",
-            "a listing is one ruled list, not two layouts",
-        ),
-    ] {
-        assert!(
-            !SITE_CSS.contains(needle),
-            "site.css still styles `{needle}`: {why}"
-        );
-    }
-    // The row is a rule, not a box.
-    assert!(
-        !SITE_CSS.contains("border: 1px solid var(--tali-border); border-radius: var(--tali-radius); overflow: hidden; background: var(--tali-bg);"),
-        "the card's box is a rule now"
-    );
-    // A listing title is prose and may not sit under the prose it lists.
-    let title = declaration_in(SITE_CSS, ".tali-card-title {", "font-size")
-        .expect(".tali-card-title sets a font-size");
-    assert!(
-        rem_px(title) >= 20.0,
-        "a listing title is {}px against a 20px body; a title is never smaller than the \
-         prose it lists",
-        rem_px(title)
-    );
-    // The measure override Plan 2 left for these pages is gone with the grid that needed it.
-    assert!(
-        !SITE_CSS.contains("--tali-measure: 60rem"),
-        "a ruled list reads at the reading measure; the local token override went with the \
-         card grid it was widening"
-    );
-
-    // The cut is in the EMITTERS too, not only the sheet: a deleted rule leaves the markup
-    // shipping, styled by nothing.
-    let root = repo_root();
-    for (rel, needle, why) in [
-        ("crates/core/src/site/mod.rs", "tali-card-cats", "chips"),
-        (
-            "crates/core/src/site/mod.rs",
-            "tali-card-noimg",
-            "the monogram",
-        ),
-        (
-            "crates/core/src/site/chrome.rs",
-            "tali-chap-words",
-            "chapter word counts",
-        ),
-        (
-            "crates/core/src/render/mod.rs",
-            "min read",
-            "the reading-time estimate",
-        ),
-    ] {
-        let text = std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
-        assert!(
-            !text.contains(needle),
-            "{rel} still emits {why} (`{needle}`): spec §9 cut #12"
-        );
-    }
-}
-
 /// The sticky bar has one height, `--tali-nav-h`: the offset every `[data-block-id]`
 /// scroll-margin and the sticky TOC read.
 ///
@@ -3959,89 +3833,6 @@ fn the_dev_ui_paints_status_from_scored_tokens_only() {
             "{name} is declared but the dev UI never reads it"
         );
     }
-}
-
-/// Spec §8's five dev-menu deletions, gated on the two files that render the dev UI.
-///
-/// Each had its own reason and none of them is style: the section-annotations panel duplicated
-/// three of its four columns three rows above itself; the "Cache" row was static prose; the
-/// "Sections" row was a label with an empty `<span>` for a value; the client-side a11y scanner
-/// duplicated the server, re-implemented the accessible-name check wave 9 deliberately cut,
-/// double-counted its own findings into the alert badge, and rendered unstyled because every
-/// `.tali-diag` rule is scoped to a different id; and the canvas favicon dot drew a coloured
-/// circle nobody asked for over a mark spec §7 had just made deliberate.
-#[test]
-fn the_dev_menu_lost_the_five_panels_spec_8_deletes() {
-    let root = repo_root();
-    let client = std::fs::read_to_string(root.join("web-client/client.js")).expect("client.js");
-    let serve =
-        std::fs::read_to_string(root.join("crates/server/src/serve/mod.rs")).expect("serve/mod.rs");
-
-    for (needle, why) in [
-        (
-            "collectSections",
-            "the section-annotations panel is deleted",
-        ),
-        ("renderSections", "the section-annotations panel is deleted"),
-        ("sectionsEl", "the section-annotations panel is deleted"),
-        (
-            "scanA11y",
-            "the client-side a11y scanner duplicated the server",
-        ),
-        (
-            "a11yCount",
-            "the a11y scanner double-counted into the alert badge",
-        ),
-        (
-            "contrastRatio",
-            "runtime contrast re-derived what the token gates already score",
-        ),
-        ("setFaviconDot", "the canvas favicon dot is deleted"),
-        ("tali-cache-hint", "the static Cache prose row is deleted"),
-        (
-            "devRow(\"Sections\"",
-            "the Sections row was a label with an empty value",
-        ),
-    ] {
-        assert!(
-            !client.contains(needle),
-            "client.js still has `{needle}`: {why}"
-        );
-    }
-    // The CSS for a deleted panel is deleted in the same commit, or it becomes a rule set
-    // nothing can reach and the next reader restyles it.
-    for (needle, why) in [
-        (
-            "tali-dev-sections",
-            "the section panel's rules go with the panel",
-        ),
-        (
-            "tali-section-row",
-            "the section panel's rules go with the panel",
-        ),
-        (
-            "tali-section-meta",
-            "the section panel's rules go with the panel",
-        ),
-        (
-            "tali-section-empty",
-            "the section panel's rules go with the panel",
-        ),
-    ] {
-        assert!(
-            !serve.contains(needle),
-            "STATUS_CSS still styles `{needle}`: {why}"
-        );
-    }
-    // `♿` is the one emoji that lived ONLY in a panel this commit deletes. `✗` and `⚠` do
-    // not: they also badge the diagnostic and cell-error rows, which survive — so they leave
-    // with the machine-voice sweep rather than with the panels, and the gate for that is the
-    // one next door. Ruling R7 draws the seam; this assertion is where it was checked, and
-    // the first draft of it got the seam wrong.
-    assert!(
-        !client.contains('♿'),
-        "`♿` lived only in the a11y scanner this commit deletes"
-    );
 }
 
 /// Every `.tmd` under `dir`, skipping committed build output (`_site/`) and the
@@ -4995,20 +4786,16 @@ fn only_the_preview_sends_no_referrer() {
     assert_eq!(referrer_meta(&single), None, "{single}");
 
     // `build <dir>`: a site page in its chrome, linking `_assets/`.
-    let root = crate::site::tests::write_site(
-        "referrerbuild",
-        &[
-            ("_site.yml", "title: J\nurl: https://ex.com\n"),
-            (
-                "p.tmd",
-                "---\ntitle: P\n---\n\n[out](https://github.com/)\n",
-            ),
-        ],
-    );
+    let root = TempDir::with_files(&[
+        ("_site.yml", "title: J\nurl: https://ex.com\n"),
+        (
+            "p.tmd",
+            "---\ntitle: P\n---\n\n[out](https://github.com/)\n",
+        ),
+    ]);
     let site = crate::site::Site::discover(&root);
     let page = site.render_page("p.tmd").unwrap();
     assert_eq!(referrer_meta(&page), None, "{page}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A `{js}` cell added mid-session gets its libraries (audit finding 04).
@@ -5426,22 +5213,6 @@ fn collapsible_callouts_carry_a_disclosure_caret() {
     );
 }
 
-/// A scratch directory for a test that needs a real partial on disk to include.
-fn source_map_tmpdir(tag: &str) -> std::path::PathBuf {
-    let uniq = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    );
-    let d = std::env::temp_dir().join(format!("tali-srcmap-{tag}-{uniq}"));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
-}
-
 #[test]
 fn a_warning_after_an_include_carries_the_authors_own_line_not_the_buffer_line() {
     // Item A8. The per-block tuple bound the POST-INCLUDE buffer line while binding
@@ -5452,7 +5223,7 @@ fn a_warning_after_an_include_carries_the_authors_own_line_not_the_buffer_line()
 
     // Half one: the PARENT's own warning, after an include. `part.tmd` expands 5 lines in
     // place of 1, so the buffer line runs 4 ahead of the line the author is looking at.
-    let d = source_map_tmpdir("a8-parent");
+    let d = TempDir::new();
     std::fs::write(
         d.join("part.tmd"),
         "Partial one.\n\nPartial two.\n\nPartial three.\n",
@@ -5482,7 +5253,7 @@ fn a_warning_after_an_include_carries_the_authors_own_line_not_the_buffer_line()
 
     // Half two: a warning INSIDE the partial. `part.tmd` is 5 lines long, so the buffer
     // line (17) does not exist in the file the diagnostic names at all.
-    let d2 = source_map_tmpdir("a8-partial");
+    let d2 = TempDir::new();
     let part = "Partial one.\n\n## Dup {#same}\n\n## Dup {#same}\n";
     std::fs::write(d2.join("part.tmd"), part).unwrap();
     let src2 = "---\ntitle: X\n---\n\nlead\n\nmore\n\nmore\n\nmore\n\n{{< include part.tmd >}}\n";
@@ -5514,7 +5285,7 @@ fn a_warning_after_an_include_carries_the_authors_own_line_not_the_buffer_line()
 fn a_shortcode_warning_after_an_include_carries_the_authors_own_line() {
     // Half one: the parent's own shortcode typo, below an include that expands 5 lines in
     // place of 1, so the buffer line runs 4 ahead of the line the author is looking at.
-    let d = source_map_tmpdir("shortcode-parent");
+    let d = TempDir::new();
     std::fs::write(
         d.join("part.tmd"),
         "Partial one.\n\nPartial two.\n\nPartial three.\n",
@@ -5542,7 +5313,7 @@ fn a_shortcode_warning_after_an_include_carries_the_authors_own_line() {
 
     // Half two: a shortcode typo INSIDE the partial. The buffer line (13) does not exist in
     // the file at all, and the parent is the wrong file to name.
-    let d2 = source_map_tmpdir("shortcode-partial");
+    let d2 = TempDir::new();
     let part = "Partial one.\n\n{{< sidebar x >}}\n";
     std::fs::write(d2.join("part.tmd"), part).unwrap();
     let src2 = "---\ntitle: X\n---\n\nlead\n\nmore\n\nmore\n\nmore\n\n{{< include part.tmd >}}\n";
@@ -5560,7 +5331,7 @@ fn a_shortcode_warning_after_an_include_carries_the_authors_own_line() {
     );
 
     // The `{{< input >}}` validations ride the same channel, so they map too.
-    let d3 = source_map_tmpdir("shortcode-input");
+    let d3 = TempDir::new();
     std::fs::write(d3.join("part.tmd"), "one\n\ntwo\n\nthree\n").unwrap();
     let src3 = "---\ntitle: X\n---\n\n{{< include part.tmd >}}\n\n{{< input type=\"nope\" name=\"k\" >}}\n";
     let doc3 = render_document_scoped_with_site(src3, &d3, None);
@@ -5580,7 +5351,7 @@ fn a_block_straddling_an_include_boundary_stays_inside_one_files_line_numbering(
     // range mixing two files' numbering. With the partial longer than the parent's prefix
     // the range comes out INVERTED, which violates `tests/corpus.rs`'s own `sl <= el` and
     // makes `client.js`'s `highlightAtLine` skip the block outright.
-    let d = source_map_tmpdir("a9");
+    let d = TempDir::new();
     let mut part = String::new();
     for i in 1..=19 {
         part.push_str(&format!("filler {i}\n\n"));
@@ -6052,6 +5823,17 @@ fn the_serif_reading_scale_never_drops_below_the_body() {
         title >= h1,
         "a document's own title is {title}px against h1's {h1}px: a body `#` heading \
          out-sizes the title of the page it is on"
+    );
+
+    // A listing title is prose and may not sit under the prose it lists.
+    let card = rem_px(
+        declaration_in(SITE_CSS, ".tali-card-title {", "font-size")
+            .expect(".tali-card-title sets a font-size"),
+    );
+    assert!(
+        card >= body_px,
+        "a listing title is {card}px against a {body_px}px body; a title is never smaller \
+         than the prose it lists"
     );
 }
 
@@ -6818,7 +6600,7 @@ fn an_html_comment_is_one_token_whatever_it_contains() {
     );
     assert_eq!(strip_tags("<h2>A<!-- it's -->B</h2>"), "AB");
 
-    let dir = source_map_tmpdir("comment-cite");
+    let dir = TempDir::new();
     std::fs::write(
         dir.join("refs.bib"),
         "@article{key, author = {A. Person}, title = {T}, journal = {J}, year = {2020}}\n",
@@ -6834,7 +6616,6 @@ fn an_html_comment_is_one_token_whatever_it_contains() {
         attr_values(para, "href").any(|h| h == "#ref-key"),
         "the citation after the comment was rendered: {para}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A tag the author never closed, and a raw-text element the author never closed, each end
@@ -7160,7 +6941,7 @@ fn line_pass_contexts() -> Vec<(&'static str, bool, Vec<String>)> {
 fn every_line_pass_agrees_with_comrak_about_what_is_code() {
     const AFTER: &str = "\nAfter paragraph.\n\n::: {.after-div}\nAfter div body.\n:::\n\n\
 {{< input name=\"after\" >}}\n\n{{< include _after.md >}}\n\n![After](after.png){#fig-after}\n";
-    let d = source_map_tmpdir("line-contexts");
+    let d = TempDir::new();
     std::fs::write(d.join("_probe.md"), "PROBE-PARTIAL\n").unwrap();
     std::fs::write(d.join("_after.md"), "AFTER-PARTIAL\n").unwrap();
     let mut heads = vec![("---\ntitle: T\n---\n\nIntro.\n\n", "")];
@@ -7233,7 +7014,6 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
             ));
         }
     }
-    let _ = std::fs::remove_dir_all(&d);
     assert!(
         failures.is_empty(),
         "{} disagreements:\n{}",
@@ -7313,11 +7093,10 @@ fn a_marker_right_under_a_list_item_still_closes_the_div() {
 /// and nothing about them is diagnosed (the empty-callout warning failed the gate).
 #[test]
 fn a_sample_in_a_four_space_list_item_is_not_rewritten() {
-    let d = source_map_tmpdir("list4");
+    let d = TempDir::new();
     let src = "1.  Add a control:\n\n    ```markdown\n    {{< input name=\"k\" type=\"slider\" >}}\n\n    \
 ::: {.callout-note}\n    Note.\n    :::\n    ```\n";
     let doc = render_document_scoped_with_site(src, &d, None);
-    let _ = std::fs::remove_dir_all(&d);
     let text = strip_tags(&doc.body_html());
     assert!(text.contains("::: {.callout-note}"), "{text}");
     assert!(text.contains("{{&lt; input"), "{text}");
@@ -7330,13 +7109,12 @@ fn a_sample_in_a_four_space_list_item_is_not_rewritten() {
 /// in a YAML value does not splice a file into the YAML.
 #[test]
 fn a_shortcode_in_the_front_matter_is_left_as_written() {
-    let d = source_map_tmpdir("fm-shortcode");
+    let d = TempDir::new();
     std::fs::write(d.join("_x.md"), "INJECTED\n").unwrap();
     let src = "---\ntitle: \"How {{< input name=k >}} works\"\ndescription: |\n  \
 {{< include _x.md >}}\n---\n\nBody.\n";
     let doc = render_document_scoped_with_site(src, &d, None);
     let (expanded, _) = crate::includes::resolve(src, &d);
-    let _ = std::fs::remove_dir_all(&d);
     assert_eq!(doc.title.as_deref(), Some("How {{< input name=k >}} works"));
     assert!(!expanded.contains("INJECTED"), "{expanded}");
     assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);

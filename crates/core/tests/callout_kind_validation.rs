@@ -1,11 +1,11 @@
 mod common;
-use common::TempProj;
+use common::TempDir;
 
 /// An unknown callout kind warns (located at the div's opening fence) and still
 /// renders with its given class (no render change).
 #[test]
 fn unknown_callout_kind_warns_and_still_renders() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     let src = "# T\n\nIntro.\n\n::: {.callout-nate}\nBody.\n:::\n";
     let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let w = doc
@@ -34,7 +34,7 @@ fn unknown_callout_kind_warns_and_still_renders() {
 /// until 2026-08-03. The page keeps the class the author wrote; their own CSS can style it.
 #[test]
 fn a_callout_kind_the_tool_does_not_define_warns_and_still_renders() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     let src = "# T\n\nIntro.\n\n::: {.callout-important}\nBody.\n:::\n";
     let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let w = doc
@@ -57,7 +57,7 @@ fn a_callout_kind_the_tool_does_not_define_warns_and_still_renders() {
 /// A recognized callout kind is silent.
 #[test]
 fn recognized_callout_kind_does_not_warn() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     let src = "# T\n\n::: {.callout-note}\nUse the thing.\n:::\n";
     let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     assert!(
@@ -76,7 +76,7 @@ fn recognized_callout_kind_does_not_warn() {
 /// takes from its kind is escaped too, so `<b>` in a kind is text, not an element.
 #[test]
 fn a_quote_in_a_div_class_or_callout_kind_never_writes_an_attribute() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     let src = "# T\n\n::: {.callout-note\"onclick=\"alert(1)}\nBody.\n:::\n\n\
                ::: {.callout-x<b>y</b>}\nBody.\n:::\n\n\
                ::: {.callout-note\"onclick=\"alert(3) collapse=\"true\"}\nBody.\n:::\n\n\

@@ -3,12 +3,12 @@
 //! `cwd.rs`.)
 
 mod common;
-use common::TempProj;
+use common::TempDir;
 
 #[test]
 fn unresolvable_include_warns_instead_of_silently_dropping() {
     // A project with a `.git` marker so the containment root is the project root.
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     proj.file(".git", "");
     proj.file(
         "post/index.tmd",

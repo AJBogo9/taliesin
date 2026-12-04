@@ -24,11 +24,11 @@
 //! until 2026-09-24 it did not, and every test here passed.
 
 mod common;
-use common::TempProj;
+use common::TempDir;
 
 /// A site project with a shared `_includes/` above the page that pulls from it, which is
 /// the shape the corpus blog uses and the shape PP-3 was measured on.
-fn site_with_shared_include(proj: &TempProj) {
+fn site_with_shared_include(proj: &TempDir) {
     proj.file("_site.yml", "title: Parity\n");
     proj.file(
         "_includes/frag.tmd",
@@ -42,7 +42,7 @@ fn site_with_shared_include(proj: &TempProj) {
 
 #[test]
 fn single_doc_render_of_a_site_page_resolves_the_same_includes_as_the_site_build() {
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     site_with_shared_include(&proj);
     let base = proj.0.join("posts/p");
     let src = std::fs::read_to_string(base.join("index.tmd")).unwrap();
@@ -74,7 +74,7 @@ fn single_doc_render_of_a_site_page_resolves_the_same_includes_as_the_site_build
 fn a_site_page_still_cannot_climb_above_its_own_project() {
     // The widening stops AT the declared boundary. `_site.yml` names the project; the
     // checkout around it is not part of the bargain.
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     site_with_shared_include(&proj);
     proj.file(".git", "");
     proj.file("outside.tmd", "NEIGHBOUR_SENTINEL\n");
@@ -111,7 +111,7 @@ fn a_site_page_still_cannot_climb_above_its_own_project() {
 fn a_loose_document_is_confined_to_its_own_directory_despite_an_ancestor_checkout() {
     // PT-2 itself, on the product entry point. No `_site.yml` anywhere, so the document is
     // its own project and the ancestor `.git` grants it nothing.
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     proj.file(".git", "");
     proj.file("sibling.tmd", "REPO_LOCAL_SENTINEL\n");
     proj.file(
@@ -147,7 +147,7 @@ fn the_single_doc_root_is_the_declared_project_or_the_document_itself() {
     //   <tmp>/proj/_site.yml      a declared project
     //   <tmp>/proj/posts/p/       a page inside it     -> roots at <tmp>/proj
     //   <tmp>/elsewhere/doc/      no project above it  -> roots at itself
-    let proj = TempProj::new();
+    let proj = TempDir::new();
     proj.file(".git", "");
     proj.file("proj/_site.yml", "title: P\n");
     proj.file("proj/posts/p/index.tmd", "x\n");

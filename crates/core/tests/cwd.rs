@@ -4,7 +4,7 @@
 //! path while it moves, and they share one lock, so they do not move it under each other.
 
 mod common;
-use common::TempProj;
+use common::TempDir;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -36,7 +36,7 @@ fn in_dir<T>(dir: &Path, f: impl FnOnce() -> T) -> T {
 #[cfg(unix)]
 #[test]
 fn an_escaping_symlink_is_refused_when_the_doc_is_addressed_by_bare_filename() {
-    let dir = TempProj::new();
+    let dir = TempDir::new();
     let proj = dir.0.join("proj");
     dir.file("proj/.git", "") // project-root marker
         .file("outside/secret.txt", "SECRET-LEAKED-CONTENT");

@@ -20,6 +20,7 @@
 
 use super::*;
 use crate::frontmatter::KNOWN_KEYS;
+use crate::testutil::TempDir;
 use config::NATIVE_KEYS;
 
 /// A YAML single-quoted scalar holding `s` verbatim.
@@ -95,7 +96,7 @@ const DIRTY: Poison = Poison {
 };
 
 /// A website whose every author scalar and file name carries the scalar poison.
-fn project(tag: &str, poison: &Poison) -> PathBuf {
+fn project(poison: &Poison) -> TempDir {
     let (p, prose) = (poison.scalar, poison.prose);
     let site_yml: String = NATIVE_KEYS
         .iter()
@@ -123,20 +124,17 @@ fn project(tag: &str, poison: &Poison) -> PathBuf {
     );
     let bib =
         "@article{key, author = {A. Person}, title = {A title}, journal = {J}, year = {2020}}\n";
-    tests::write_site(
-        tag,
-        &[
-            ("_site.yml", site_yml.as_str()),
-            ("index.tmd", "---\ntitle: Home\n---\n\nHome.\n"),
-            (&format!("list{p}.tmd"), listing.as_str()),
-            (&format!("posts{p}/p{p}.tmd"), post.as_str()),
-            (&format!("posts{p}/img{p}.png"), "png"),
-            (&format!("posts{p}/refs{p}.bib"), bib),
-            (&format!("refs{p}.bib"), bib),
-            (&format!("fav{p}.svg"), "<svg/>"),
-            (&format!("logo{p}.svg"), "<svg/>"),
-        ],
-    )
+    TempDir::with_files(&[
+        ("_site.yml", site_yml.as_str()),
+        ("index.tmd", "---\ntitle: Home\n---\n\nHome.\n"),
+        (&format!("list{p}.tmd"), listing.as_str()),
+        (&format!("posts{p}/p{p}.tmd"), post.as_str()),
+        (&format!("posts{p}/img{p}.png"), "png"),
+        (&format!("posts{p}/refs{p}.bib"), bib),
+        (&format!("refs{p}.bib"), bib),
+        (&format!("fav{p}.svg"), "<svg/>"),
+        (&format!("logo{p}.svg"), "<svg/>"),
+    ])
 }
 
 /// Every output of a project, each as its markup shape: the tag names in document order,
@@ -194,8 +192,8 @@ fn the_poison_fixture_covers_every_known_key() {
 /// The project built with every scalar poisoned is the same markup as the clean build.
 #[test]
 fn a_poisoned_project_renders_the_same_markup_as_a_clean_one() {
-    let clean_root = project("poison-clean", &CLEAN);
-    let poison_root = project("poison-dirty", &DIRTY);
+    let clean_root = project(&CLEAN);
+    let poison_root = project(&DIRTY);
     let clean = shapes(&clean_root);
     let poison = shapes(&poison_root);
     let names: Vec<&str> = poison.iter().map(|(n, _)| n.as_str()).collect();
@@ -219,6 +217,4 @@ fn a_poisoned_project_renders_the_same_markup_as_a_clean_one() {
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&clean_root);
-    let _ = std::fs::remove_dir_all(&poison_root);
 }

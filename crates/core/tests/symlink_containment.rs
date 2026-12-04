@@ -12,19 +12,12 @@
 //!   text can conjure, so the repo is the right unit of first-party trust.
 #![cfg(unix)]
 
+mod common;
+use common::TempDir;
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
 
 use taliesin_core::render_document_scoped_with_site;
-
-/// A throwaway dir under the system temp, unique per test name + process.
-fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("tali-symcontain-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
-}
 
 fn html(doc: &taliesin_core::RenderedDoc) -> String {
     doc.blocks
@@ -46,7 +39,7 @@ fn a_bibliography_symlinked_to_a_sibling_inside_the_repo_resolves() {
     // for a file that plainly exists, and every reference then rendered as a bare BibTeX
     // key. Sharing one `.bib` across sibling directories of one repo is first-party
     // authoring, not an escape.
-    let repo = tmp("sibling-bib");
+    let repo = TempDir::new();
     fs::write(repo.join(".git"), b"").unwrap();
     fs::create_dir_all(repo.join("paper")).unwrap();
     fs::create_dir_all(repo.join("book")).unwrap();
@@ -77,8 +70,6 @@ fn a_bibliography_symlinked_to_a_sibling_inside_the_repo_resolves() {
         "the entry must render, not degrade to a bare citation key; got: {}",
         html(&doc)
     );
-
-    let _ = fs::remove_dir_all(&repo);
 }
 
 #[test]
@@ -95,7 +86,7 @@ fn site_discovery_refuses_a_page_symlinked_out_of_the_repository() {
     //   <dir>/repo/book/index.tmd
     //   <dir>/repo/book/shared.tmd -> ../paper/appendix.tmd    in-repo: a page
     //   <dir>/repo/book/leak.tmd   -> ../../outside/secret.tmd out-of-repo: refused
-    let dir = tmp("discovery");
+    let dir = TempDir::new();
     let book = dir.join("repo/book");
     fs::create_dir_all(&book).unwrap();
     fs::create_dir_all(dir.join("repo/paper")).unwrap();
@@ -124,8 +115,6 @@ fn site_discovery_refuses_a_page_symlinked_out_of_the_repository() {
         "a page symlinked to a sibling inside the repository is first-party; got: {rels:?}"
     );
     assert!(rels.contains(&"index.tmd"), "sanity: got {rels:?}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// A symlinked folder with an ordinary name that leads into a `.`-prefixed path publishes
@@ -135,7 +124,7 @@ fn site_discovery_refuses_a_page_symlinked_out_of_the_repository() {
 /// (audit 2026-09-24, WP1 residual).
 #[test]
 fn site_discovery_refuses_a_folder_symlinked_into_a_private_path() {
-    let dir = tmp("private-folder");
+    let dir = TempDir::new();
     let book = dir.join("book");
     fs::create_dir_all(&book).unwrap();
     fs::create_dir_all(dir.join(".private")).unwrap();
@@ -152,8 +141,6 @@ fn site_discovery_refuses_a_folder_symlinked_into_a_private_path() {
         ["index.tmd"],
         "no page is published from a private path"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -164,7 +151,7 @@ fn site_discovery_terminates_on_a_symlink_loop() {
     // path outgrew `PATH_MAX`, by which point one real page had been re-discovered a few
     // hundred times over, each copy a separate output page. Canonical directories already
     // walked are now skipped, so the loop is entered exactly once.
-    let dir = tmp("loop");
+    let dir = TempDir::new();
     let book = dir.join("book");
     fs::create_dir_all(book.join("sub")).unwrap();
     fs::write(dir.join(".git"), b"").unwrap();
@@ -184,8 +171,6 @@ fn site_discovery_terminates_on_a_symlink_loop() {
         1,
         "the loop must be walked once, not re-entered per level; got: {rels:?}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -194,7 +179,7 @@ fn a_bibliography_symlinked_outside_the_repo_is_refused_and_says_why() {
     // repo does not reach is still refused — and the diagnostic must name containment
     // rather than claim the file is missing, since "not found" for a file that exists is
     // what hid this failure mode.
-    let dir = tmp("outside-bib");
+    let dir = TempDir::new();
     let repo = dir.join("repo");
     fs::create_dir_all(&repo).unwrap();
     fs::write(repo.join(".git"), b"").unwrap();
@@ -219,6 +204,4 @@ fn a_bibliography_symlinked_outside_the_repo_is_refused_and_says_why() {
         "the refusal must name containment, not absence; got: {}",
         w.message
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
