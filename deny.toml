@@ -36,6 +36,11 @@ ignore = [
     # every document's YAML is read. The input is the author's own files. Revisit if
     # unsafe-libyaml or serde_yaml gets a real vulnerability.
     "RUSTSEC-2024-0449", # unsafe-libyaml unmaintained (via serde_yaml); no upgrade available
+    # Rides in through `jupyter-protocol` (the Jupyter message types the warm kernel speaks,
+    # crates/server/src/kernel.rs), which every published version, 2.0.4 included, depends
+    # on, as does every `jupyter-zmq-client`. Unmaintained, not a vulnerability. Ignored on
+    # the owner's ruling (2026-11-27); revisit if chrono gets a real vulnerability.
+    "RUSTSEC-2026-0543", # chrono unmaintained (via jupyter-protocol); no upgrade drops it
 ]
 
 [licenses]

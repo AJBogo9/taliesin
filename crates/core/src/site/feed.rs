@@ -60,9 +60,11 @@ impl Site {
             .filter(|u| !u.is_empty())
     }
 
-    /// A page's absolute clean (directory) URL, e.g. `https://site/posts/x/`.
-    /// An index page is served at its directory, matching the `og:url`/canonical
-    /// logic in `meta.rs`. `None` without `url:`.
+    /// A page's absolute clean URL, e.g. `https://site/posts/x/` or `https://site/blog`.
+    /// An index page is served at its directory and any other page at its name without
+    /// `.html`, the URL hosts such as Cloudflare Pages answer with a 200: Pages answers
+    /// `/blog.html` with a 308, so naming it sent every crawler to a redirect. In-page
+    /// links keep `.html`, which the portable `file://` build needs. `None` without `url:`.
     ///
     /// The path is percent-encoded: pages are discovered from the filesystem and never
     /// slugified, so a directory with a space (or any non-URL-safe byte) would otherwise
@@ -79,6 +81,7 @@ impl Site {
             .url
             .strip_suffix("index.html")
             .filter(|p| p.is_empty() || p.ends_with('/'))
+            .or_else(|| page.url.strip_suffix(".html"))
             .unwrap_or(&page.url);
         Some(format!("{base}/{}", percent_encode_path(clean)))
     }

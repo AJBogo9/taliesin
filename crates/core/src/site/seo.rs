@@ -86,6 +86,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A page that is not an index is served at its name without `.html`: Cloudflare Pages
+    /// answers `/blog.html` with a 308 to `/blog`. A sitemap naming `blog.html` sent every
+    /// crawler to a redirect, and Search Console listed those pages under "Page with redirect".
+    #[test]
+    fn a_page_that_is_not_an_index_is_listed_without_its_extension() {
+        let root = write_site(
+            "sitemapnoext",
+            &[
+                ("_site.yml", "title: S\nurl: https://ex.com\n"),
+                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+                ("blog.tmd", "---\ntitle: Blog\n---\n\nx\n"),
+                ("posts/one.tmd", "---\ntitle: One\n---\n\nx\n"),
+            ],
+        );
+        let site = Site::discover(&root);
+        let sm = site.sitemap().expect("sitemap emitted with url:");
+        assert!(
+            sm.contains("<loc>https://ex.com/blog</loc>"),
+            "root page: {sm}"
+        );
+        assert!(
+            sm.contains("<loc>https://ex.com/posts/one</loc>"),
+            "nested page: {sm}"
+        );
+        assert!(!sm.contains(".html</loc>"), "no loc names a redirect: {sm}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// `<lastmod>` is read by machines and must be W3C Datetime, but it used to be
     /// `esc(date)` — an XML escaper, not a date normalizer — so whatever the author typed
     /// shipped verbatim under a green `check`. A date we cannot parse now omits `<lastmod>`
@@ -198,7 +226,7 @@ mod tests {
         let site = Site::discover(&root);
         let sm = site.sitemap().expect("sitemap emitted with url:");
         assert!(
-            sm.contains("<loc>https://ex.com/search-index.html</loc>"),
+            sm.contains("<loc>https://ex.com/search-index</loc>"),
             "a `-index.html` page keeps its whole name: {sm}"
         );
         assert!(

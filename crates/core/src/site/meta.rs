@@ -196,7 +196,7 @@ mod tests {
         for want in [
             r#"<meta property="og:title" content="A Post">"#,
             r#"<meta property="og:description" content="Post blurb.">"#,
-            r#"<meta property="og:url" content="https://ex.com/posts/one.html">"#,
+            r#"<meta property="og:url" content="https://ex.com/posts/one">"#,
             r#"<meta property="og:image" content="https://ex.com/posts/thumb.webp">"#,
             r#"<meta name="twitter:card" content="summary_large_image">"#,
             r#"<meta name="description" content="Post blurb.">"#,

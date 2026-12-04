@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::render::parse_attrs;
-use std::collections::BTreeSet;
 
 /// Where a cross-referenceable anchor (`sec-x`, `fig-x`, …) lives in the project:
 /// its page url and, for a numbered section, its number ("2.1"; empty otherwise).
@@ -98,56 +97,6 @@ pub(super) fn scan_xref_targets(
     }
     map
 }
-/// Every cross-reference anchor defined by the *other* `.tmd` files of the site
-/// project that contains `page` — empty when `page` has no ancestor `_site.yml`, i.e.
-/// when it really is a standalone document.
-///
-/// This exists because per-document validation is a **scope mismatch**, not a bug: a
-/// page inside a site legitimately refers across pages, so `check <dir>` and the built
-/// page resolve every such reference while a per-document check (the editor's language
-/// server, and `check <file.tmd>`) reported every one of them as a broken
-/// cross-reference. An author who trusts that squiggle deletes a working reference; one
-/// who learns to ignore it stops reading the diagnostics that matter.
-///
-/// Deliberately cheap — sources are read and scanned line by line, and **nothing is
-/// rendered** — because the caller is the every-keystroke editor path where
-/// [`Site::discover`](super::Site::discover) (three whole-project render passes) is out
-/// of the question. That is also why a cell's `#| label:` is read directly rather than
-/// harvested from a render the way [`super::Site::harvest_xref_numbers`] must: a
-/// *number* needs the render, a *name* does not, and a name is all this answers.
-///
-/// The page's own anchors are excluded: an editor buffer is ahead of its file on disk,
-/// and a reference the buffer resolves locally emits no marker to validate anyway.
-pub fn anchors_defined_elsewhere_in_project(page: &Path) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let Some(root) = enclosing_site_root(page) else {
-        return out;
-    };
-    let own = page.canonicalize().ok();
-    let mut inputs = Vec::new();
-    super::collect_pages(&root, &mut inputs);
-    // Across cores: this runs on every keystroke in a file that is no page (a partial, a
-    // draft), and one page after another it was 35 ms of a 500-page project's publish.
-    let found = super::fanout::map_ordered(&inputs, |input| {
-        if own.is_some() && input.canonicalize().ok() == own {
-            return Vec::new();
-        }
-        let Ok(raw) = std::fs::read_to_string(input) else {
-            return Vec::new();
-        };
-        // Resolve includes, exactly as the scan above does: an anchor authored in an
-        // `_includes/` partial belongs to whichever page includes it, and the walk
-        // skips `_`-prefixed directories, so it is reachable only this way.
-        let base = input.parent().unwrap_or_else(|| Path::new("."));
-        let (src, _) = crate::includes::resolve(&raw, base);
-        let mut ids: Vec<String> = scan_page_anchors(&src).into_iter().map(|a| a.id).collect();
-        ids.extend(cell_label_anchors(&src));
-        ids
-    });
-    out.extend(found.into_iter().flatten());
-    out
-}
-
 /// Register each page's executable-cell labels (`#| label: fig-x`) as a target of that
 /// page, where no earlier page already defines the label. [`scan_xref_targets`] reads
 /// headings only, because the harvest render registers cell labels with their numbers; a
@@ -175,24 +124,6 @@ pub(super) fn add_cell_label_targets(pages: &[Page], map: &mut HashMap<String, X
             });
         }
     }
-}
-
-/// The nearest ancestor directory of `page` holding a `_site.yml`, or `None`. Starts at
-/// the file's own directory, so a page IS in the project its own `_site.yml` roots.
-///
-/// Climbs **past** a `.git` boundary, unlike the plain [`super::enclosing_site_root`]. That
-/// difference was an accident of two separate implementations until it was measured; it is now
-/// one shared walk with a named parameter, and
-/// `the_two_project_root_walks_differ_only_at_a_git_boundary` pins it so neither side drifts.
-/// The unbounded form is deliberate here: this function feeds the editor's every-keystroke
-/// diagnostics, where a wrong `None` squiggles every valid cross-page reference.
-fn enclosing_site_root(page: &Path) -> Option<PathBuf> {
-    // Kept from the original: a path that does not exist on disk is resolved against the
-    // working directory rather than abandoned, which `canonicalize().ok()?` alone would do.
-    let abs = page
-        .canonicalize()
-        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(page));
-    super::enclosing_site_root_across_git(abs.parent()?)
 }
 
 /// The cross-reference anchors a page's code cells define through `#| label: fig-x`.
@@ -257,9 +188,7 @@ pub(super) fn heading_titles(blocks: &[Block]) -> HashMap<String, String> {
 /// One cross-reference anchor found in a page's source.
 ///
 /// Public because the editor's project walk (`lsp_project`) reads the same scan this module
-/// does. Before that, `anchors_defined_elsewhere_in_project` collected every field here and
-/// then threw all but `id` away, so go-to-definition across pages had no location to jump to
-/// even though the walk had already computed one.
+/// does, and go-to-definition across pages needs the line.
 pub struct ScannedAnchor {
     pub id: String,
     /// 1-based source line, for the duplicate-label warning.
@@ -521,10 +450,9 @@ mod tests {
 
     #[test]
     fn the_two_project_root_walks_differ_only_at_a_git_boundary() {
-        // `xref.rs` carried its own copy of this walk and `mod.rs` has the public one, and a
-        // third caller (the editor's project walk) was about to be added against the
-        // duplicate. Measuring them found ONE difference, at a `.git` boundary, which neither
-        // side documented. The bodies are now a single function parameterized on that choice;
+        // The editor finds a page's project with `enclosing_site_root_across_git` (its
+        // stat-validated memo in `lsp_project` keys on it); everything else uses the public
+        // walk that stops at `.git`. They are one function parameterized on that choice, and
         // this test pins both the agreement and the deliberate difference, so a later change
         // to either cannot go unnoticed.
         let base = scratch("agree");
@@ -559,29 +487,30 @@ mod tests {
             root.join("part/ch.tmd"),
             repo.join("nested/solo.tmd"),
         ] {
+            let dir = probe.parent().unwrap();
             assert_eq!(
-                enclosing_site_root(&probe),
-                super::super::enclosing_site_root(&probe),
+                super::super::enclosing_site_root_across_git(dir),
+                super::super::enclosing_site_root(dir),
                 "the two walks must agree wherever no `.git` boundary is involved: {}",
                 probe.display()
             );
         }
         assert_eq!(
-            enclosing_site_root(&root.join("index.tmd")).as_deref(),
+            super::super::enclosing_site_root_across_git(&root).as_deref(),
             Some(root.canonicalize().unwrap().as_path()),
             "known-positive row: a page in a project must find it"
         );
 
         // The one deliberate difference, named rather than discovered.
-        let across = inner.join("page.tmd");
+        let across = inner.as_path();
         assert_eq!(
-            enclosing_site_root(&across).as_deref(),
+            super::super::enclosing_site_root_across_git(across).as_deref(),
             Some(outer.canonicalize().unwrap().as_path()),
             "the editor path climbs past `.git`: a wrong `None` here would squiggle every \
              valid cross-page reference on the page"
         );
         assert_eq!(
-            super::super::enclosing_site_root(&across),
+            super::super::enclosing_site_root(across),
             None,
             "the public walk stops at `.git`, so an unrelated ancestor project cannot adopt \
              a document that lives in its own repository"
