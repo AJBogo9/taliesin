@@ -400,9 +400,8 @@ mod tests {
     #[test]
     fn an_interpreter_line_says_where_the_upward_search_stopped() {
         // Criterion: a wrong pick must be diagnosable without reading source.
-        let root = std::env::temp_dir().join(format!("tali-doctor-{}", std::process::id()));
+        let root = crate::testutil::TempDir::new();
         let book = root.join("docs/book");
-        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&book).unwrap();
         std::fs::write(root.join(".git"), b"").unwrap();
         let r = crate::interpreter::resolve_python(None, &book);
@@ -418,7 +417,6 @@ mod tests {
             "the line must name where the upward .venv search stopped: {}",
             c.detail
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Changed with the interpreter-resolution work: this used to assert that a bare

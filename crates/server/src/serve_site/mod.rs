@@ -2250,7 +2250,7 @@ mod protocol_contract {
     //! changes here, update the client's typedefs too — these are the two halves
     //! of one contract.
     use super::*;
-    use crate::testutil::parse;
+    use crate::testutil::{TempDir, parse};
     use taliesin_core::{BlockOp, render_document};
 
     #[test]
@@ -2353,7 +2353,7 @@ mod protocol_contract {
     #[test]
     fn a_real_edit_serializes_to_one_update_with_links_rewritten() {
         // The full chain a previewing client receives: render two versions of a
-        // page, diff them, and serialize. `tests/incremental.rs` covers render->
+        // page, diff them, and serialize. `tests/it/live_edit.rs` covers render->
         // diff in core; this proves the serve-side serialization (incl. the
         // .tmd->.html rewrite that happens *in* `protocol::op`, not at render time).
         let v1 = render_document("Intro.\n\nSee [post](other.tmd).\n");
@@ -2402,9 +2402,7 @@ mod protocol_contract {
         //    already resolves. The wire used to carry the front-matter title verbatim, so
         //    this was null and the client's `msg.title || "Taliesin"` literally tabbed the
         //    tool's name over the page's.
-        let dir = std::env::temp_dir().join(format!("tali-fr-title-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: A Small Site\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Welcome\n---\n\nHome.\n").unwrap();
         std::fs::write(dir.join("intro.tmd"), "# Introduction\n\nText.\n").unwrap();
@@ -2418,7 +2416,6 @@ mod protocol_contract {
         let page = site.page("index.tmd").expect("index.tmd").clone();
         let fr = parse(full_render_json(&render_markdown_only(&site, &page)));
         assert_eq!(fr["title"], "Welcome");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2491,6 +2488,7 @@ mod project_tests {
     //! The per-page routing seam, pinned without a `Site`/kernel; the live wiring on top
     //! is browser-verified (no live-HTTP harness).
     use super::*;
+    use crate::testutil::{TempDir, live_python};
 
     /// A17. `Project::interrupt` is ONE pool-wide pid, and the `restart_kernel` arm SIGINTs
     /// whatever it holds. That is deliberate and load-bearing — the exec lane is serial, so
@@ -2587,16 +2585,8 @@ mod project_tests {
     /// live kernel, because the defect only exists when a cell actually takes time.
     #[test]
     fn a_first_build_publishes_the_body_before_the_cells_finish() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise the pre-exec publish; this run did not."
-            );
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("tali-preexec-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let Some(py) = live_python() else { return };
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         // The sleep must outlast the assertion deadline below by enough that "published
         // early" and "published at the end" cannot be confused for one another.
@@ -2624,15 +2614,12 @@ mod project_tests {
                 tx,
             },
         );
-        let project = Arc::new(Project::new(dir.clone(), site, None).0);
+        let project = Arc::new(Project::new(dir.to_path_buf(), site, None).0);
         *project.pages.lock() = pages;
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let py = {
-                let s = project.site.lock();
-                crate::interpreter::resolve_python(s.config.python.as_deref(), &project.dir)
-            };
+            let py = crate::interpreter::Resolved::fixed(&py, crate::interpreter::Provenance::Env);
             let mut pool = ExecPool::new(
                 dir.join("_freeze"),
                 py,
@@ -2667,7 +2654,6 @@ mod project_tests {
             final_body.contains("CELL-OUTPUT"),
             "the post-exec publish must still splice the output in: {final_body}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// E7: the cell the author just edited must reach the page, as its new code block,
@@ -2679,16 +2665,8 @@ mod project_tests {
     /// live output streams into a block the client already holds.
     #[test]
     fn an_edited_cell_reaches_the_page_before_it_runs() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise the pre-exec publish of an edited cell; this run did not."
-            );
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("tali-editedcell-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let Some(py) = live_python() else { return };
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         let doc =
             |cell: &str| format!("---\ntitle: E\n---\n\nProse.\n\n```{{python}}\n{cell}\n```\n");
@@ -2703,14 +2681,11 @@ mod project_tests {
                 tx: tx.clone(),
             },
         );
-        let project = Arc::new(Project::new(dir.clone(), site, None).0);
+        let project = Arc::new(Project::new(dir.to_path_buf(), site, None).0);
         *project.pages.lock() = pages;
         let rt = tokio::runtime::Runtime::new().unwrap();
         let msgs: Vec<serde_json::Value> = rt.block_on(async {
-            let py = {
-                let s = project.site.lock();
-                crate::interpreter::resolve_python(s.config.python.as_deref(), &project.dir)
-            };
+            let py = crate::interpreter::Resolved::fixed(&py, crate::interpreter::Provenance::Env);
             let mut pool = ExecPool::new(
                 dir.join("_freeze"),
                 py,
@@ -2730,7 +2705,6 @@ mod project_tests {
             }
             out
         });
-        let _ = std::fs::remove_dir_all(&dir);
         let running = msgs
             .iter()
             .position(|m| m["type"] == "cell-state" && m["state"] == "running")
@@ -2819,7 +2793,7 @@ mod project_tests {
     /// not trip it.
     #[test]
     fn a_save_moves_the_record_only_when_what_discovery_reads_moved() {
-        let dir = scratch("record");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nBody.\n").unwrap();
@@ -2881,7 +2855,6 @@ mod project_tests {
             (false, false),
             "an include partial is not a page of the site"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 D1. An HTML comment emits no element, so its block id is in the
@@ -2891,7 +2864,7 @@ mod project_tests {
     /// edit on the same page still travels as block ops.
     #[test]
     fn an_edit_anchored_on_a_comment_is_sent_as_a_full_render() {
-        let dir = scratch("comment-anchor");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         let page = dir.join("index.tmd");
         let v1 = "---\ntitle: C\n---\n\nFirst.\n\n<!-- TODO -->\n\nLast.\n";
@@ -2926,7 +2899,6 @@ mod project_tests {
             types.iter().any(|t| t == "update") && !types.iter().any(|t| t == "full_render"),
             "an ordinary paragraph edit stays a block op: {types:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // dos-pages: only a key the site actually resolves may reach the `PageState`
@@ -2939,7 +2911,12 @@ mod project_tests {
     #[test]
     fn only_a_resolvable_page_key_gets_a_page_state() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/analyst");
-        let project = Project::new(dir.clone(), taliesin_core::site::Site::discover(&dir), None).0;
+        let project = Project::new(
+            dir.to_path_buf(),
+            taliesin_core::site::Site::discover(&dir),
+            None,
+        )
+        .0;
 
         // A real page resolves, by source rel and by output url alike.
         assert_eq!(
@@ -3028,12 +3005,11 @@ mod project_tests {
     /// `bibliography:` that climbs to a sibling of the checkout. The preview rendered the
     /// same document through the project path with no root, which infers one from the
     /// nearest `.git`, so it showed the sibling's text the build drops and let an untrusted
-    /// document read repo-local files through the preview. `include_root_parity.rs` pins
+    /// document read repo-local files through the preview. Core's `tests/it/includes.rs` pins
     /// the rule on `render_single_doc`; this pins that the preview calls it.
     #[test]
     fn a_loose_document_preview_resolves_includes_as_its_build_does() {
-        let dir = std::env::temp_dir().join(format!("tali-loose-root-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("notes")).unwrap();
         std::fs::write(dir.join(".git"), "").unwrap();
         std::fs::write(dir.join("sibling.tmd"), "SIBLING_SENTINEL\n").unwrap();
@@ -3072,7 +3048,6 @@ mod project_tests {
                 .map(|d| &d.message)
                 .collect::<Vec<_>>()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The site-preview shell for one page of a corpus project, assembled the way the live
@@ -3203,9 +3178,7 @@ mod project_tests {
     /// what says so.
     #[test]
     fn a_declared_lang_is_inert_on_both_the_preview_and_the_build() {
-        let dir = std::env::temp_dir().join(format!("tali-preview-lang-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: L\n").unwrap();
         std::fs::write(
             dir.join("index.tmd"),
@@ -3224,7 +3197,7 @@ mod project_tests {
                 tx: tokio::sync::broadcast::channel(4).0,
             },
         );
-        let project = Arc::new(Project::new(dir.clone(), site, None).0);
+        let project = Arc::new(Project::new(dir.to_path_buf(), site, None).0);
         *project.pages.lock() = pages;
         let preview = site_page_html(&project, &page);
         assert!(
@@ -3249,7 +3222,6 @@ mod project_tests {
                 .any(|w| w.message.contains("unknown front-matter key `lang`")),
             "a withdrawn key must be diagnosed, not silently accepted: {ws:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The live preview's shell keeps `no-referrer` (its threat, 281d5b89, was the
@@ -3265,9 +3237,7 @@ mod project_tests {
                         .any(|a| a.name == "name" && a.value == "referrer")
                 })
         };
-        let dir = std::env::temp_dir().join(format!("tali-referrer-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: R\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: R\n---\n\nx\n").unwrap();
 
@@ -3282,7 +3252,7 @@ mod project_tests {
                 tx: tokio::sync::broadcast::channel(4).0,
             },
         );
-        let project = Arc::new(Project::new(dir.clone(), site, None).0);
+        let project = Arc::new(Project::new(dir.to_path_buf(), site, None).0);
         *project.pages.lock() = pages;
         let preview = site_page_html(&project, &page);
         assert!(
@@ -3296,7 +3266,6 @@ mod project_tests {
             "a built page sets no referrer policy: {}",
             &built[..built.len().min(600)]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3362,17 +3331,6 @@ mod project_tests {
         }
     }
 
-    /// A scratch project directory, canonicalized so the paths a test hands
-    /// [`rebuild_project`] are in the same coordinate system as the ones discovery resolved
-    /// (`changed_canon` and the dependency walk both canonicalize; on a platform where the
-    /// temp dir is itself a symlink, an uncanonicalized root would never intersect).
-    fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-rebuild-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::canonicalize(&d).unwrap()
-    }
-
     /// A `Project` over `dir` as the live server builds one, with both build lanes'
     /// receivers handed back. No worker task is spawned: what a test of [`rebuild_project`]
     /// observes is which pages it QUEUED, not what a render produced.
@@ -3417,7 +3375,7 @@ mod project_tests {
     /// render reads the file, and what a render reads is what it depends on.
     #[test]
     fn a_bibliography_save_rebuilds_the_page_that_cites_from_it() {
-        let dir = scratch("page-bib");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
             dir.join("refs.bib"),
@@ -3447,7 +3405,6 @@ mod project_tests {
             vec!["index.tmd".to_string()],
             "the open page cites from the bibliography, so its save must rebuild it"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 invalidation #9. A page's state outlives its tab: every page a
@@ -3457,7 +3414,7 @@ mod project_tests {
     /// renders it fresh, which is what a visit to a never-opened page does anyway.
     #[test]
     fn a_save_rebuilds_only_the_pages_a_tab_is_watching() {
-        let dir = scratch("watched");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
@@ -3494,7 +3451,6 @@ mod project_tests {
             vec!["index.tmd".to_string()],
             "an unwatched page's state is dropped, so its next visit renders it fresh"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A page that does NOT read a `.bib` must stay off the rebuild list when it changes: a
@@ -3503,7 +3459,7 @@ mod project_tests {
     /// set on every image or stylesheet write.
     #[test]
     fn a_bib_no_page_declares_rebuilds_nothing_when_saved() {
-        let dir = scratch("undeclared-bib");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("refs.bib"), "@article{k,\n year = {2020}\n}\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
@@ -3518,7 +3474,6 @@ mod project_tests {
             queued(&mut build_rx, &mut fast_rx).is_empty(),
             "a `.bib` this project declares nowhere is not a dependency of any page"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 C1. An editor that saves by writing a temp file and renaming it
@@ -3529,7 +3484,7 @@ mod project_tests {
     /// post: the open tab kept the old card, and a fresh GET served the same stale body.
     #[test]
     fn an_atomic_save_of_a_listed_post_title_rebuilds_the_listing() {
-        let dir = scratch("atomic-title");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
@@ -3565,7 +3520,6 @@ mod project_tests {
             vec!["index.tmd".to_string()],
             "the listing shows the post's title, so it must be rebuilt"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 C2. Discovery reads a page's leading `# H1` as well as its front
@@ -3574,7 +3528,7 @@ mod project_tests {
     /// re-discovered, and the listing kept the old title, in open tabs and on fresh GETs.
     #[test]
     fn an_in_place_edit_of_an_untitled_pages_heading_rediscovers_the_site() {
-        let dir = scratch("h1-edit");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
@@ -3602,7 +3556,6 @@ mod project_tests {
             vec!["index.tmd".to_string()],
             "the listing shows the title the H1 gives, so it must be rebuilt"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 C5. Chrome sits outside `#tali-root`, where no block op reaches.
@@ -3613,7 +3566,7 @@ mod project_tests {
     #[test]
     fn a_rediscovery_reloads_exactly_the_tabs_whose_chrome_moved() {
         // Marking a page `draft: true` puts the draft banner on it, which is chrome.
-        let dir = scratch("chrome-draft");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
         let page = dir.join("notes.tmd");
@@ -3634,12 +3587,11 @@ mod project_tests {
             "so it re-renders on the reload"
         );
         assert!(queued(&mut build_rx, &mut fast_rx).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
 
         // A website's listing shows the post's title in its body, which ops reach, and its
         // chrome does not name the post: it keeps its DOM. So does the post itself, whose
         // `<head>` meta follows its title but which no reader sees.
-        let dir = scratch("chrome-site");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
@@ -3665,7 +3617,6 @@ mod project_tests {
             queued(&mut build_rx, &mut fast_rx),
             vec!["index.tmd".to_string(), "posts/a.tmd".to_string()]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 C4. The natural order is to declare `bibliography: refs.bib`, then
@@ -3674,7 +3625,7 @@ mod project_tests {
     /// saying the file is missing.
     #[test]
     fn a_bibliography_created_after_it_was_declared_is_picked_up() {
-        let dir = scratch("late-bib");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
             dir.join("index.tmd"),
@@ -3712,7 +3663,6 @@ mod project_tests {
             doc.diagnostics
         );
         drop(pages);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 C7 (images #5). The render reads each local raster image it shows,
@@ -3722,7 +3672,7 @@ mod project_tests {
     /// kept the old dimensions baked into the page, tab and fresh GET alike.
     #[test]
     fn adding_or_replacing_an_image_rebuilds_the_page_that_shows_it() {
-        let dir = scratch("image");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("img")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
@@ -3771,7 +3721,6 @@ mod project_tests {
                 .contains("width=\"320\""),
             "the new size replaces the old one"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A figure a page's own cells write (`savefig("gen.png")`, shown as `![…](gen.png)`) is
@@ -3783,7 +3732,7 @@ mod project_tests {
     /// (its source, which an author edits while cells run) is rebuilt outright.
     #[test]
     fn a_file_the_pages_own_cells_wrote_does_not_rebuild_it() {
-        let dir = scratch("own-output");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         let page = dir.join("index.tmd");
         std::fs::write(&page, "---\ntitle: Home\n---\n\n![Generated](gen.png)\n").unwrap();
@@ -3833,7 +3782,6 @@ mod project_tests {
             }
         }
         assert_eq!(outright, vec![true]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The loop above, live: a cell that writes the figure its page shows runs once per
@@ -3841,15 +3789,9 @@ mod project_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_cell_writing_the_figure_its_page_shows_does_not_rebuild_forever() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise a cell that writes its page's figure; this run did not."
-            );
-            return;
-        }
-        let dir = scratch("own-output-live");
-        std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
+        let Some(py) = live_python() else { return };
+        let dir = TempDir::new();
+        std::fs::write(dir.join("_site.yml"), format!("title: T\npython: {py:?}\n")).unwrap();
         let logo = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../corpus/diagnostics/logo.png")
             .canonicalize()
@@ -3878,7 +3820,6 @@ mod project_tests {
             "the cell ran {} times in 3 s with nothing saved",
             runs()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 C9 (perf #3). Every rename-over save counted as a possible page-set
@@ -3888,7 +3829,7 @@ mod project_tests {
     /// the editor wrote it.
     #[test]
     fn an_atomic_save_of_a_body_edit_does_not_rediscover() {
-        let dir = scratch("atomic-body");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         let page = dir.join("index.tmd");
         std::fs::write(&page, "---\ntitle: Home\n---\n\n# Home\n\nOld body.\n").unwrap();
@@ -3926,7 +3867,6 @@ mod project_tests {
             vec!["index.tmd".to_string()],
             "and the page itself is still rebuilt"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Finding 17. A same-filesystem rename never creates and never removes: on
@@ -3939,7 +3879,7 @@ mod project_tests {
     /// listing that links the page takes the new link as ops.
     #[test]
     fn renaming_a_page_moves_the_page_set_and_reloads_the_tab_left_on_it() {
-        let dir = scratch("rename");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
@@ -3986,7 +3926,6 @@ mod project_tests {
             vec!["index.tmd".to_string()],
             "the listing is rebuilt with the new link, and the vanished page is not"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The `reload` message as the client reads it, written out by hand.
@@ -3997,7 +3936,7 @@ mod project_tests {
     /// shared folder; and a post that imports a module of its own. Beside the first post sits
     /// a Node test that imports its module, which no page imports.
     struct WithModules {
-        dir: PathBuf,
+        dir: TempDir,
         project: Arc<Project>,
         build_rx: mpsc::UnboundedReceiver<BuildMsg>,
         fast_rx: mpsc::UnboundedReceiver<BuildMsg>,
@@ -4008,8 +3947,8 @@ mod project_tests {
     impl WithModules {
         const PAGES: [&str; 3] = ["index.tmd", "posts/a/index.tmd", "posts/b.tmd"];
 
-        fn new(name: &str) -> WithModules {
-            let dir = scratch(name);
+        fn new() -> WithModules {
+            let dir = TempDir::new();
             for (path, text) in [
                 ("_site.yml", "title: T\n"),
                 (
@@ -4092,7 +4031,7 @@ mod project_tests {
     /// reload is served from it, so nothing is queued, no page renders and no cell runs.
     #[test]
     fn a_module_save_reloads_the_tabs_whose_page_loads_it_and_keeps_their_state() {
-        let mut p = WithModules::new("module-save");
+        let mut p = WithModules::new();
         let a = ["posts/a/index.tmd"];
         assert_eq!(
             p.save(&[(
@@ -4147,7 +4086,6 @@ mod project_tests {
             queued(&mut p.build_rx, &mut p.fast_rx).is_empty(),
             "a module save rebuilds no page"
         );
-        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     /// The other half of the rule above. A page edit reaches its tab as block ops, which
@@ -4156,7 +4094,7 @@ mod project_tests {
     /// `.bib`, an image, a data file, or an editor's backup or swap file of a module.
     #[test]
     fn a_save_of_anything_no_page_loads_reloads_no_tab() {
-        let mut p = WithModules::new("nothing-loads");
+        let mut p = WithModules::new();
         let page = std::fs::read_to_string(p.dir.join("posts/a/index.tmd")).unwrap()
             + "\nA new paragraph.\n";
         assert!(p.save(&[("posts/a/index.tmd", &page)]).is_empty());
@@ -4181,7 +4119,6 @@ mod project_tests {
                 "saving `{name}` reloaded a tab"
             );
         }
-        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     /// The `scripts=` count in the websocket url of `rel` as served, read the way the
@@ -4208,7 +4145,7 @@ mod project_tests {
     /// after, and a connection naming another count is told to reload instead.
     #[test]
     fn a_tab_served_before_a_script_save_reloads_when_it_connects() {
-        let mut p = WithModules::new("script-count");
+        let mut p = WithModules::new();
         let before = served_script_count(&p.project, "posts/b.tmd");
         assert!(
             before.is_some(),
@@ -4244,7 +4181,6 @@ mod project_tests {
             "a script saved alongside `_site.yml` moves the count all the same"
         );
         assert!(open_channel(&p.project, "posts/b.tmd", after).is_none());
-        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     /// A reloading tab watches nothing for a moment: its old socket is closed and its new one
@@ -4256,7 +4192,7 @@ mod project_tests {
     /// reloads, and the reload's visit renders the state again.
     #[test]
     fn a_tab_whose_page_lost_its_state_reloads_when_it_connects() {
-        let mut p = WithModules::new("lost-state");
+        let mut p = WithModules::new();
         let served = served_script_count(&p.project, "posts/b.tmd");
         // The tab on `posts/b` went away to reload, and a save of another page landed.
         p.tabs.remove(2);
@@ -4276,7 +4212,6 @@ mod project_tests {
         // and the state its first build.
         assert!(open_channel(&p.project, "posts/b.tmd", None).is_some());
         assert!(p.project.pages.lock().contains_key("posts/b.tmd"));
-        let _ = std::fs::remove_dir_all(&p.dir);
     }
 
     /// A live preview of a project with no HTTP in front of it: the real watcher and both
@@ -4343,7 +4278,7 @@ mod project_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_renamed_or_moved_in_folder_is_served_and_watched() {
-        let dir = scratch("folder");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts/a-star")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
@@ -4376,7 +4311,7 @@ mod project_tests {
             || live.body("index.tmd").contains("Retitled"),
         );
 
-        let outside = scratch("folder-outside");
+        let outside = TempDir::new();
         std::fs::create_dir_all(outside.join("ext")).unwrap();
         std::fs::write(
             outside.join("ext/page.tmd"),
@@ -4401,8 +4336,6 @@ mod project_tests {
         until("a folder moved out takes its page along", || {
             !live.has_page("posts/ext/page.tmd")
         });
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&outside);
     }
 
     /// Audit 2026-09-24 invalidation #12. The watcher dropped every event outside a list of
@@ -4412,7 +4345,7 @@ mod project_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn creating_a_linked_file_of_any_kind_clears_its_broken_link() {
-        let dir = scratch("linked-pdf");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
             dir.join("index.tmd"),
@@ -4433,7 +4366,6 @@ mod project_tests {
         until("the missing file is reported", broken);
         std::fs::write(dir.join("report.pdf"), b"%PDF-1.4\n").unwrap();
         until("creating it clears the report", || !broken());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 C8 and first-hour #9. The interpreter was resolved once, when the
@@ -4443,7 +4375,7 @@ mod project_tests {
     /// every job and moves to a fresh pool when the answer changed.
     #[test]
     fn the_exec_lane_follows_the_interpreter_the_project_resolves_to_now() {
-        let dir = scratch("python");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
         let (project, _b, _f) = project_and_lanes(&dir);
@@ -4469,7 +4401,6 @@ mod project_tests {
         *project.site.lock() = project.rediscover();
         repoint(&mut pool, &project);
         assert_eq!(pool.python(), Some(Path::new("/opt/py/bin/python")));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 invalidation #13. A tab whose page vanishes reloads onto the 404
@@ -4479,7 +4410,7 @@ mod project_tests {
     /// stands for is there, and reloads onto it when it is.
     #[test]
     fn the_previews_404_page_rechecks_the_page_it_stands_for() {
-        let dir = scratch("404");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
         let (project, _b, _f) = project_and_lanes(&dir);
@@ -4510,7 +4441,6 @@ mod project_tests {
             script.contains("fetch(location.href"),
             "it asks about the page it stands for: {script}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 WP1 residual. The preview answered every HTTP method for a page or a
@@ -4519,7 +4449,7 @@ mod project_tests {
     #[test]
     fn the_preview_serves_pages_and_files_to_get_and_head_only() {
         use axum::http::{Method, StatusCode, header};
-        let dir = scratch("methods");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
         std::fs::write(dir.join("style.css"), "body{}").unwrap();
@@ -4546,18 +4476,18 @@ mod project_tests {
                 );
             }
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 F3 (perf #4). The watcher slept a fixed 80 ms after the first event
     /// of every save, 80 to 92% of each save on the author's projects, while every editor's
     /// save finishes its events within about a millisecond. It now waits for its events to
     /// stop, so a save reaches its open page in the render's time plus a short quiet
-    /// period.
+    /// period. This pins that each save of a series arrives; how fast is the live-edit
+    /// bench's `BODY_SAVE_BUDGET_MS`, since a wall clock in a test measures the machine.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_save_reaches_its_open_page_without_a_fixed_wait() {
-        let dir = scratch("quiet");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         let page = dir.join("index.tmd");
         std::fs::write(&page, "---\ntitle: Home\n---\n\nFirst.\n").unwrap();
@@ -4570,25 +4500,15 @@ mod project_tests {
         std::thread::sleep(Duration::from_millis(200));
         drain(&mut tab);
 
-        let mut took = Vec::new();
         for i in 0..5 {
             let marker = format!("Saved {i}.");
-            let started = std::time::Instant::now();
             std::fs::write(&page, format!("---\ntitle: Home\n---\n\n{marker}\n")).unwrap();
             until("the save reaches the page", || {
                 live.body("index.tmd").contains(&marker)
             });
-            took.push(started.elapsed());
             std::thread::sleep(Duration::from_millis(100));
             drain(&mut tab);
         }
-        took.sort();
-        let median = took[took.len() / 2];
-        assert!(
-            median < Duration::from_millis(60),
-            "a save took {median:?} to reach its open page (all: {took:?})"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Audit 2026-09-24 invalidation #10. `reload_open_tabs` drops every page's state so the
@@ -4599,7 +4519,7 @@ mod project_tests {
     /// left that page serving the old citation on every later GET. Both publishing steps of a build must leave a dropped page alone.
     #[test]
     fn a_build_in_flight_does_not_bring_back_a_dropped_page_state() {
-        let dir = scratch("resurrect");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
         let (project, _b, _f) = project_and_lanes(&dir);
@@ -4616,14 +4536,12 @@ mod project_tests {
             project.pages.lock().is_empty(),
             "the pre-exec publish recreated the state of a page nobody has open"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Build one cell-free page of `files` on the bypass lane and return the dev menu's
     /// diagnostics exactly as the websocket carries them.
-    fn wire_diagnostics(tag: &str, files: &[(&str, &str)], rel: &str) -> Vec<serde_json::Value> {
-        let dir = std::env::temp_dir().join(format!("tali-wirediag-{}-{tag}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn wire_diagnostics(files: &[(&str, &str)], rel: &str) -> Vec<serde_json::Value> {
+        let dir = TempDir::new();
         for (name, body) in files {
             let p = dir.join(name);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -4631,12 +4549,11 @@ mod project_tests {
         }
         let site =
             taliesin_core::site::Site::discover_with(&dir, taliesin_core::DraftMode::Include);
-        let project = Arc::new(Project::new(dir.clone(), site, None).0);
+        let project = Arc::new(Project::new(dir.to_path_buf(), site, None).0);
         open_page(&project, rel);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(build_page(&project, rel, None));
         let wire = protocol::diagnostics(&project.pages.lock()[rel].doc.diagnostics);
-        let _ = std::fs::remove_dir_all(&dir);
         let v: serde_json::Value = serde_json::from_str(&wire).unwrap();
         v["messages"].as_array().cloned().unwrap_or_default()
     }
@@ -4647,7 +4564,6 @@ mod project_tests {
     #[test]
     fn an_error_reaches_the_dev_menu_as_an_error() {
         let msgs = wire_diagnostics(
-            "severity",
             &[
                 ("_site.yml", "title: T\n"),
                 (
@@ -4671,7 +4587,6 @@ mod project_tests {
     #[test]
     fn a_project_diagnostic_is_clickable_from_a_nested_page() {
         let msgs = wire_diagnostics(
-            "located",
             &[
                 ("_site.yml", "title: T\ntitel: oops\n"),
                 ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
@@ -4700,19 +4615,13 @@ mod session_key_tests {
     //! pin until Wave 13 cut `taliesin run`, which owned the other derivation; the
     //! surviving side is the one the server actually publishes.
     use super::*;
-
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-sesskey-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::canonicalize(&d).unwrap()
-    }
+    use crate::testutil::TempDir;
 
     /// A document with no ancestor `_site.yml`: the case that broke. Both sides must
     /// answer the *document*, not the directory it sits in.
     #[test]
     fn an_out_of_project_document_keys_on_itself_on_both_sides() {
-        let dir = tmp("loose");
+        let dir = TempDir::new();
         let doc = dir.join("scratch.tmd");
         std::fs::write(&doc, "---\ntitle: S\n---\n\nProse.\n").unwrap();
 
@@ -4723,14 +4632,13 @@ mod session_key_tests {
             "the server must publish the document it serves, not {}",
             dir.display()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A document inside a project keys on the *project*, so every page of a site shares
     /// one session (one kernel set, one `_freeze/` writer) rather than one per page.
     #[test]
     fn a_document_inside_a_project_keys_on_the_project_on_both_sides() {
-        let dir = tmp("project");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: Site\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
@@ -4738,27 +4646,29 @@ mod session_key_tests {
         std::fs::write(&ch, "---\ntitle: Nine\n---\n\nProse.\n").unwrap();
 
         let served = resolve_target(Target::at(ch.clone())).unwrap();
-        assert_eq!(served.session_key(), dir, "a page keys on its project root");
+        assert_eq!(
+            served.session_key(),
+            *dir,
+            "a page keys on its project root"
+        );
 
         // And the project's own front door lands on that same key, so `preview <dir>` and
         // `preview <dir>/posts/p9.tmd` are one server, not two.
-        let whole = resolve_target(Target::at(dir.clone())).unwrap();
-        assert_eq!(whole.session_key(), dir);
-        let _ = std::fs::remove_dir_all(&dir);
+        let whole = resolve_target(Target::at(dir.to_path_buf())).unwrap();
+        assert_eq!(whole.session_key(), *dir);
     }
 
     /// A lone document with no ancestor `_site.yml` is legitimate and must keep resolving.
     /// Only the *directory* form is refused.
     #[test]
     fn a_loose_document_still_resolves() {
-        let dir = tmp("loose-doc");
+        let dir = TempDir::new();
         let doc = dir.join("scratch.tmd");
         std::fs::write(&doc, "---\ntitle: S\n---\n\nProse.\n").unwrap();
         assert!(
             resolve_target(Target::at(doc)).is_ok(),
             "a lone document is not a project and needs none"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A document whose extension is not in `ACCEPTED_SOURCE_EXTS` is refused: the site
@@ -4766,7 +4676,7 @@ mod session_key_tests {
     /// `build <dir>` ever writes.
     #[test]
     fn a_non_source_document_is_refused() {
-        let dir = tmp("md-doc");
+        let dir = TempDir::new();
         let doc = dir.join("note.md");
         std::fs::write(&doc, "# A markdown note\n").unwrap();
         let err = resolve_target(Target::at(doc)).expect_err("a .md is not a source document");
@@ -4778,7 +4688,6 @@ mod session_key_tests {
             err.to_string().contains(".tmd"),
             "names the accepted extension: {err}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A document the project does not publish (a partial) has no page to open, so the preview
@@ -4787,7 +4696,7 @@ mod session_key_tests {
     /// could not open.
     #[test]
     fn a_document_the_project_does_not_publish_is_named() {
-        let dir = tmp("unpublished");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("ch")).unwrap();
         std::fs::create_dir_all(dir.join("_parts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: B\n").unwrap();
@@ -4811,9 +4720,8 @@ mod session_key_tests {
         // A page, and the project itself, open where they should.
         let listed = resolve_target(Target::at(dir.join("ch/a.tmd"))).unwrap();
         assert_eq!(listed.unpublished_doc_warning(), None);
-        let whole = resolve_target(Target::at(dir.clone())).unwrap();
+        let whole = resolve_target(Target::at(dir.to_path_buf())).unwrap();
         assert_eq!(whole.unpublished_doc_warning(), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A symlinked page belongs to the project its link sits in, for every verb: the site
@@ -4824,7 +4732,7 @@ mod session_key_tests {
     #[cfg(unix)]
     #[test]
     fn a_symlinked_page_is_previewed_in_the_project_of_its_link() {
-        let dir = tmp("symlinked");
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("site/posts")).unwrap();
         std::fs::create_dir_all(dir.join("shared")).unwrap();
         std::fs::write(dir.join(".git"), "").unwrap();
@@ -4849,20 +4757,18 @@ mod session_key_tests {
             Some("posts/link.html"),
             "and opened at the URL the build publishes it at"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A directory with no `_site.yml` is not a project, and is refused before a port is bound.
     #[test]
     fn a_directory_without_site_yml_is_refused() {
-        let dir = tmp("not-a-project");
+        let dir = TempDir::new();
         std::fs::write(dir.join("a.tmd"), "---\ntitle: A\n---\n\nProse.\n").unwrap();
-        let err = resolve_target(Target::at(dir.clone())).expect_err("not a project");
+        let err = resolve_target(Target::at(dir.to_path_buf())).expect_err("not a project");
         assert!(err.to_string().contains("no _site.yml"), "says why: {err}");
         assert!(
             err.to_string().contains("<page>.tmd"),
             "offers the fix: {err}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -77,6 +77,9 @@ pub(crate) fn diagnose_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lsp::resolve_code_actions;
+    use crate::testutil::TempDir;
+    use lsp_types::{TextDocumentIdentifier, Url};
 
     /// The line a squiggle lands on is comrak's line number read against **our** index of the
     /// buffer, so the two have to count lines the same way. CommonMark ends a line at a lone
@@ -88,7 +91,8 @@ mod tests {
         let mut sites = crate::lsp_project::SiteCache::new();
         // No `_site.yml` above it, so the buffer is linted standalone and nothing is read
         // from disk; the path only has to be a `.tmd` somewhere.
-        let path = std::env::temp_dir().join(format!("tali-lspcr-{}.tmd", std::process::id()));
+        let dir = TempDir::new();
+        let path = dir.join("doc.tmd");
         let text = "para one\r\rSee @fig-nope for details.\n";
         let diags = diagnose_file(&mut sites, &path, text).own;
         let d = diags
@@ -115,8 +119,7 @@ mod tests {
     /// an unrelated line.
     #[test]
     fn an_include_partials_diagnostic_routes_to_the_partial_at_its_own_line() {
-        let dir = std::env::temp_dir().join(format!("tali-lspdiag-inc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("subsections")).unwrap();
         let text = "---\ntitle: R\n---\n\n{{< include subsections/_intro.tmd >}}\n";
         std::fs::write(dir.join("index.tmd"), text).unwrap();
@@ -149,6 +152,146 @@ mod tests {
             d.range.start.line, 2,
             "0-based line of `See @fig-nope` in the partial's own numbering"
         );
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A quick fix is built only from OUR diagnostics, and only for the range the editor
+    /// asked about.
+    ///
+    /// `context.diagnostics` is whatever the client chose to echo, across every provider
+    /// attached to the buffer. Building an edit from a foreign diagnostic means applying
+    /// *our* replacement text at *their* range — in a `.tmd` that is a Pylance diagnostic
+    /// inside a `{python}` cell, whose range is real and whose `data` is not ours to read.
+    /// And `params.range` was ignored outright, so every fix in the file was offered at
+    /// every cursor position.
+    #[test]
+    fn code_actions_are_scoped_to_our_diagnostics_and_the_requested_range() {
+        use lsp_types::{Position, Range};
+        let uri = Url::parse("file:///tmp/tali-lsp-ca-scope.tmd").unwrap();
+        let ours = |line: u32| lsp_types::Diagnostic {
+            range: Range::new(Position::new(line, 0), Position::new(line, 5)),
+            source: Some(crate::lint::LSP_SOURCE.to_string()),
+            message: "unknown front-matter key `titel`".to_string(),
+            data: Some(serde_json::json!({ "replacement": "title" })),
+            ..Default::default()
+        };
+        let ask = |range: Range, diags: Vec<lsp_types::Diagnostic>| {
+            resolve_code_actions(&lsp_types::CodeActionParams {
+                text_document: TextDocumentIdentifier { uri: uri.clone() },
+                range,
+                context: lsp_types::CodeActionContext {
+                    diagnostics: diags,
+                    only: None,
+                    trigger_kind: None,
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .unwrap_or_default()
+        };
+        let cursor =
+            |line: u32, ch: u32| Range::new(Position::new(line, ch), Position::new(line, ch));
+
+        // The control: our diagnostic, cursor inside it — still one fix, as before.
+        assert_eq!(
+            ask(cursor(0, 2), vec![ours(0)]).len(),
+            1,
+            "the fix still works"
+        );
+        // Touching the token's far edge counts: that is where a cursor lands after typing it.
+        assert_eq!(
+            ask(cursor(0, 5), vec![ours(0)]).len(),
+            1,
+            "end boundary is inclusive"
+        );
+
+        // Cursor on a different line: nothing on offer.
+        assert!(
+            ask(cursor(9, 0), vec![ours(0)]).is_empty(),
+            "a fix for line 0 must not be offered on line 9"
+        );
+
+        // Another provider's diagnostic, at the cursor, carrying a `replacement` key of its
+        // own. Not ours, so not ours to fix.
+        let theirs = lsp_types::Diagnostic {
+            source: Some("Pylance".to_string()),
+            ..ours(0)
+        };
+        assert!(
+            ask(cursor(0, 2), vec![theirs.clone()]).is_empty(),
+            "another provider's diagnostic must not become a Taliesin quick fix"
+        );
+        // A diagnostic with no source at all is equally not ours.
+        let anonymous = lsp_types::Diagnostic {
+            source: None,
+            ..ours(0)
+        };
+        assert!(
+            ask(cursor(0, 2), vec![anonymous]).is_empty(),
+            "an unattributed diagnostic must not become a Taliesin quick fix"
+        );
+        // Mixed: only ours survives.
+        assert_eq!(ask(cursor(0, 2), vec![theirs, ours(0)]).len(), 1);
+    }
+
+    #[test]
+    fn code_action_offers_a_quick_fix_for_a_frontmatter_typo() {
+        let uri = Url::parse("file:///tmp/tali-lsp-fix.tmd").unwrap();
+        let text = "---\ntittle: Hi\n---\n\nBody.\n".to_string();
+        // What a publish sends for this buffer.
+        let published = diagnose_file(
+            &mut crate::lsp_project::SiteCache::new(),
+            &uri.to_file_path().unwrap(),
+            &text,
+        );
+        // The front-matter typo diagnostic carries its "did you mean `title`" fix on `data`.
+        let diag = published
+            .own
+            .iter()
+            .find(|d| d.data.is_some())
+            .expect("a diagnostic carrying a quick-fix")
+            .clone();
+
+        // Ask for code actions over that diagnostic's range, echoing it in the context (as a
+        // real client does).
+        let params = lsp_types::CodeActionParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            range: diag.range,
+            context: lsp_types::CodeActionContext {
+                diagnostics: vec![diag.clone()],
+                only: None,
+                trigger_kind: None,
+            },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        };
+        let actions = resolve_code_actions(&params).expect("a code action result");
+        assert_eq!(actions.len(), 1, "one quick-fix expected, got {actions:?}");
+        match &actions[0] {
+            lsp_types::CodeActionOrCommand::CodeAction(a) => {
+                assert_eq!(a.title, "Change to `title`");
+                assert_eq!(a.kind, Some(lsp_types::CodeActionKind::QUICKFIX));
+                assert_eq!(a.is_preferred, Some(true));
+                // The action carries back the diagnostic it fixes: that is what lets the
+                // editor clear the squiggle when the fix is applied, and what scopes the
+                // lightbulb to the offending token instead of the whole line.
+                let carried = a
+                    .diagnostics
+                    .as_ref()
+                    .expect("the quick-fix must name the diagnostic it resolves");
+                assert_eq!(carried.len(), 1);
+                assert_eq!(carried[0].range, diag.range);
+                assert_eq!(carried[0].message, diag.message);
+                let edits = a
+                    .edit
+                    .as_ref()
+                    .and_then(|e| e.changes.as_ref())
+                    .and_then(|c| c.get(&uri))
+                    .expect("an edit for this document");
+                assert_eq!(edits.len(), 1);
+                assert_eq!(edits[0].new_text, "title");
+                assert_eq!(edits[0].range, diag.range);
+            }
+            other => panic!("expected a CodeAction, got {other:?}"),
+        }
     }
 }

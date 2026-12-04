@@ -68,7 +68,7 @@ use serde::{Deserialize, Serialize};
 /// where a `csv.writer` table or any other CRLF text was printed.
 ///
 /// (The v2/v3 notes deliberately describe the *change* rather than spelling the
-/// retired prefix, which `crates/core/tests/retired_names.rs` keeps out of the tree.)
+/// retired prefix, which `crates/core/tests/it/repo.rs` keeps out of the tree.)
 const FORMAT_VERSION: u32 = 5;
 
 /// Per-page entry cap. Entries beyond the live set are kept (so toggling an edit
@@ -344,16 +344,7 @@ impl FreezeCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    fn tmp() -> PathBuf {
-        static N: AtomicU32 = AtomicU32::new(0);
-        std::env::temp_dir().join(format!(
-            "tali-freeze-{}-{}.json",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ))
-    }
+    use crate::testutil::TempDir;
 
     #[test]
     fn cumulative_hash_busts_self_upstream_and_interpreter() {
@@ -390,7 +381,8 @@ mod tests {
     /// later in a different process.
     #[test]
     fn the_package_digest_round_trips_with_the_entries() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         let mut c = FreezeCache::for_page(path.clone());
         assert_eq!(c.recorded_packages("python"), None, "nothing recorded yet");
         c.put("k1".into(), "<pre>1</pre>".into());
@@ -408,7 +400,6 @@ mod tests {
             None,
             "per interpreter, not global"
         );
-        let _ = std::fs::remove_file(&path);
     }
 
     /// Recording is a write, so it must mark the cache dirty on its own — otherwise a run
@@ -417,7 +408,8 @@ mod tests {
     /// the new digest and would warn again on every build forever.
     #[test]
     fn recording_a_new_digest_makes_the_cache_dirty_and_recording_the_same_one_does_not() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         let mut c = FreezeCache::for_page(path.clone());
         c.record_packages("python", "aaaa");
         assert!(c.dirty, "a new digest is a change to persist");
@@ -430,7 +422,6 @@ mod tests {
         );
         c.record_packages("python", "bbbb");
         assert!(c.dirty, "a changed digest is a change");
-        let _ = std::fs::remove_file(&path);
     }
 
     /// **The reason this needed no `FORMAT_VERSION` bump.** Every `_freeze/` in existence was
@@ -439,7 +430,8 @@ mod tests {
     /// entries, and report "not known" — which `packages::crossed` reads as "say nothing".
     #[test]
     fn a_cache_written_before_the_digest_still_loads_and_reports_nothing() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         std::fs::write(
             &path,
             format!(r#"{{"version":{FORMAT_VERSION},"entries":[{{"k":"a","v":"b"}}]}}"#),
@@ -448,7 +440,6 @@ mod tests {
         let c = FreezeCache::for_page(path.clone());
         assert_eq!(c.get("a"), Some("b"), "the entries must survive");
         assert_eq!(c.recorded_packages("python"), None);
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A disabled cache records nothing, exactly as it stores nothing. Without this,
@@ -463,7 +454,8 @@ mod tests {
 
     #[test]
     fn put_get_survive_a_save_load_round_trip() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         let mut c = FreezeCache::for_page(path.clone());
         assert_eq!(c.get("k1"), None);
         c.put("k1".into(), "<pre>1</pre>".into());
@@ -474,7 +466,6 @@ mod tests {
         assert_eq!(reloaded.get("k1"), Some("<pre>1</pre>"));
         assert_eq!(reloaded.get("k2"), Some(""));
         assert_eq!(reloaded.get("absent"), None);
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
@@ -496,7 +487,8 @@ mod tests {
     /// count, so [`MAX_BYTES`] is the bound that actually applies to rich output.
     #[test]
     fn eviction_bounds_total_bytes_not_only_entry_count() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         let mut c = FreezeCache::for_page(path.clone());
         let big = "x".repeat(1024 * 1024); // 1 MB, ~20x a real plot output
         for i in 0..(MAX_BYTES / (1024 * 1024) + 8) {
@@ -519,7 +511,6 @@ mod tests {
         );
         let newest = format!("k{}", MAX_BYTES / (1024 * 1024) + 7);
         assert!(c.get(&newest).is_some(), "newest entry retained");
-        let _ = std::fs::remove_file(&path);
     }
 
     /// A single output bigger than the whole budget must still be cached, not evict
@@ -528,21 +519,22 @@ mod tests {
     /// on every single edit.
     #[test]
     fn one_output_larger_than_the_budget_is_still_kept() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         let mut c = FreezeCache::for_page(path.clone());
         c.put("small".into(), "v".into());
         let huge = "x".repeat(MAX_BYTES + 1024);
         c.put("huge".into(), huge.clone());
         assert_eq!(c.get("huge"), Some(huge.as_str()), "newest entry survives");
         assert_eq!(c.order.len(), 1, "everything else was evicted for it");
-        let _ = std::fs::remove_file(&path);
     }
 
     /// Byte accounting must survive a reload, or the cap silently stops applying to a
     /// cache that was loaded from disk rather than filled in this process.
     #[test]
     fn byte_accounting_is_restored_on_load() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         let mut c = FreezeCache::for_page(path.clone());
         c.put("k1".into(), "a".repeat(1000));
         c.put("k2".into(), "b".repeat(2000));
@@ -550,12 +542,12 @@ mod tests {
         let reloaded = FreezeCache::for_page(path.clone());
         assert_eq!(reloaded.bytes, c.bytes, "reload recomputes the byte total");
         assert_eq!(reloaded.bytes, 2 + 1000 + 2 + 2000);
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn eviction_drops_oldest_past_the_cap() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         let mut c = FreezeCache::for_page(path.clone());
         for i in 0..MAX_ENTRIES + 5 {
             c.put(format!("k{i}"), format!("v{i}"));
@@ -576,12 +568,12 @@ mod tests {
             Some("touched"),
             "re-touched entry survived"
         );
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn version_mismatch_starts_empty_without_error() {
-        let path = tmp();
+        let dir = TempDir::new();
+        let path = dir.join("page.json");
         std::fs::write(&path, br#"{"version":999,"entries":[{"k":"a","v":"b"}]}"#).unwrap();
         let c = FreezeCache::for_page(path.clone());
         assert_eq!(c.get("a"), None, "a future format version is ignored");
@@ -589,7 +581,6 @@ mod tests {
         // Corrupt JSON is likewise tolerated (starts empty).
         std::fs::write(&path, b"not json at all").unwrap();
         assert_eq!(FreezeCache::for_page(path.clone()).get("a"), None);
-        let _ = std::fs::remove_file(&path);
     }
 
     /// Tokens that appear inside a CACHED cell's rendered output.

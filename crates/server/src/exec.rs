@@ -1673,7 +1673,25 @@ mod tests {
     //! (output id keyed to the cell, sourcepos/source-file carried through) and
     //! the `#fig-` anchor that lets `@fig-x` resolve to the output.
     use super::*;
+    use crate::testutil::{TempDir, live_python};
     use taliesin_core::render::Cell;
+
+    /// `ex` pinned to the interpreter [`live_python`] vouched for.
+    fn on_live(mut ex: Executor, py: &Path) -> Executor {
+        ex.set_interpreters(crate::interpreter::Resolved::fixed(
+            py,
+            crate::interpreter::Provenance::Env,
+        ));
+        ex
+    }
+
+    /// A live-kernel test fails when its kernel did not boot: [`live_python`] vouched for
+    /// the interpreter, so a boot failure is a broken environment, not a reason to skip.
+    fn assert_booted(ex: &Executor) {
+        if let Some(d) = ex.diagnostic() {
+            panic!("the live kernel did not boot: {d}");
+        }
+    }
 
     /// A flood cap interrupts the cell it caps, so the outputs end in what that interrupt
     /// left: the `KeyboardInterrupt` a cell that honoured it raised, or the
@@ -1900,23 +1918,14 @@ mod tests {
     /// Gated on a live kernel, like every other kernel-exercising test in this module.
     #[tokio::test]
     async fn an_interrupt_from_outside_the_run_loop_stops_the_running_cell() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise the out-of-loop interrupt; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
         use std::sync::atomic::{AtomicU32, Ordering};
 
-        // `std::env::temp_dir()` + pid, the idiom the rest of this crate's in-file tests
-        // use; `tempfile` is not a dev-dependency here and this needs no new one.
-        let marker =
-            std::env::temp_dir().join(format!("tali-interrupt-{}-started", std::process::id()));
-        let _ = std::fs::remove_file(&marker);
+        let dir = TempDir::new();
+        let marker = dir.join("started");
         let interrupt = Arc::new(AtomicU32::new(0));
 
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         ex.set_interrupt_handle(interrupt.clone());
 
         // Cell 2 announces itself by writing a file from INSIDE its own body, and the
@@ -1949,7 +1958,6 @@ mod tests {
             .expect("the interrupt must end the run well inside cell 2's 120 s sleep")
             .unwrap();
 
-        let _ = std::fs::remove_file(&marker);
         let html: String = out.iter().map(|b| b.html.as_str()).collect();
         assert!(
             html.contains("KeyboardInterrupt") || html.contains("interrupt"),
@@ -1970,19 +1978,12 @@ mod tests {
     /// the restart waited behind all of them.
     #[tokio::test]
     async fn killing_the_running_kernel_ends_the_run_without_running_the_rest() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise the restart kill; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
         use std::sync::atomic::{AtomicU32, Ordering};
-        let marker =
-            std::env::temp_dir().join(format!("tali-restart-kill-{}-started", std::process::id()));
-        let _ = std::fs::remove_file(&marker);
+        let dir = TempDir::new();
+        let marker = dir.join("started");
         let interrupt = Arc::new(AtomicU32::new(0));
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         ex.set_interrupt_handle(interrupt.clone());
         let blocks = vec![
             python_cell_block_with(
@@ -2006,7 +2007,6 @@ mod tests {
             .await
             .expect("the run must end")
             .unwrap();
-        let _ = std::fs::remove_file(&marker);
         let html: String = out.iter().map(|b| b.html.as_str()).collect();
         assert!(
             !html.contains("K2 RAN"),
@@ -2036,19 +2036,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_package_digest_is_kept_per_interpreter_and_re_probed_on_restart() {
-        let Some(real) = std::env::var_os("TALIESIN_PYTHON") else {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise the package digest; this run did not."
-            );
-            return;
-        };
+        let Some(real) = live_python() else { return };
         if std::env::var_os("TALIESIN_NO_CACHE").is_some() {
             eprintln!("SKIPPED: TALIESIN_NO_CACHE disables the freeze cache this test reads.");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("tali-pkgdigest-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let wrapper = |name: &str| {
             let path = dir.join(name);
             let marker = dir.join(format!("{name}.installed"));
@@ -2058,7 +2051,7 @@ mod tests {
                     "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then \"{real}\" \"$@\"; \
                      [ -f \"{marker}\" ] && printf 'zz-{name}\\t1.0\\n'; exit 0; fi\n\
                      exec \"{real}\" \"$@\"\n",
-                    real = std::path::Path::new(&real).display(),
+                    real = real.display(),
                     marker = marker.display(),
                 ),
             );
@@ -2083,10 +2076,7 @@ mod tests {
 
         // (1) A, then B: A's digest survives B's run, under A's own interpreter.
         let (ex_a, key_a) = run_with(&py_a);
-        if ex_a.diagnostic().is_some() {
-            let _ = std::fs::remove_dir_all(&dir);
-            return; // no working python kernel here
-        }
+        assert_booted(&ex_a);
         let (_, key_b) = run_with(&py_b);
         let reloaded = FreezeCache::for_page(page.clone());
         assert_eq!(
@@ -2120,7 +2110,6 @@ mod tests {
             after,
             "the restarted kernel's output was stamped with the pre-install digest"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Images #10: an executed image is published with `alt=""`, which is right inside a
@@ -2130,13 +2119,7 @@ mod tests {
     /// captioned figure stays silent.
     #[test]
     fn an_executed_image_with_no_caption_is_a_located_warning() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise executed-image alt text; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
         let draw = "import base64\nfrom IPython.display import Image, display\n\
                     display(Image(data=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), format='png'))";
         let mut bare = python_cell_block_with("i-1", draw);
@@ -2149,12 +2132,10 @@ mod tests {
                 number: "1".into(),
             });
         }
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         let _ = rt.block_on(ex.run(vec![bare, captioned]));
-        if ex.diagnostic().is_some() {
-            return; // no working python kernel here
-        }
+        assert_booted(&ex);
         let warnings = ex.take_warnings();
         let described: Vec<_> = warnings
             .iter()
@@ -2220,8 +2201,7 @@ mod tests {
         // compatibility surface: change them and every user's `_freeze/` silently
         // misses. Pins the four shapes the extraction has always handled, so a future
         // refactor of the probe cannot quietly move the format.
-        let dir = std::env::temp_dir().join(format!("tali-interp-fmt-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
 
         // Version on stdout: the ordinary python case.
         let out = dir.join("on-stdout");
@@ -2252,7 +2232,6 @@ mod tests {
         write_exe(&nz, "#!/bin/sh\necho 'Python 3.1.2'\nexit 3\n");
         let want = format!("python::{}::Python 3.1.2", nz.display());
         assert_eq!(interp_id_settled(&nz, &want).await, want);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
@@ -2263,8 +2242,7 @@ mod tests {
         // probe merely FAILED TO ASK (the binary wasn't there yet), poisoning every
         // freeze key for the rest of the process. A transient failure must be
         // retryable: once the interpreter answers, its real version must reach the id.
-        let dir = std::env::temp_dir().join(format!("tali-interp-retry-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let prog = dir.join("py-appears-late");
 
         // Probe 1: the binary does not exist yet -> spawn fails. This is "we failed to
@@ -2290,7 +2268,6 @@ mod tests {
             "the earlier FAILURE must not be memoized: a later successful probe has to \
              report the real version, or the freeze key stays poisoned for the process"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
@@ -2304,10 +2281,11 @@ mod tests {
         //
         // The bound is injected so the test is fast and deterministic; the production
         // bound is `INTERP_PROBE_TIMEOUT`.
-        let dir = std::env::temp_dir().join(format!("tali-interp-hang-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let prog = dir.join("py-that-hangs");
-        write_exe(&prog, "#!/bin/sh\nsleep 300\n");
+        // `exec`, so the pid `kill_on_drop` kills is the sleep itself: a shell's child
+        // sleep outlived it, holding the test's stdout open for five minutes.
+        write_exe(&prog, "#!/bin/sh\nexec sleep 300\n");
 
         let started = Instant::now();
         let id = probe_interp_id(&prog, Duration::from_millis(200)).await;
@@ -2322,7 +2300,6 @@ mod tests {
             format!("python::{}::", prog.display()),
             "giving up falls back to the same id a failed probe has always produced"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2385,8 +2362,7 @@ mod tests {
             eprintln!("SKIPPED: TALIESIN_NO_CACHE disables the freeze cache this test seeds.");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("tali-bootclobber-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let mut ex = Executor::with_freeze(dir.join("page.json"));
         // A bogus interpreter makes `Kernel::start` fail deterministically (a permanent
         // "cannot launch" error, no retry), so `has_kernel` is false -> boot-failed path.
@@ -2430,7 +2406,6 @@ mod tests {
             diag.contains("taliesin doctor") && diag.contains("Jupyter kernel"),
             "the kernel-unavailable diagnostic must route to doctor + name the kernel package: {diag}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2438,17 +2413,9 @@ mod tests {
         // The exec→client progress seam Task 1 introduces: with a wired `ProgressSink`,
         // running a 3-cell python doc must push `build-state` messages whose `ran`
         // climbs 1→2→3 (== total) under "executing", then a final "idle" with
-        // ran == total. Gated on a live kernel (the same env/skip the other
-        // kernel-exercising tests use): without `TALIESIN_PYTHON` it reports ok WITHOUT
-        // exercising a kernel — the serialization is covered unconditionally in
-        // `protocol.rs`.
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise build-state progress; this run did not."
-            );
-            return;
-        }
+        // ran == total. Gated on a live kernel like the other kernel-exercising tests;
+        // the serialization is covered unconditionally in `protocol.rs`.
+        let Some(py) = live_python() else { return };
 
         use std::sync::Mutex as StdMutex;
         let captured: Arc<StdMutex<Vec<serde_json::Value>>> = Arc::new(StdMutex::new(Vec::new()));
@@ -2462,7 +2429,7 @@ mod tests {
             }))
         };
 
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         ex.set_progress(sink, Some("ch1.tmd".into()));
         // Distinct code per cell so each is a genuine cell with its own cache key.
         let blocks = vec![
@@ -2475,11 +2442,7 @@ mod tests {
         rt.block_on(async {
             let _ = ex.run(blocks).await;
         });
-
-        if ex.diagnostic().is_some() {
-            // No working python kernel here — can't exercise execution progress.
-            return;
-        }
+        assert_booted(&ex);
 
         // Item 114's TRUE direction, taken here because this is the one place in the
         // module that has already paid for a live kernel: having run cells, the executor
@@ -2545,19 +2508,12 @@ mod tests {
         // The per-cell honest-state seam: each executed cell must emit its states in
         // the monotonic order queued → running → done (never `running` without a
         // prior `queued`), and a cell whose execution errors must end on `error`, not
-        // `done`. Kernel-gated like the other exec tests: without `TALIESIN_PYTHON`
-        // it reports ok without exercising a kernel — `cell_state` serialization is
+        // `done`. Kernel-gated like the other exec tests; `cell_state` serialization is
         // covered unconditionally in `protocol.rs`.
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise cell-state progress; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
 
         let (sink, captured) = capturing_sink();
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         ex.set_progress(sink, Some("ch1.tmd".into()));
         // Cell b-3 raises, so its output is a `tali-error` block (uncacheable) → `error`.
         let blocks = vec![
@@ -2570,11 +2526,7 @@ mod tests {
         rt.block_on(async {
             let _ = ex.run(blocks).await;
         });
-
-        if ex.diagnostic().is_some() {
-            // No working python kernel here — can't exercise execution progress.
-            return;
-        }
+        assert_booted(&ex);
 
         let msgs = captured.lock().unwrap();
         // The two clean cells go queued → running → done, in that order.
@@ -2603,13 +2555,7 @@ mod tests {
         // streaming can produce is appends SPREAD OUT IN TIME, matching the gaps the
         // cell sleeps between prints. A batched flush delivers them microseconds
         // apart. The message shape itself is covered unconditionally in `protocol.rs`.
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise output streaming; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
 
         // A sink that stamps each message with its arrival time, so the test can see
         // WHEN an append reached the client, not just that it did.
@@ -2623,7 +2569,7 @@ mod tests {
                     .push((std::time::Instant::now(), serde_json::from_str(&m).unwrap()));
             }))
         };
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         ex.set_progress(sink, Some("ch1.tmd".into()));
         // Three prints separated by a real sleep. Under streaming the appends arrive
         // ~150ms apart; under any end-of-cell flush they arrive together.
@@ -2636,9 +2582,7 @@ mod tests {
         rt.block_on(async {
             let _ = ex.run(blocks).await;
         });
-        if ex.diagnostic().is_some() {
-            return; // no working kernel here
-        }
+        assert_booted(&ex);
 
         let msgs = stamped.lock();
         let appends: Vec<&(std::time::Instant, serde_json::Value)> = msgs
@@ -2675,15 +2619,9 @@ mod tests {
         // cell emits exactly `done`, no running), and only the edited cell re-runs
         // (queued → running → done). This pins that emission tracks the `plan()` zones
         // — observation of what actually ran, not a blanket "everything ran".
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise cell-state warm reuse; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
 
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         ex.set_progress(None, Some("ch1.tmd".into()));
         let base = vec![
             python_cell_block_with("b-1", "a = 1"),
@@ -2696,11 +2634,7 @@ mod tests {
             // First run warms the kernel for [b-1, b-2, b-3].
             let _ = ex.run(base.clone()).await;
         });
-
-        if ex.diagnostic().is_some() {
-            // No working python kernel here — can't exercise warm reuse.
-            return;
-        }
+        assert_booted(&ex);
 
         // Second run: edit only the last cell, capturing this pass's cell-states.
         let (sink, captured) = capturing_sink();
@@ -2746,13 +2680,7 @@ mod tests {
         // Two runs are the whole point: run 1 puts B's error in the kernel's `ran` record,
         // run 2 edits only C, which is exactly what moves B out of the executed range and
         // into the warm prefix.
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise warm-prefix persistence; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
         // Precondition: the freeze cache must be live (the assertion is about what it
         // holds). Under `TALIESIN_NO_CACHE` nothing is ever stored, so the test would
         // pass without exercising anything.
@@ -2761,9 +2689,8 @@ mod tests {
             return;
         }
 
-        let dir = std::env::temp_dir().join(format!("tali-warmfail-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut ex = Executor::with_freeze(dir.join("page.json"));
+        let dir = TempDir::new();
+        let mut ex = on_live(Executor::with_freeze(dir.join("page.json")), &py);
         let rt = tokio::runtime::Runtime::new().unwrap();
 
         let a = "wp_a = 1";
@@ -2780,9 +2707,7 @@ mod tests {
                 ])
                 .await;
         });
-        if ex.diagnostic().is_some() {
-            return; // no working python kernel here
-        }
+        assert_booted(&ex);
 
         // Edit ONLY the last cell: A and B now restore from the warm prefix, C re-runs.
         rt.block_on(async {
@@ -2810,34 +2735,30 @@ mod tests {
             "cell C was persisted even though the cell above it errored: the error is in \
              the warm prefix, so the downstream-persist guard never saw it"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Run `docs` in order through ONE warm executor over a fresh `_freeze` file (a preview
-    /// session), then build the last document from cold over that same file (what `build`
-    /// does afterwards). Returns the warm session's last render and the build's.
+    /// Run `docs` in order through ONE warm executor on `py` over a fresh `_freeze` file
+    /// (a preview session), then build the last document from cold over that same file
+    /// (what `build` does afterwards). Returns the warm session's last render and the
+    /// build's.
     fn warm_session_then_build(
         rt: &tokio::runtime::Runtime,
+        py: &Path,
         docs: &[Vec<Block>],
-    ) -> Option<(String, String)> {
+    ) -> (String, String) {
         let html = |out: Vec<Block>| -> String { out.iter().map(|b| b.html.as_str()).collect() };
-        let dir = std::env::temp_dir().join(format!("tali-warmstate-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let page = dir.join("page.json");
-        let mut ex = Executor::with_freeze(page.clone());
+        let mut ex = on_live(Executor::with_freeze(page.clone()), py);
         let mut warm = String::new();
         for doc in docs {
             warm = html(rt.block_on(ex.run(doc.clone())));
-            if ex.diagnostic().is_some() {
-                let _ = std::fs::remove_dir_all(&dir);
-                return None; // no working python kernel here
-            }
+            assert_booted(&ex);
         }
         drop(ex);
-        let mut build = Executor::with_freeze(page);
+        let mut build = on_live(Executor::with_freeze(page), py);
         let built = html(rt.block_on(build.run(docs.last().unwrap().clone())));
-        let _ = std::fs::remove_dir_all(&dir);
-        Some((warm, built))
+        (warm, built)
     }
 
     /// A warm re-run executes in a kernel that still holds whatever the cells it ran before
@@ -2855,13 +2776,7 @@ mod tests {
     /// (d) and (e) never run anything past the prefix `ran` records and are still stale.
     #[test]
     fn a_warm_rerun_never_persists_state_its_key_does_not_describe() {
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise warm-state persistence; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
         if std::env::var_os("TALIESIN_NO_CACHE").is_some() {
             eprintln!("SKIPPED: TALIESIN_NO_CACHE disables the freeze cache this test reads.");
             return;
@@ -2869,9 +2784,7 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let cell = python_cell_block_with;
         let case = |name: &str, docs: Vec<Vec<Block>>, stale: &str| {
-            let Some((warm, built)) = warm_session_then_build(&rt, &docs) else {
-                return;
-            };
+            let (warm, built) = warm_session_then_build(&rt, &py, &docs);
             assert!(
                 warm.contains(stale),
                 "({name}) precondition: the warm kernel's leftover state shows `{stale}`: {warm}"
@@ -2941,20 +2854,15 @@ mod tests {
         // dead kernel and respawn — serving KERNEL_DIED forever. After the fix the
         // warm prefix is dropped on a mid-run death, so the next rebuild cold-starts
         // a fresh kernel and the post-crash cell heals.
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise mid-run kernel-death recovery; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
 
         // A cell that SIGKILLs its kernel the FIRST time it runs, then (once the
         // fresh kernel starts against the now-existing on-disk flag) skips the crash
         // on every later run — a transient mid-run death with byte-identical code
         // across rebuilds. The flag file survives the restart, so the crash fires
         // exactly once. (Linux temp path: no quotes/backslashes to escape.)
-        let flag = std::env::temp_dir().join(format!("tali-heal-{}", uuid::Uuid::new_v4()));
+        let dir = TempDir::new();
+        let flag = dir.join("crashed");
         let crash = format!(
             "import os, signal\n\
              if not os.path.exists('{f}'):\n\
@@ -2967,24 +2875,18 @@ mod tests {
             python_cell_block_with("after", "print('HEALED-MARKER')"),
         ];
 
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             // Run 1: `crash` kills the kernel; `after` gets a KERNEL_DIED placeholder.
             let _ = ex.run(blocks.clone()).await;
         });
-        if ex.diagnostic().is_some() {
-            // TALIESIN_PYTHON is set but the kernel never booted — a boot failure
-            // leaves `failed_at` set (a mid-run crash does not), so this skips only
-            // the genuinely-no-kernel case, never the intentional crash below.
-            let _ = std::fs::remove_file(&flag);
-            eprintln!("SKIPPED (kernel did not boot): cannot exercise mid-run death.");
-            return;
-        }
+        // A boot failure leaves `failed_at` set and a mid-run crash does not, so this
+        // catches only a kernel that never booted, never the intentional crash.
+        assert_booted(&ex);
 
         // Run 2: identical code. The kernel must respawn and `after` must re-run.
         let out = rt.block_on(async { ex.run(blocks.clone()).await });
-        let _ = std::fs::remove_file(&flag);
 
         let after = out
             .iter()
@@ -3019,8 +2921,7 @@ mod tests {
             eprintln!("SKIPPED: TALIESIN_NO_CACHE disables the freeze cache this test seeds.");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("tali-emptyfloat-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let mut ex = Executor::with_freeze(dir.join("page.json"));
         let bogus = PathBuf::from("/nonexistent/tali-no-python-for-emptyfloat-test");
         ex.python.path = bogus.clone();
@@ -3059,7 +2960,6 @@ mod tests {
             ex.take_warnings().is_empty(),
             "take_warnings must drain (per-run ownership)"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3074,27 +2974,18 @@ mod tests {
         // their state, and the record step writes the empty prefix back as warm, so
         // the damage replays on every unchanged rebuild. That fakes exactly the kernel
         // variable state `plan()`'s contract says is never faked.
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise dead-idle-kernel recovery; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
 
         let blocks = vec![
             python_cell_block_with("b-1", "x = 40\nprint(x)"),
             python_cell_block_with("b-2", "print(x + 1)"),
         ];
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let _ = ex.run(blocks.clone()).await;
         });
-        if ex.diagnostic().is_some() {
-            eprintln!("SKIPPED (kernel did not boot): cannot exercise an idle death.");
-            return;
-        }
+        assert_booted(&ex);
 
         // SIGKILL the warm kernel while it is idle (between two builds), the way an
         // OOM kill would; then wait until the child is actually reaped, so the next
@@ -3190,15 +3081,9 @@ mod tests {
         // Brief Step 2: a fully-cached rebuild (warm executor, nothing changed →
         // to_run == 0) must settle on a single `idle` and never claim a cell ran:
         // zero `running`/`error` cell-states, zero `warming-kernel`/`executing`.
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 exercise the all-cached rebuild; this run did not."
-            );
-            return;
-        }
+        let Some(py) = live_python() else { return };
 
-        let mut ex = Executor::new();
+        let mut ex = on_live(Executor::new(), &py);
         ex.set_progress(None, Some("ch1.tmd".into()));
         let doc = vec![
             python_cell_block_with("b-1", "a = 1"),
@@ -3209,9 +3094,7 @@ mod tests {
         rt.block_on(async {
             let _ = ex.run(doc.clone()).await; // warm the kernel
         });
-        if ex.diagnostic().is_some() {
-            return; // no working python kernel here
-        }
+        assert_booted(&ex);
 
         // Re-run the identical doc against the warm executor: to_run == 0.
         let (sink, captured) = capturing_sink();
@@ -3318,24 +3201,17 @@ mod tests {
         // A cell's relative file write must land in the executor's working dir (the
         // document's own directory), not wherever the server process was launched.
         // This is what keeps generated media (audio, a saved figure) beside
-        // the source instead of cluttering the repo root. Skipped (not failed) when no
-        // Python kernel is installed, so it stays green in a kernel-less CI.
-        let dir = std::env::temp_dir().join(format!("taliesin-cwd-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        // the source instead of cluttering the repo root. Gated on a live kernel.
+        let Some(py) = live_python() else { return };
+        let dir = TempDir::new();
         let mut blk = python_cell_block("b-cwd");
         if let Some(c) = blk.cell.as_mut() {
             c.code = "open('tali-cwd-marker.txt', 'w').close()".into();
         }
-        let mut ex = Executor::new().in_dir(&dir);
+        let mut ex = on_live(Executor::new().in_dir(&dir), &py);
         let _ = ex.run(vec![blk]).await;
-        if ex.diagnostic().is_some() {
-            // No working Python kernel here — can't exercise the behavior.
-            let _ = std::fs::remove_dir_all(&dir);
-            return;
-        }
-        let canon = dir.canonicalize().unwrap_or_else(|_| dir.clone());
-        let landed = canon.join("tali-cwd-marker.txt").exists();
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_booted(&ex);
+        let landed = dir.join("tali-cwd-marker.txt").exists();
         assert!(
             landed,
             "the cell's relative write should land in the document dir, not the cwd"

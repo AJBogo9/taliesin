@@ -202,12 +202,7 @@ mod tests {
     fn sweep_removes_dead_owner_dirs_and_keeps_the_rest() {
         // Isolated base dir so the sweep never touches the real /tmp (where a parallel
         // session's live kernels sit).
-        let base = std::env::temp_dir().join(format!(
-            "tali-sweeptest-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::create_dir_all(&base).unwrap();
+        let base = crate::testutil::TempDir::new();
 
         // A genuinely-dead pid: spawn a child, then kill + reap it so its pid is free.
         let mut dead_child = std::process::Command::new("sleep")
@@ -248,7 +243,6 @@ mod tests {
         // Tear the live child down before asserting, so a failure can't leak it.
         live_child.kill().unwrap();
         live_child.wait().unwrap();
-        let _ = std::fs::remove_dir_all(&base);
 
         assert!(dead_kernel_gone, "a dead-owner kernel dir must be swept");
         assert!(dead_pool_gone, "a second dead-owner dir must be swept too");

@@ -290,7 +290,7 @@ mod tests {
     /// other test threads read it is undefined behaviour.
     #[test]
     fn the_first_run_marker_is_user_level_and_namespaced() {
-        let dir = std::env::temp_dir().join(format!("tali-frn-{}", std::process::id()));
+        let dir = std::path::PathBuf::from("/xdg-cache");
         let marker = first_run_marker_from(Some(dir.clone().into_os_string()), None);
         assert!(
             marker.starts_with(&dir),

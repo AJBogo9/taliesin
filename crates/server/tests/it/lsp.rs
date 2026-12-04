@@ -7,6 +7,8 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+use crate::support::TempDir;
+
 /// One `Content-Length`-framed LSP message.
 fn frame(body: serde_json::Value) -> String {
     let s = body.to_string();
@@ -117,8 +119,7 @@ fn a_protocol_failure_exits_nonzero_and_never_writes_to_stdout() {
 /// are structurally unable to observe the gate.
 #[test]
 fn a_tmd_buffer_is_linted_whatever_language_id_the_editor_sends() {
-    let dir = std::env::temp_dir().join(format!("tali-lsp-lang-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = TempDir::new();
     let doc = dir.join("b.tmd");
     // `tittle:` is an unknown front-matter key, so a served buffer must publish at
     // least one diagnostic. A buffer that is dropped publishes none.
@@ -159,7 +160,6 @@ fn a_tmd_buffer_is_linted_whatever_language_id_the_editor_sends() {
              editor calls it, but no diagnostics were published.\nstdout:\n{stdout}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Hovering an `{{< include >}}` path names the file it resolves to. This answered `None`
@@ -167,7 +167,7 @@ fn a_tmd_buffer_is_linted_whatever_language_id_the_editor_sends() {
 /// hover — the first place an author looks — was the one surface that said nothing.
 #[test]
 fn hovering_an_include_path_names_the_target() {
-    let dir = std::env::temp_dir().join(format!("tali-lsp-inchover-{}", std::process::id()));
+    let dir = TempDir::new();
     let _ = std::fs::create_dir_all(dir.join("parts"));
     std::fs::write(dir.join("parts/real.tmd"), "# Part\n").expect("fixture part");
     let doc = dir.join("index.tmd");
@@ -207,7 +207,6 @@ fn hovering_an_include_path_names_the_target() {
         stdout.contains("parts/real.tmd"),
         "hover should name the included file.\nstdout:\n{stdout}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Math completion answers over the real wire, with the KaTeX-authoritative vocabulary and a
@@ -217,8 +216,7 @@ fn hovering_an_include_path_names_the_target() {
 /// math, so it looked supported and behaved unsupported.
 #[test]
 fn completion_offers_math_commands_inside_math_and_nothing_outside_it() {
-    let dir = std::env::temp_dir().join(format!("tali-lsp-math-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = TempDir::new();
     let doc = dir.join("m.tmd");
     // line 4 is inside inline math; line 6 is prose with the same backslash.
     let text = "---\ntitle: T\n---\n\nLet $\\fra\n\nProse \\fra\n";
@@ -288,7 +286,6 @@ fn completion_offers_math_commands_inside_math_and_nothing_outside_it() {
         "a backslash in PROSE must offer nothing: math commands there would render as \
          literal text, not math"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Div attribute keys over the real wire, and — the half that matters — the NARROWING.
@@ -299,8 +296,7 @@ fn completion_offers_math_commands_inside_math_and_nothing_outside_it() {
 /// probe positions in the companion audit still answering nothing.
 #[test]
 fn completion_offers_div_attributes_narrowed_to_the_classes_on_the_fence() {
-    let dir = std::env::temp_dir().join(format!("tali-lsp-divattr-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let dir = TempDir::new();
     let doc = dir.join("d.tmd");
     // Line 4 is a callout's attribute slot; line 7 is a plain (custom-class) div's.
     let text = "---\ntitle: T\n---\n\n::: {.callout-note \n:::\n\n::: {.my-thing \n:::\n";
@@ -383,7 +379,6 @@ fn completion_offers_div_attributes_narrowed_to_the_classes_on_the_fence() {
              offering it here would recommend a no-op: {generic:?}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Folding ranges reach the editor over the real wire.
@@ -393,8 +388,7 @@ fn completion_offers_div_attributes_narrowed_to_the_classes_on_the_fence() {
 /// `#` comment must not be read as a heading, and the front matter.
 #[test]
 fn folding_ranges_cover_heading_div_fence_and_front_matter() {
-    let dir = std::env::temp_dir().join(format!("tali-lsp-fold-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let dir = TempDir::new();
     let doc = dir.join("fold.tmd");
     let text = "---\ntitle: T\n---\n\n\
                 # One\n\n\
@@ -453,7 +447,6 @@ fn folding_ranges_cover_heading_div_fence_and_front_matter() {
         "`# One` runs to the end of the document; the `#` inside the cell is a comment, \
          not a heading that would cut it short at line 7: {spans:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `taliesin/siteMap` answers where each page of a project is served.
@@ -470,8 +463,7 @@ fn folding_ranges_cover_heading_div_fence_and_front_matter() {
 /// preview at a page no build writes.
 #[test]
 fn site_map_answers_over_the_wire() {
-    let dir = std::env::temp_dir().join(format!("tali-lsp-sitemap-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = TempDir::new();
     std::fs::create_dir_all(dir.join("posts")).unwrap();
     std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     for (file, front) in [
@@ -522,5 +514,4 @@ fn site_map_answers_over_the_wire() {
         Some(serde_json::json!("methods.html")),
         "a page's source path must resolve to its url: {map}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

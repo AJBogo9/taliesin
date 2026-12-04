@@ -206,19 +206,12 @@ fn origin_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A scratch directory following the house idiom (no `tempfile` dependency in this crate).
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tali-lspproj-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use crate::testutil::TempDir;
 
     /// A two-page project: `index.tmd` defines `fig-one` and references `fig-two`;
     /// `ch/two.tmd` defines `fig-two` and references `fig-one` and a dangling `fig-gone`.
-    fn fixture(name: &str) -> PathBuf {
-        let root = scratch(name);
+    fn fixture() -> TempDir {
+        let root = TempDir::new();
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         std::fs::create_dir_all(root.join("ch")).unwrap();
         std::fs::write(
@@ -244,7 +237,7 @@ mod tests {
     /// the clamped end of a file with nothing to signal it.
     #[test]
     fn an_anchor_below_an_include_reports_the_authors_own_file_and_line() {
-        let root = scratch("include-lines");
+        let root = TempDir::new();
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         std::fs::create_dir_all(root.join("_includes")).unwrap();
         // Five lines, so the shift is unmistakable and no off-by-one can pass by luck.
@@ -294,7 +287,6 @@ mod tests {
             inside.line, 2,
             "`fig-included` is on the 3rd line of the partial (0-based 2)"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The same property over a real page instead of a fixture: every anchor recorded must
@@ -333,7 +325,7 @@ mod tests {
     /// or in indented code.
     #[test]
     fn a_page_defines_its_cell_labels_and_nothing_it_only_shows() {
-        let root = scratch("defines");
+        let root = TempDir::new();
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         std::fs::write(
             root.join("two.tmd"),
@@ -361,7 +353,6 @@ mod tests {
         let mut got: Vec<(&str, u32)> = anchors.iter().map(|a| (a.id.as_str(), a.line)).collect();
         got.sort_unstable();
         assert_eq!(got, [("fig-cell", 11), ("fig-two", 0)]);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The SiteCache's whole reason to exist, and the one property no correctness test can
@@ -370,7 +361,7 @@ mod tests {
     /// missed would publish exactly the right diagnostics and make typing unusable.
     #[test]
     fn an_unchanged_project_is_not_re_discovered() {
-        let root = fixture("site-memo");
+        let root = fixture();
         let probe = root.join("index.tmd");
         let mut cache = SiteCache::new();
         assert!(cache.get(&probe).is_some(), "the fixture is a project");
@@ -405,19 +396,17 @@ mod tests {
             3,
             "a page changed on disk must invalidate the site memo"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A document with no `_site.yml` above it has no project, and must be linted as the
     /// standalone document it is rather than borrowing an unrelated neighbour's registry.
     #[test]
     fn a_document_outside_any_project_has_no_site() {
-        let dir = scratch("site-solo");
+        let dir = TempDir::new();
         let solo = dir.join("solo.tmd");
         std::fs::write(&solo, "# Solo\n").unwrap();
         let mut cache = SiteCache::new();
         assert!(cache.get(&solo).is_none());
         assert_eq!(cache.builds(), 0, "nothing to discover, nothing discovered");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

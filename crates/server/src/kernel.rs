@@ -542,6 +542,13 @@ impl KernelSpec {
                     // NOT `PR_SET_PDEATHSIG`: that fires on a parent *thread* exit,
                     // which a tokio worker can do mid-session, killing a live kernel.
                     format!("--IPKernelApp.parent_handle={}", std::process::id()),
+                    // History stays in this kernel's memory (In/Out and %history still
+                    // work). The profile's shared history.sqlite raced between kernels
+                    // started at once: IPython reads "database is locked" as corruption,
+                    // renames the shared file, and its is_file/stat/rename sequence
+                    // killed a racing kernel at init. It also wrote every cell into the
+                    // user's own IPython history.
+                    "--HistoryManager.hist_file=:memory:".into(),
                 ]
             },
             preambles: &[
@@ -670,10 +677,11 @@ pub struct Kernel {
 /// missing interpreter / kernel module is permanent: retrying only delays the honest
 /// error. Default to transient (retry) for unrecognized failures, since the harm being
 /// fixed is a *silent* drop from a recoverable race, and the permanent cases are named.
+/// A missing program is matched by the spawn error's own "cannot launch" wording, not by
+/// "no such file": a kernel that dies in init on any missing file says that too.
 pub(crate) fn start_error_is_transient(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
     !(m.contains("cannot launch") // spawn failed: the interpreter binary is missing
-        || m.contains("no such file") // ditto (the OS error for a missing program)
         || m.contains("no module named")) // the kernel module (ipykernel) is absent
 }
 
@@ -2373,6 +2381,17 @@ mod tests {
             ),
             "a missing interpreter is permanent"
         );
+        // A kernel that died in init on a missing file is not a missing interpreter:
+        // IPython's history-db rename race raised exactly this under concurrent starts,
+        // and reading it as permanent dropped the retry that would have succeeded.
+        assert!(
+            start_error_is_transient(
+                "`python` exited at startup:     return os.stat(self, follow_symlinks=follow_symlinks); \
+                 FileNotFoundError: [Errno 2] No such file or directory: \
+                 '/home/u/.ipython/profile_default/history.sqlite'"
+            ),
+            "a FileNotFoundError inside kernel init is transient"
+        );
         assert!(
             !start_error_is_transient(
                 "`python` exited at startup: ModuleNotFoundError: No module named 'ipykernel'"
@@ -2485,16 +2504,9 @@ mod tests {
     // actually the thing governing a live execution.
     #[test]
     fn a_chatty_cell_outlives_the_silence_budget_and_a_quiet_one_does_not() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise the cell caps.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2564,16 +2576,9 @@ mod tests {
     // i.e. whichever cell is current — and there would be nothing to test.
     #[test]
     fn output_parented_to_an_earlier_cell_does_not_re_arm_the_silence_cap() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise the cell caps.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2625,16 +2630,9 @@ mod tests {
     // interrupted. `wait=True` defers the clear to the next output; a bare call clears now.
     #[test]
     fn clear_output_replaces_what_the_cell_showed() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise clear_output.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2699,16 +2697,9 @@ mod tests {
     // understood of what they offer; and `Image(width=)` was published at natural size.
     #[test]
     fn the_display_protocol_publishes_what_the_cell_displayed() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise display().");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2764,16 +2755,9 @@ mod tests {
     // fails the typed parse; both are one message, not a broken channel.
     #[test]
     fn an_undecodable_message_costs_that_message_not_the_cell() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise decoding.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2813,16 +2797,9 @@ mod tests {
     // that started them, so their output belongs to that cell and the loop filters it.
     #[test]
     fn a_plain_threads_output_stays_with_the_cell_that_started_it() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise threads.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2867,16 +2844,9 @@ mod tests {
     // cell queues behind it. Say so instead, and put the pid on the console.
     #[test]
     fn an_ignored_interrupt_is_reported_rather_than_read_as_a_plain_timeout() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise the cell caps.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2939,16 +2909,9 @@ mod tests {
     // honoured, whichever cap sent it, so the kernel is stopped either way.
     #[test]
     fn a_flood_that_ignores_its_interrupt_is_stopped_not_abandoned() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise the flood cap.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -2995,16 +2958,9 @@ mod tests {
     // either; the bound is a deadline on a channel, outside the runtime.
     #[test]
     fn a_full_speed_flood_is_capped_and_the_next_cell_runs() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise the flood cap.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let (pid_tx, pid_rx) = std::sync::mpsc::channel();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -3061,16 +3017,9 @@ mod tests {
     // that breaks a real one.
     #[test]
     fn a_failing_startup_preamble_names_the_interpreter_and_what_broke() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to exercise the preambles.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
@@ -3180,11 +3129,10 @@ mod tests {
         let printed = out("/home/u/proj/results.csv\n");
         assert_eq!(paths.apply(&printed), printed, "stdout is left as printed");
         // Built from a root and a home, the rules come out most specific first.
-        let home = std::env::temp_dir().join(format!("tali-scrub-{}", std::process::id()));
+        let home = crate::testutil::TempDir::new();
         let root = home.join("proj");
         std::fs::create_dir_all(&root).unwrap();
         let built = PathScrub::new(Some(&root));
-        let _ = std::fs::remove_dir_all(&home);
         assert_eq!(built.rules[0], (format!("{}/", root.display()), ""));
     }
 
@@ -3245,46 +3193,26 @@ mod tests {
 
     // Runs only when TALIESIN_PYTHON points at a python with ipykernel; without
     // one it reports ok WITHOUT exercising a real kernel (the pure-logic tests
-    // above carry the unconditional coverage).
+    // above carry the unconditional coverage), unless TALIESIN_REQUIRE_KERNEL is set.
+    // `tools/gates.sh` greps for this test's `... ok`: it is the live-kernel canary.
     #[test]
     fn kernel_executes_state_errors_and_interrupts_runaway_cell() {
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            // TALIESIN_REQUIRE_KERNEL=1 (set by the CI kernel job) turns the usual skip into
-            // a HARD FAIL, so an env regression that unsets TALIESIN_PYTHON can't silently
-            // re-green the whole exec stack — this test is the canary.
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the live-kernel \
-                 tests would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!(
-                "SKIPPED (no live kernel): set TALIESIN_PYTHON to a python with ipykernel to \
-                 actually exercise kernel.rs; this run did not."
-            );
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let py = PathBuf::from(py);
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
                 .await
                 .expect("kernel should start");
-            // A short per-cell cap so the runaway case below trips fast. Set on the kernel,
-            // NOT via `TALIESIN_CELL_TIMEOUT`: `cell_timeout()` memoizes in a `OnceLock`, so
-            // the env var only ever took effect when this test happened to be the first in
-            // the binary to touch that lock. When it was not, the cap stayed at the 120 s
-            // default, the runaway ran for two minutes, and the 20 s assertion below failed —
-            // which read as "flaky under load" but was purely test-ordering. Nothing about
-            // the assertion is timing-sensitive once the cap is deterministic.
-            k.cell_cap = Some(Duration::from_secs(3));
-
             // stdout stream + a bare expression result
             let html = render_outputs(&k.execute("print('hello'); 6 * 7").await.unwrap());
             assert!(html.contains("hello"), "missing stdout: {html}");
             assert!(html.contains("42"), "missing result: {html}");
 
             // warmth: kernel state persists across executions
-            k.execute("x = 21").await.unwrap();
+            let set = render_outputs(&k.execute("x = 21").await.unwrap());
+            assert!(!set.contains("tali-error"), "x = 21 failed: {set}");
             let warm = render_outputs(&k.execute("print(x * 2)").await.unwrap());
             assert!(warm.contains("42"), "kernel state not retained: {warm}");
 
@@ -3294,6 +3222,12 @@ mod tests {
 
             // A *streaming* runaway cell (the case a per-message timeout never
             // catches) is interrupted at the cap, then the warm kernel recovers.
+            // The short cap is set on the kernel, NOT via `TALIESIN_CELL_TIMEOUT`:
+            // `cell_timeout()` memoizes in a `OnceLock`, so the env var only took effect
+            // when this test was the first in the binary to touch that lock. It is armed
+            // for this cell alone: on a loaded machine a 3 s cap over the cells above cut
+            // ordinary cells short (`1 / 0` came back as a Timeout).
+            k.cell_cap = Some(Duration::from_secs(3));
             let t = std::time::Instant::now();
             let runaway = render_outputs(
                 &k.execute("import time\nwhile True:\n    print('x'); time.sleep(0.05)")
@@ -3309,6 +3243,7 @@ mod tests {
                 runaway.contains("interrupt") || runaway.contains("KeyboardInterrupt"),
                 "runaway cell should report an interrupt: {runaway}"
             );
+            k.cell_cap = None;
             // The kernel survived the interrupt and still holds warm state (x == 21).
             let recovered = render_outputs(&k.execute("print(x * 2)").await.unwrap());
             assert!(
@@ -3352,7 +3287,8 @@ mod tests {
         // The leak `Kernel::start` closes: a startup failure before the live Kernel
         // takes ownership must remove the 0700 /tmp connection dir on the guard's
         // drop. Pure filesystem logic, so this runs in CI without a kernel.
-        let armed = std::env::temp_dir().join(format!("tali-conndir-{}", uuid::Uuid::new_v4()));
+        let base = crate::testutil::TempDir::new();
+        let armed = base.join("armed");
         std::fs::create_dir_all(&armed).unwrap();
         {
             let _guard = ConnDirGuard {
@@ -3366,7 +3302,7 @@ mod tests {
 
         // Success path: `disarm` hands the dir to the live Kernel and must NOT remove
         // it, so the kernel keeps ownership (its own Drop cleans up later).
-        let kept = std::env::temp_dir().join(format!("tali-conndir-{}", uuid::Uuid::new_v4()));
+        let kept = base.join("kept");
         std::fs::create_dir_all(&kept).unwrap();
         let guard = ConnDirGuard {
             conn_dir: Some(kept.clone()),
@@ -3377,7 +3313,6 @@ mod tests {
             "disarm returns the dir for the Kernel to own"
         );
         assert!(kept.exists(), "disarm must NOT remove the connection dir");
-        let _ = std::fs::remove_dir_all(&kept);
     }
 
     #[test]
@@ -3399,6 +3334,18 @@ mod tests {
         assert!(
             !args.iter().any(|a| a == "--IPKernelApp.parent_handle=1"),
             "parent_handle=1 is disabled in ipykernel 7; pass the real pid"
+        );
+    }
+
+    #[test]
+    fn python_kernel_argv_keeps_history_off_the_shared_sqlite_file() {
+        // the race this closes is described at the flag in `KernelSpec::python`
+        let py = KernelSpec::python(Path::new("python3"));
+        let args = (py.argv)(Path::new("/tmp/tali-kernel-x/connection.json"));
+        assert!(
+            args.iter()
+                .any(|a| a == "--HistoryManager.hist_file=:memory:"),
+            "python kernel argv must keep history in memory; got {args:?}"
         );
     }
 
@@ -3446,19 +3393,11 @@ mod tests {
         }
 
         // ---- PARENT mode ----
-        if std::env::var_os("TALIESIN_PYTHON").is_none() {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: the cold-kernel \
-                 reaping test would silently skip."
-            );
-            eprintln!("SKIPPED (no live kernel): set TALIESIN_PYTHON to test cold-kernel reaping.");
+        let Some(py) = crate::testutil::live_python() else {
             return;
-        }
-
-        let pidfile =
-            std::env::temp_dir().join(format!("tali-coldreap-{}.pid", uuid::Uuid::new_v4()));
-        let _ = std::fs::remove_file(&pidfile);
+        };
+        let dir = crate::testutil::TempDir::new();
+        let pidfile = dir.join("child.pid");
 
         let mut child =
             std::process::Command::new(std::env::current_exe().expect("current test binary path"))
@@ -3466,6 +3405,7 @@ mod tests {
                 // re-spawned harness runs exactly this one test in child mode.
                 .arg("cold_kernel_self_reaps_on_ungraceful_parent_death")
                 .env(CHILD_ENV, &pidfile)
+                .env("TALIESIN_PYTHON", &py)
                 .spawn()
                 .expect("re-spawn the test binary in child mode");
         let child_pid = child.id();
@@ -3489,7 +3429,6 @@ mod tests {
         let Some((kernel_pid, conn_dir)) = reported else {
             unsafe { libc::kill(child_pid as libc::pid_t, libc::SIGKILL) };
             let _ = child.wait();
-            let _ = std::fs::remove_file(&pidfile);
             panic!("child never reported a live kernel pid (Kernel::start failed?)");
         };
 
@@ -3516,7 +3455,6 @@ mod tests {
 
         // Tidy up regardless (the forgotten Kernel's dir leaked with the child's death).
         let _ = std::fs::remove_dir_all(&conn_dir);
-        let _ = std::fs::remove_file(&pidfile);
         if !reaped {
             unsafe { libc::kill(kernel_pid as libc::pid_t, libc::SIGKILL) };
         }

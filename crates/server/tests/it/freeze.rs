@@ -30,35 +30,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("tali-freeze-replay-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// The python to test against, or `None` to skip — unless the CI canary is armed, in which
-/// case a missing interpreter is a hard failure so the gap cannot hide.
-fn python_or_skip() -> Option<String> {
-    match std::env::var("TALIESIN_PYTHON") {
-        Ok(p) if !p.is_empty() => Some(p),
-        _ => {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL=1 but TALIESIN_PYTHON is unset: the freeze cold-replay \
-                 pin would silently skip. Point TALIESIN_PYTHON at a python with ipykernel."
-            );
-            eprintln!("skipping: TALIESIN_PYTHON not set (no kernel)");
-            None
-        }
-    }
-}
+use crate::support::{TempDir, live_python};
 
 /// A `python` that records kernel launches. `exec` (not a subshell) so signals, the
 /// connection file and stdio all behave exactly as they would for the real interpreter —
 /// this must not perturb the thing it measures.
-fn recording_python(dir: &Path, real: &str, log: &Path) -> PathBuf {
+fn recording_python(dir: &Path, real: &Path, log: &Path) -> PathBuf {
     let wrapper = dir.join("python-recording");
     fs::write(
         &wrapper,
@@ -71,7 +48,7 @@ fn recording_python(dir: &Path, real: &str, log: &Path) -> PathBuf {
              done\n\
              exec {real} \"$@\"\n",
             log = shell_quote(log.to_str().unwrap()),
-            real = shell_quote(real),
+            real = shell_quote(real.to_str().unwrap()),
         ),
     )
     .unwrap();
@@ -118,10 +95,10 @@ fn launches(log: &Path) -> usize {
 
 #[test]
 fn an_unchanged_document_rebuilds_from_freeze_without_spawning_a_kernel() {
-    let Some(real_py) = python_or_skip() else {
+    let Some(real_py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("unchanged");
+    let dir = TempDir::new();
     let log = dir.join("launches.log");
     let py = recording_python(&dir, &real_py, &log);
 
@@ -168,10 +145,10 @@ fn an_unchanged_document_rebuilds_from_freeze_without_spawning_a_kernel() {
 
 #[test]
 fn editing_the_cell_spawns_a_kernel_again() {
-    let Some(real_py) = python_or_skip() else {
+    let Some(real_py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("edited");
+    let dir = TempDir::new();
     let log = dir.join("launches.log");
     let py = recording_python(&dir, &real_py, &log);
     let src = dir.join("doc.tmd");
@@ -242,10 +219,10 @@ fn build_project(dir: &Path, dest: &Path, py: &Path) {
 /// Kernel launches are the observable, exactly as in the tests above: a replay spawns none.
 #[test]
 fn building_one_page_of_a_project_by_path_replays_the_projects_cache() {
-    let Some(real_py) = python_or_skip() else {
+    let Some(real_py) = live_python() else {
         return;
     };
-    let tmp = tmp_dir("single-in-project");
+    let tmp = TempDir::new();
     let log = tmp.join("launches.log");
     let py = recording_python(&tmp, &real_py, &log);
 
@@ -304,10 +281,10 @@ fn building_one_page_of_a_project_by_path_replays_the_projects_cache() {
 #[cfg(unix)]
 #[test]
 fn a_symlinked_page_built_alone_shares_its_projects_cache() {
-    let Some(real_py) = python_or_skip() else {
+    let Some(real_py) = live_python() else {
         return;
     };
-    let tmp = tmp_dir("symlinked-page");
+    let tmp = TempDir::new();
     let log = tmp.join("launches.log");
     let py = recording_python(&tmp, &real_py, &log);
     fs::write(tmp.join(".git"), "").unwrap();
@@ -354,10 +331,10 @@ fn a_symlinked_page_built_alone_shares_its_projects_cache() {
 /// for that suite is the trade the cut's own dissent asked for.
 #[test]
 fn editing_an_upstream_cell_re_executes_the_cells_below_it() {
-    let Some(real_py) = python_or_skip() else {
+    let Some(real_py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("upstream");
+    let dir = TempDir::new();
     let log = dir.join("launches.log");
     let py = recording_python(&dir, &real_py, &log);
     let src = dir.join("doc.tmd");
@@ -443,10 +420,10 @@ fn freeze_file(dir: &Path) -> PathBuf {
 /// failure is written any more, so there is no such tail to restore.)
 #[test]
 fn a_replay_that_crossed_a_package_change_is_announced() {
-    let Some(real_py) = python_or_skip() else {
+    let Some(real_py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("packages-moved");
+    let dir = TempDir::new();
     let log = dir.join("launches.log");
     let py = recording_python(&dir, &real_py, &log);
     let src = dir.join("doc.tmd");
@@ -517,10 +494,10 @@ fn a_replay_that_crossed_a_package_change_is_announced() {
 /// it produced while the failure was still there.
 #[test]
 fn a_cell_after_a_failed_one_is_not_persisted() {
-    let Some(real_py) = python_or_skip() else {
+    let Some(real_py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("downstream-of-error");
+    let dir = TempDir::new();
     let log = dir.join("launches.log");
     let py = recording_python(&dir, &real_py, &log);
     let src = dir.join("doc.tmd");
@@ -582,10 +559,10 @@ fn a_cell_after_a_failed_one_is_not_persisted() {
 /// are built, so a file a cell wrote during this build is published with it.
 #[test]
 fn a_file_a_cell_writes_is_published_by_the_build_that_wrote_it() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("cell-written");
+    let dir = TempDir::new();
     let site = dir.join("site");
     fs::create_dir_all(&site).unwrap();
     fs::write(site.join("_site.yml"), "title: G\n").unwrap();

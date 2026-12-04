@@ -943,14 +943,11 @@ pub(crate) fn not_a_source_error(path: &Path, verb: &str) -> String {
 }
 
 #[cfg(test)]
-mod protocol_contract {
-    //! The protocol messages this shared layer still produces (`diagnostics`), plus the
-    //! watch predicates. `style` rode here too until `theme:` was cut on 2026-08-17. The op/full_render shape contract the preview client
-    //! consumes is pinned in `serve_site`, next to the producers that survived Wave 1.1.
+mod watch_tests {
+    //! The watch predicates: which changed paths trigger a rebuild, and which directories
+    //! get a watch at all.
     use super::*;
-    use crate::lint::Diagnostic;
-    use crate::protocol;
-    use crate::testutil::parse;
+    use crate::testutil::TempDir;
     use std::collections::HashSet;
 
     #[test]
@@ -1006,8 +1003,7 @@ mod protocol_contract {
         // under the root; a big `node_modules` alone can exhaust `max_user_watches` and
         // silently kill hot reload. `watch_tree` must enumerate only the directories a
         // rebuild can depend on, pruning generated/VCS trees whole.
-        let root = std::env::temp_dir().join(format!("tali-watchtree-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = TempDir::new();
         for d in [
             "sub",
             "sub/deep",
@@ -1020,7 +1016,7 @@ mod protocol_contract {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         let dirs: HashSet<PathBuf> = watch_tree(&root).into_iter().collect();
-        assert!(dirs.contains(&root), "the base dir itself must be watched");
+        assert!(dirs.contains(&*root), "the base dir itself must be watched");
         assert!(dirs.contains(&root.join("sub")));
         assert!(dirs.contains(&root.join("sub/deep")));
         // The pruned trees (and everything under them) must be absent.
@@ -1036,8 +1032,17 @@ mod protocol_contract {
         // watched directories (audit 2026-09-24 invalidation #14).
         assert!(!dirs.contains(&root.join(".venv")));
         assert!(!dirs.contains(&root.join(".venv/lib")));
-        let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+#[cfg(test)]
+mod diagnostics_message_tests {
+    //! The one protocol message this shared layer still produces (`diagnostics`). The
+    //! op/full_render shape contract the preview client consumes is pinned in `serve_site`,
+    //! next to its producers.
+    use crate::lint::Diagnostic;
+    use crate::protocol;
+    use crate::testutil::parse;
 
     #[test]
     fn located_diagnostic_serializes_file_line_and_frame() {
@@ -1048,6 +1053,13 @@ mod protocol_contract {
         assert_eq!(m["messages"][0]["line"], 3);
         assert!(m["messages"][0]["frame"].as_str().unwrap().contains("> 3"));
     }
+}
+
+#[cfg(test)]
+mod client_asset_greps {
+    //! Needles into the bundled `client.js` and `STATUS_CSS` text: drift guards for
+    //! behaviour no Rust test can run. Kept together so they can move as one.
+    use super::{CLIENT_JS, STATUS_CSS};
 
     #[test]
     fn client_js_ships_the_open_page_source_hook() {
@@ -1077,7 +1089,7 @@ mod protocol_contract {
     /// Pinned as a needle pair, not as an equivalence test: `buildToc` closes over `root` and
     /// `tocEl` inside client.js's single IIFE, so it cannot be called from Node without
     /// splitting the bundle (which `js-modularization` deliberately did not do). The Rust
-    /// half of the rule is pinned behaviourally by `render::tests::
+    /// half of the rule is pinned behaviourally by `render::tests::headings::
     /// toc_filter_is_relative_to_the_shallowest_heading`.
     #[test]
     fn the_previews_toc_uses_the_same_relative_window_as_the_build() {
@@ -1105,7 +1117,8 @@ mod protocol_contract {
     /// then assigned to `innerHTML`. Two consequences, one per layer — any `{#id}` carrying
     /// `"`/`<`/`&` corrupted the nav markup (and executed, in preview), and the resulting
     /// fragment stopped matching the anchor the heading actually carries, which is the
-    /// client half of `render::tests::toc_href_matches_an_explicit_heading_id_containing_an_entity`.
+    /// client half of
+    /// `render::tests::headings::toc_href_matches_an_explicit_heading_id_containing_an_entity`.
     ///
     /// Needled rather than executed for the reason the test above gives: `buildToc` closes
     /// over `root`/`tocEl` inside client.js's single IIFE and cannot be called from Node.
@@ -1158,6 +1171,11 @@ mod protocol_contract {
             "STATUS_CSS must style the cached-cell border distinctly from a fresh run"
         );
     }
+}
+
+#[cfg(test)]
+mod rebuild_guard_tests {
+    use super::*;
 
     #[tokio::test]
     async fn rebuild_guard_catches_panic_and_recovers_message() {
@@ -1171,6 +1189,14 @@ mod protocol_contract {
         let payload = outcome.expect_err("the panic must be caught, not propagated");
         assert_eq!(panic_msg(&*payload), "render boom");
     }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    //! What `build` and `preview` say when they refuse a path: not a project, not a source
+    //! document, and the ancestor project named in the spelling the author typed.
+    use super::*;
+    use crate::testutil::TempDir;
 
     #[test]
     fn not_a_project_error_names_both_fixes() {
@@ -1363,15 +1389,7 @@ mod protocol_contract {
         // command would build an unrelated project with no error at all.
         use std::os::unix::fs::symlink;
 
-        let base = std::env::temp_dir().join(format!(
-            "tali-ancestor-symlink-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = TempDir::new();
         std::fs::create_dir_all(base.join("real/a/b/leaf")).unwrap();
         std::fs::write(base.join("real/_site.yml"), b"title: T\n").unwrap();
         std::fs::create_dir_all(base.join("fake/tech-blog")).unwrap();
@@ -1399,11 +1417,9 @@ mod protocol_contract {
         // Specifically must NOT be the wrong-but-plausible directory the naive pop
         // would have produced.
         assert_ne!(
-            shown, base,
+            shown, *base,
             "must not silently name the wrong ancestor {base:?} as if it were correct"
         );
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 }
 
@@ -1549,6 +1565,7 @@ mod percent_decode_tests {
 #[cfg(test)]
 mod static_asset_tests {
     use super::serve_asset_from;
+    use crate::testutil::TempDir;
     use axum::http::StatusCode;
     use std::fs;
 
@@ -1561,8 +1578,7 @@ mod static_asset_tests {
     #[test]
     #[cfg(unix)]
     fn the_preview_never_serves_a_private_path() {
-        let root = std::env::temp_dir().join(format!("tali-static-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = TempDir::new();
         for d in [".git", ".private", "_images", "img"] {
             fs::create_dir_all(root.join(d)).unwrap();
         }
@@ -1589,7 +1605,6 @@ mod static_asset_tests {
         }
         assert_eq!(status("img/a.png"), StatusCode::OK);
         assert_eq!(status("_images/hero.png"), StatusCode::OK);
-        let _ = fs::remove_dir_all(&root);
     }
 }
 

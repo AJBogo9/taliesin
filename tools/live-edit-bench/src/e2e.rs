@@ -19,6 +19,13 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+/// The median a prose save may take to reach its open page (the `body` row). The watcher
+/// waits for a save's events to stop instead of a fixed 80 ms (audit 2026-09-24 F3), so a
+/// save costs the render plus a short quiet period. It was the bound of the server's
+/// `a_save_reaches_its_open_page_without_a_fixed_wait`; a wall clock measures the machine,
+/// so the bench reports it and no test fails on it.
+pub const BODY_SAVE_BUDGET_MS: u128 = 60;
+
 /// Medians over the rounds, in nanoseconds, of save to first message. `None` when the kind
 /// could not be measured on this page (no `title:` line, no `## ` heading).
 #[derive(Debug, Clone, serde::Serialize)]

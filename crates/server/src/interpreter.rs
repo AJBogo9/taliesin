@@ -466,25 +466,16 @@ pub fn probe(resolved: &Resolved) -> Probe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::TempDir;
     use std::ffi::OsStr;
 
     // A temp dir with a `.venv/bin/python` file present (existence-only check).
-    fn venv_dir(name: &str, exe: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("tali-interp-{name}"));
+    fn venv_dir(exe: &str) -> TempDir {
+        let dir = TempDir::new();
         let bin = dir.join(".venv/bin");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join(exe), b"#!/bin/sh\n").unwrap();
         dir
-    }
-
-    // A fresh temp project tree, **wiped first**. The upward-walk tests are decided by
-    // which markers exist, so inheriting a previous run's `.git` would silently move the
-    // boundary and make a green run meaningless.
-    fn tree(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("tali-interp-{name}"));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        root
     }
 
     // `<dir>/.venv/bin/<exe>` (existence-only check, as resolution does).
@@ -514,7 +505,7 @@ mod tests {
         // the walk must probe a boundary directory before stopping on it, or the one
         // arrangement that matters in practice (a venv beside `.git` at a repo root)
         // would be the one arrangement that never resolves.
-        let root = tree("ancestor-hit");
+        let root = TempDir::new();
         venv_at(&root, "python");
         marker(&root, ".git");
         let r = resolve_python_env(None, &book_under(&root), None);
@@ -526,7 +517,7 @@ mod tests {
     fn upward_search_stops_at_a_project_marker() {
         // A `.git` at `docs/` fences the walk: `<root>/.venv` above it belongs to a
         // different project, so it must not be borrowed.
-        let root = tree("ancestor-boundary");
+        let root = TempDir::new();
         venv_at(&root, "python");
         let book = book_under(&root);
         marker(&root.join("docs"), ".git");
@@ -540,7 +531,7 @@ mod tests {
 
     #[test]
     fn pyproject_toml_fences_the_walk_too() {
-        let root = tree("ancestor-pyproject");
+        let root = TempDir::new();
         venv_at(&root, "python");
         let book = book_under(&root);
         marker(&root.join("docs"), "pyproject.toml");
@@ -551,7 +542,7 @@ mod tests {
 
     #[test]
     fn upward_search_can_miss_and_fall_through() {
-        let root = tree("ancestor-miss");
+        let root = TempDir::new();
         marker(&root, ".git");
         let r = resolve_python_env(None, &book_under(&root), None);
         assert_eq!(r.provenance, Provenance::Default);
@@ -559,7 +550,7 @@ mod tests {
         let s = r.trail.ancestor.unwrap();
         assert!(s.found.is_none());
         // Nearest-first, and it stopped on the marker rather than climbing to `/`.
-        assert_eq!(s.examined, vec![root.join("docs"), root.clone()]);
+        assert_eq!(s.examined, vec![root.join("docs"), root.to_path_buf()]);
     }
 
     #[test]
@@ -569,7 +560,7 @@ mod tests {
         // than an interpreter the user set on purpose, so the env var wins there. This
         // matches uv, whose docs rank a discovered `.venv` above interpreters found on
         // PATH — not above an explicit `--python`/`UV_PYTHON` request.
-        let root = tree("ancestor-vs-env");
+        let root = TempDir::new();
         venv_at(&root, "python");
         marker(&root, ".git");
         let r = resolve_python_env(
@@ -588,7 +579,7 @@ mod tests {
 
     #[test]
     fn a_project_local_venv_beats_an_ancestor_one() {
-        let root = tree("local-vs-ancestor");
+        let root = TempDir::new();
         venv_at(&root, "python");
         let book = book_under(&root);
         venv_at(&book, "python");
@@ -605,7 +596,7 @@ mod tests {
         // Quarto's `_quarto.yml` all behave this way); resolving against the process cwd
         // left an absolute path as the only value that ever worked, which is exactly the
         // value that cannot be committed.
-        let root = tree("relative-field");
+        let root = TempDir::new();
         venv_at(&root, "python");
         let r = resolve_python_env(Some("../../.venv/bin/python"), &book_under(&root), None);
         assert_eq!(r.provenance, Provenance::Field);
@@ -618,14 +609,14 @@ mod tests {
 
     #[test]
     fn an_absolute_field_is_left_exactly_as_written() {
-        let root = tree("absolute-field");
+        let root = TempDir::new();
         let r = resolve_python_env(Some("/opt/py/bin/python"), &book_under(&root), None);
         assert_eq!(r.path, PathBuf::from("/opt/py/bin/python"));
     }
 
     #[test]
     fn the_report_names_every_source_in_precedence_order() {
-        let root = tree("report-order");
+        let root = TempDir::new();
         venv_at(&root, "python");
         marker(&root, ".git");
         let r = resolve_python_env(None, &book_under(&root), None);
@@ -655,7 +646,7 @@ mod tests {
     fn venv_beats_a_set_env_python() {
         // The actual 2026-07-11 bug: a global TALIESIN_PYTHON must NOT win over a
         // project-local .venv.
-        let dir = venv_dir("venv-wins", "python");
+        let dir = venv_dir("python");
         let r = resolve_python_env(None, &dir, Some(OsStr::new("/usr/bin/python3")));
         assert_eq!(r.provenance, Provenance::Venv);
         assert_eq!(r.path, dir.join(".venv/bin/python"));
@@ -663,7 +654,7 @@ mod tests {
 
     #[test]
     fn field_beats_venv() {
-        let dir = venv_dir("field-wins", "python");
+        let dir = venv_dir("python");
         let r = resolve_python_env(Some("/opt/py/bin/python"), &dir, Some(OsStr::new("/x")));
         assert_eq!(r.provenance, Provenance::Field);
         assert_eq!(r.path, std::path::PathBuf::from("/opt/py/bin/python"));
@@ -671,7 +662,7 @@ mod tests {
 
     #[test]
     fn venv_prefers_python_over_python3() {
-        let dir = venv_dir("prefer-python", "python");
+        let dir = venv_dir("python");
         std::fs::write(dir.join(".venv/bin/python3"), b"#!/bin/sh\n").unwrap();
         let r = resolve_python_env(None, &dir, None);
         assert_eq!(r.path, dir.join(".venv/bin/python"));
@@ -679,8 +670,7 @@ mod tests {
 
     #[test]
     fn falls_to_env_then_default_python() {
-        let empty = std::env::temp_dir().join("tali-interp-empty");
-        std::fs::create_dir_all(&empty).unwrap();
+        let empty = TempDir::new();
         let with_env = resolve_python_env(None, &empty, Some(OsStr::new("/usr/local/bin/python")));
         assert_eq!(with_env.provenance, Provenance::Env);
         let no_env = resolve_python_env(None, &empty, None);
@@ -751,7 +741,7 @@ mod tests {
     #[test]
     fn probe_refuses_a_shim_that_exits_zero_printing_nothing() {
         // The other shape of the same lie: a script that says nothing at all.
-        let dir = tree("silent-shim");
+        let dir = TempDir::new();
         let shim = dir.join("python");
         std::fs::write(&shim, b"#!/bin/sh\nexit 0\n").unwrap();
         make_executable(&shim);
@@ -769,7 +759,7 @@ mod tests {
     fn probe_requires_the_import_check_to_print_its_marker() {
         // A shim that answers `--version` like a Python but swallows `-c` with exit 0:
         // the import probe is judged by the marker it prints, never by the exit code.
-        let dir = tree("marker-shim");
+        let dir = TempDir::new();
         let shim = dir.join("python");
         std::fs::write(
             &shim,
