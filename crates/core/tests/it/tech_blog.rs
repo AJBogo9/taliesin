@@ -12,12 +12,9 @@
 //! feature gaps; every one of those gaps has since been closed, so only the
 //! locked-in surface remains.
 
+use crate::support::{RenderPage, corpus_dir};
 use std::fs;
-
 use taliesin_core::{Site, render_document_scoped_with_site};
-
-mod common;
-use common::{RenderPage, corpus_dir};
 
 /// Render a corpus post (resolving its includes) and return the body HTML.
 fn render_post(rel: &str) -> String {

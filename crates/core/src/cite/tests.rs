@@ -31,7 +31,7 @@ fn parses_and_formats_entry() {
 
 #[test]
 fn a_duplicate_bib_key_keeps_the_last_definition() {
-    // The duplicate-key warning promises "using the last definition" (bib_warning_located.rs
+    // The duplicate-key warning promises "using the last definition" (`tests/it/cite.rs`
     // pins the warning and its location), but nothing rendered a duplicate-keyed entry to
     // confirm which one actually WINS. Two `@book{dup}` differ by title + year; the SECOND
     // must format. A silent flip to first-wins would keep the warning honest-looking while

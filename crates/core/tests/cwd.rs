@@ -3,8 +3,9 @@
 //! the whole process. They live in their own test binary, so no other test reads a relative
 //! path while it moves, and they share one lock, so they do not move it under each other.
 
-mod common;
-use common::TempDir;
+#[path = "it/support.rs"]
+mod support;
+use support::TempDir;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -63,7 +64,7 @@ fn an_escaping_symlink_is_refused_when_the_doc_is_addressed_by_bare_filename() {
 /// a relative base dir. Its `../../_includes/three-scene.tmd` include must resolve against
 /// the project root, which is found by the project's `_site.yml`, not the repository's
 /// `.git`, so a copy of the tree without version control passes too
-/// (`include_root_parity.rs` has the rule).
+/// (`it/includes.rs` has the rule).
 #[test]
 fn relative_base_resolves_include_against_the_project_root() {
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

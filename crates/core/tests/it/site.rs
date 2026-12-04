@@ -1,10 +1,11 @@
-//! The native flat `_site.yml` schema: parsing, the `icon:` shorthand, and typo
-//! validation.
+//! Projects: `_site.yml`, the project chrome, and a page rendered in its project.
 
+use crate::support::{RenderPage, TempDir};
+use std::path::Path;
 use taliesin_core::Site;
 
-mod common;
-use common::{RenderPage, TempDir};
+// The native flat `_site.yml` schema: parsing, the `icon:` shorthand, and typo
+// validation.
 
 /// A throwaway site project: `_site.yml` = `config`, plus a minimal `index.tmd`
 /// (so `Site::discover` always has a home page).
@@ -175,5 +176,90 @@ fn legacy_shaped_config_is_no_longer_parsed_and_warns() {
         site.warnings.iter().any(|w| w.message.contains("website")),
         "expected an unknown-key warning for `website`, got: {:?}",
         site.warnings
+    );
+}
+
+// A document discovered for itself gets no project chrome. `preview <file>` used to wrap a
+// lone .tmd in a site header carrying a brand link to itself labelled "Home", a burger over
+// an empty nav, a search button and a site footer, none of which `build <file>` has ever
+// emitted. A page of a project discovered for itself (`build <file>`) is the same case: the
+// build writes that one page, so the project's navigation would link pages it never wrote.
+
+fn corpus(rel: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus")
+        .join(rel)
+}
+
+#[test]
+fn a_lone_document_is_marked_standalone() {
+    let site = Site::discover_document(&corpus("agent/executed-read.tmd"));
+    assert!(
+        site.standalone,
+        "corpus/agent has no _site.yml, so this document belongs to no project"
+    );
+}
+
+#[test]
+fn a_project_page_built_alone_is_standalone_and_its_project_is_not() {
+    let alone = Site::discover_document(&corpus("journal/index.tmd"));
+    assert!(
+        alone.standalone,
+        "a page built on its own publishes nothing its project's nav links to"
+    );
+    assert!(
+        alone.config.title.is_some(),
+        "and it is still built with its project's config"
+    );
+    assert!(
+        !Site::discover(&corpus("journal")).standalone,
+        "corpus/journal HAS an _site.yml, so its pages keep project chrome"
+    );
+}
+
+#[test]
+fn a_standalone_document_renders_no_site_header_or_footer() {
+    let site = Site::discover_document(&corpus("agent/executed-read.tmd"));
+    let page = site.pages.first().expect("the one scoped page");
+    let ctx = site.page_chrome(page);
+    assert_eq!(ctx.navbar_html, "", "no site navbar: {:?}", ctx.navbar_html);
+    assert_eq!(ctx.footer_html, "", "no site footer: {:?}", ctx.footer_html);
+}
+
+#[test]
+fn a_project_page_still_renders_its_header() {
+    let site = Site::discover(&corpus("journal"));
+    let page = site.pages.first().expect("a page");
+    let ctx = site.page_chrome(page);
+    assert!(
+        ctx.navbar_html.contains("tali-site-nav"),
+        "a real project keeps its navbar: {:?}",
+        ctx.navbar_html
+    );
+}
+
+/// The backlink line is the REVERSE of cross-references (a target -> its referrers);
+/// the FORWARD direction (a `@fig-x` -> its target) must survive this deletion untouched.
+#[test]
+fn forward_xrefs_survive_the_backlink_deletion() {
+    let proj = TempDir::new();
+    proj.file("_site.yml", "title: \"Xrefs\"\n").file(
+        "results.tmd",
+        "# Results\n\n![The three estimation stages.](pipeline.svg){#fig-pipeline}\n\n\
+         It leans on the three stages in @fig-pipeline.\n",
+    );
+    let site = taliesin_core::Site::discover(&proj.0);
+    let results = site.render_page("results.tmd").expect("results renders");
+    assert!(
+        !results.contains("Referenced by"),
+        "results.html still carries a backlink line: {results}"
+    );
+    assert!(
+        !results.contains("tali-backref"),
+        "results.html still carries a backref class"
+    );
+    assert!(
+        results.contains("<a href=\"#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        "the forward cross-reference to fig-pipeline must still resolve: {results}"
     );
 }

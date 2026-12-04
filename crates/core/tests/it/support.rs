@@ -1,12 +1,23 @@
-//! Shared helpers for the integration test crates. Each `tests/*.rs` file is its
-//! own crate, so common code lives here and is pulled in with `mod common;`. Not
-//! every crate uses every item, hence the module-wide `dead_code` allow.
+//! Shared helpers for the integration tests: the `it` binary's modules, and `cwd.rs`, which
+//! pulls this file in with `#[path]`. Not every binary uses every item, hence the
+//! module-wide `dead_code` allow.
 #![allow(dead_code)]
 
 use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The repository root, the workspace dir that holds `crates/`, `corpus/` and `tools/`.
+pub fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A repo-relative file's text.
+pub fn read(rel: &str) -> String {
+    let p = repo_root().join(rel);
+    fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
+}
 
 /// The repository's `corpus/` directory (the spec documents), resolved relative
 /// to the `taliesin-core` crate the test belongs to.

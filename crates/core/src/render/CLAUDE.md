@@ -23,7 +23,7 @@ Conventions:
   sibling, `pub use` / `pub(crate) use` it in `mod.rs`.
 - Every emitted block carries `data-block-id` (content hash) + `data-sourcepos`; preserve
   them — the incremental block-swap, click-to-source, and corpus invariants depend on it
-  (`tests.rs` + `crates/core/tests/corpus.rs`).
+  (`tests.rs` + `crates/core/tests/it/corpus.rs`).
 - **Two line coordinate systems, and the TYPE keeps them apart.** A post-include BUFFER
   line is a `BufLine` (`model.rs`) — comrak's sourcepos, the `:::` span scan, `buf_start`,
   what `group_divs` matches spans in. `map_origin`/`map_span` are the way out: they return

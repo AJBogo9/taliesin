@@ -174,7 +174,7 @@ fn addressable(html: &str) -> bool {
 /// 2026-08, against that day's 11.9 ms warm edit**, walking every block moved the diff from
 /// 319 µs to 1704 µs. [`sourcepos_mentions`] is an upper bound and cheap; at most one
 /// mention on each side cannot be ambiguous, because the block model gives EVERY block its
-/// own `data-sourcepos` (`crates/core/tests/corpus.rs` enforces it), so a single mention is
+/// own `data-sourcepos` (`crates/core/tests/it/corpus.rs` enforces it), so a single mention is
 /// the outer attribute and never text. Only a block with more (a container) is walked.
 /// Prose that quotes the attribute no longer counts: text escapes `"` since 2026-09-24, so
 /// a code sample's `data-sourcepos=&quot;` does not match the needle.

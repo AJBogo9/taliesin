@@ -5349,7 +5349,7 @@ fn a_block_straddling_an_include_boundary_stays_inside_one_files_line_numbering(
     // the START's file was kept for `data-source-file`, so a paragraph comrak merged across
     // the boundary (partial's last line non-blank, parent's next line non-blank) emitted a
     // range mixing two files' numbering. With the partial longer than the parent's prefix
-    // the range comes out INVERTED, which violates `tests/corpus.rs`'s own `sl <= el` and
+    // the range comes out INVERTED, which violates `tests/it/corpus.rs`'s own `sl <= el` and
     // makes `client.js`'s `highlightAtLine` skip the block outright.
     let d = TempDir::new();
     let mut part = String::new();

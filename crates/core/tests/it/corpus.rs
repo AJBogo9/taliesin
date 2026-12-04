@@ -1,14 +1,14 @@
-//! Corpus-wide invariants: every real document must render and satisfy the
-//! load-bearing guarantees (a block id + valid sourcepos on every block, ids
-//! unique, blocks in document order). The corpus is the spec, so this runs the
-//! whole pipeline over each real `.tmd` rather than synthetic snippets.
+//! Corpus-wide invariants and the corpus roster.
 
+use crate::support::{RenderPage, corpus_dir, markup_only};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-mod common;
-use common::{RenderPage, corpus_dir, markup_only};
+// Corpus-wide invariants: every real document must render and satisfy the
+// load-bearing guarantees (a block id + valid sourcepos on every block, ids
+// unique, blocks in document order). The corpus is the spec, so this runs the
+// whole pipeline over each real `.tmd` rather than synthetic snippets.
 
 fn collect_tmd(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -68,7 +68,7 @@ fn every_corpus_doc_emits_no_unknown_key_warnings() {
     // taliesin has its own closed vocabulary: every real corpus doc must use only
     // recognized cell options, callout kinds, and config keys, so the validators stay
     // silent. corpus/diagnostics/ is exempt (its exact warnings are pinned in
-    // crates/core/tests/nested_validation.rs).
+    // crates/core/tests/it/diagnostics.rs).
     let mut files = Vec::new();
     collect_tmd(&corpus_dir(), &mut files);
     let mut offenders = Vec::new();
@@ -501,7 +501,7 @@ fn includes_are_resolved_with_origin_files() {
 /// (`corpus/posts/pca-geometry/`, deleted 2026-08-09) went uncovered and rotted: a
 /// standalone build shipped the literal `{{< include ../../_includes/three-scene.tmd >}}`
 /// as text plus three "couldn't load" boxes where the 3D figures belong, because a single
-/// invoked document is confined to its own directory (PT-2, see `include_root_parity.rs`)
+/// invoked document is confined to its own directory (PT-2, see `includes.rs`)
 /// so `../../` escapes. A named-page test cannot see the document nobody named. Sweeping
 /// every doc through the single-doc entry point is what makes that unmissable.
 /// The gate on the preview's dependency set ([`taliesin_core::reads`]). The preview rebuilds
@@ -1233,68 +1233,128 @@ fn every_titled_post_emits_exactly_one_h1() {
     }
 }
 
-/// **Which of these documents a person actually looks at.** Since 2026-08-19 the deploy
-/// ships no corpus project at all: the gallery is a self-contained demo site
-/// (`gallery/`), and the three former exhibits stayed behind as corpus goldens. What is
-/// left to pin is the README's honesty about that: `tech-blog/` is the single
-/// human-facing member (deliberately not deployed, so no script can derive it), and
-/// every other entry is machine-checked. A row still saying `eye` sends the author to
-/// read a fixture; a NEW corpus project with no row at all fails here too, which is the
-/// drift this would otherwise grow.
-#[test]
-fn the_readme_marks_only_tech_blog_as_looked_at() {
-    let readme = fs::read_to_string(corpus_dir().join("README.md")).unwrap();
-    let rows: Vec<(String, String)> = readme
-        .lines()
-        .filter(|l| l.starts_with("| `"))
-        .filter_map(|l| {
-            let mut cells = l.trim_matches('|').split('|').map(str::trim);
-            Some((cells.next()?.to_string(), cells.next()?.to_string()))
-        })
-        .collect();
-    assert!(
-        rows.len() > 15,
-        "only {} document rows parsed out of corpus/README.md",
-        rows.len()
-    );
+// The corpus roster: every document under `corpus/` that the suite is entitled to
+// believe it swept.
+//
+// **Why a hand-maintained list.** Every corpus sweep in this crate iterates whatever is on
+// disk and floors the count at a handful (`files.len() >= 5` against 60 documents), so a
+// deleted document removes coverage without removing a test and every gate stays green.
+// CLAUDE.md's ordering rule ("a pin and its docs page are deleted in the SAME commit as
+// their feature, never before") is precisely the discipline nothing was enforcing, and the
+// scar is on record: `corpus/transclude.tmd` went in wave 7 while `corpus.rs` went on
+// citing it by name to justify a weakened ordering check, which then guarded a feature
+// that no longer existed.
+//
+// This is `token_contract.rs`'s philosophy applied to documents: deleting one is fine, and
+// it costs exactly one line of deliberate diff in the same commit.
 
-    // Every project directory and every loose document, from the tree rather than a list.
-    let mut entries: Vec<String> = Vec::new();
-    for e in fs::read_dir(corpus_dir()).unwrap() {
-        let p = e.unwrap().path();
-        let name = p.file_name().unwrap().to_str().unwrap().to_string();
-        if p.is_dir() || name.ends_with(".tmd") {
-            entries.push(name);
-        }
-    }
-    entries.sort();
+/// Every `.tmd` under `corpus/`, corpus-relative, sorted. Sweeps skip `_extensions/` and
+/// `expected/` (fixtures, not documents), so this does too.
+const CORPUS_DOCS: &[&str] = &[
+    "agent/executed-read.tmd",
+    "analyst/index.tmd",
+    "analyst/methods.tmd",
+    "callouts/kinds.tmd",
+    "descent/index.tmd",
+    "diagnostics/a11y.tmd",
+    "diagnostics/check-superset.tmd",
+    "diagnostics/links.tmd",
+    "diagnostics/refs.tmd",
+    "diagnostics/typos.tmd",
+    "diagnostics/widgets.tmd",
+    "highlight.tmd",
+    "journal/index.tmd",
+    "journal/note.tmd",
+    "journal/paper.tmd",
+    "layout/dense-output.tmd",
+    "layout/escapes.tmd",
+    "media/optimized-images.tmd",
+    "native-tmd.tmd",
+    "nested-cells.tmd",
+    "posts/born-machines.tmd",
+    "posts/cite-coverage/index.tmd",
+    "reactive/graph.tmd",
+    "reactive/inputs.tmd",
+    "reactive/js-error.tmd",
+    "reader/long-read.tmd",
+    "reader/preferences.tmd",
+    "recipes/csv-figure.tmd",
+    "single-page-report/index.tmd",
+    "single-page-report/subsections/_complete-pooling-model.tmd",
+    "single-page-report/subsections/_data-description.tmd",
+    "single-page-report/subsections/_data-modeling.tmd",
+    "single-page-report/subsections/_introduction.tmd",
+    "single-page-report/subsections/_model-comparison.tmd",
+    "single-page-report/subsections/_no-pooling-model.tmd",
+    "single-page-report/subsections/_partial-pooling-model.tmd",
+    "tech-blog/404.tmd",
+    "tech-blog/_includes/three-scene.tmd",
+    "tech-blog/blog.tmd",
+    "tech-blog/index.tmd",
+    "tech-blog/posts/KL-divergence/index.tmd",
+    "tech-blog/posts/Kruskal-Wallis-test/index.tmd",
+    "tech-blog/posts/a-star/index.tmd",
+    "tech-blog/posts/draft-example/index.tmd",
+    "tech-blog/posts/em-algorithm/index.tmd",
+    "tech-blog/posts/evidence-lower-bound/index.tmd",
+    "tech-blog/posts/fourier-transform/index.tmd",
+    "tech-blog/posts/pca-geometry/index.tmd",
+    "tech-blog/projects.tmd",
+    "tech-blog/projects/activity-challenge-bot/index.tmd",
+    "tech-blog/projects/bayesian-aviation-safety/index.tmd",
+    "tech-blog/projects/iphone-premium-analysis/index.tmd",
+    "tech-blog/projects/supercollider-mcp/index.tmd",
+    "tech-blog/publications.tmd",
+    "tech-blog/publications/knowledge-graph-recommender-systems/index.tmd",
+];
 
-    for entry in &entries {
-        let want = if entry == "tech-blog" {
-            "eye"
-        } else {
-            "machine"
-        };
-        let token = if entry.ends_with(".tmd") {
-            format!("`{entry}`")
-        } else {
-            format!("`{entry}/")
-        };
-        let matched: Vec<&(String, String)> = rows
-            .iter()
-            .filter(|(path, _)| path.contains(&token))
-            .collect();
-        assert!(
-            !matched.is_empty(),
-            "corpus/{entry} has no row in corpus/README.md's document table, so nothing \
-             says whether a person is meant to look at it"
-        );
-        for (path, pass) in matched {
-            assert_eq!(
-                pass, want,
-                "corpus/{entry} is marked `{pass}` in the row {path}, but only tech-blog/ \
-                 is human-facing now that no corpus project is deployed"
+fn collect(dir: &Path, root: &Path, out: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let p = entry.unwrap().path();
+        if p.is_dir() {
+            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if name == "_extensions" || name == "expected" {
+                continue;
+            }
+            collect(&p, root, out);
+        } else if p.extension().is_some_and(|x| x == "tmd") {
+            out.push(
+                p.strip_prefix(root)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .into_owned(),
             );
         }
+    }
+}
+
+#[test]
+fn the_corpus_roster_matches_the_tree() {
+    let root = corpus_dir();
+    let mut actual = Vec::new();
+    collect(&root, &root, &mut actual);
+    actual.sort();
+    let expected: Vec<String> = CORPUS_DOCS.iter().map(|s| s.to_string()).collect();
+
+    let gone: Vec<&String> = expected.iter().filter(|d| !actual.contains(d)).collect();
+    let added: Vec<&String> = actual.iter().filter(|d| !expected.contains(d)).collect();
+    assert!(
+        gone.is_empty() && added.is_empty(),
+        "the corpus roster and the tree disagree.\n\
+         DELETED (each one silently removed coverage from every sweep in this crate; \
+         confirm the feature it pinned went in the same commit, then drop the line):\n{gone:#?}\n\
+         ADDED (paste into CORPUS_DOCS):\n{added:#?}"
+    );
+    assert_eq!(actual, expected, "the roster must stay sorted");
+}
+
+#[test]
+fn the_roster_is_sorted_and_unique() {
+    let mut sorted = CORPUS_DOCS.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(CORPUS_DOCS, sorted.as_slice(), "CORPUS_DOCS must be sorted");
+    let mut seen = std::collections::BTreeSet::new();
+    for d in CORPUS_DOCS {
+        assert!(seen.insert(*d), "duplicate roster entry {d}");
     }
 }

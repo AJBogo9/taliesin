@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// A fresh directory under the system temp dir, removed on drop, so a test that fails an
-/// assert cleans up too. Derefs to its path. `tests/common` has the same type for the
+/// assert cleans up too. Derefs to its path. `tests/it/support.rs` has the same type for the
 /// integration tests.
 pub struct TempDir(pub PathBuf);
 

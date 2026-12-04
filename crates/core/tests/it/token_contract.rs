@@ -8,9 +8,7 @@
 //! declared by hand, which makes an incomplete rename a visible diff instead of a
 //! silent one.
 
-mod common;
-
-use common::corpus_dir;
+use crate::support::{corpus_dir, repo_root};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -105,10 +103,6 @@ const NO_RUNTIME_CONSUMER: &[(&str, &str)] = &[
          streaming output and per-cell state, so a nested cell needs no second lookup path.",
     ),
 ];
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// How strictly `data-` must be delimited. The two inputs need different rules and
 /// unifying them breaks one or the other (both failure modes measured 2026-07-25).

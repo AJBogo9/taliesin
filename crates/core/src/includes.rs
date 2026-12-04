@@ -570,7 +570,7 @@ fn containment_root(base_dir: &Path) -> PathBuf {
 ///
 /// So the boundary a document gets is the project it belongs to, and a document with no
 /// declared project is its own project. Pinned by
-/// `crates/core/tests/include_root_parity.rs`.
+/// `crates/core/tests/it/includes.rs`.
 ///
 /// **Known gap, deliberate:** a site with no `_site.yml` at all (`build <dir>` accepts a
 /// bare directory) declares no boundary, so a single-document render of one of its pages
