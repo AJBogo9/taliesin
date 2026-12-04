@@ -23,14 +23,14 @@ track would render *from* the built HTML, never as a parallel format).
 **"Done" means the documents under `corpus/` render correctly**: the corpus is the
 regression net. But **the corpus records; it does not lead**: a document earns its place
 by being something a person wanted to read, or a golden no unit test can hold. A feature
-witness belongs in `crates/core/src/render/tests.rs`. **"Wider" means richer browser
+witness belongs in `crates/core/src/render/tests/`. **"Wider" means richer browser
 behavior in a live HTML view**, not new output formats, and never at the cost of the
 invariants below.
 
 > **⚠ ORDERING RULE.** *A pin is deleted in the SAME commit as its feature, never
 > before.* A corpus document deleted ahead of the code it guards leaves
-> that code unguarded: the sweeps in `crates/core/tests/corpus.rs` iterate over whatever
-> exists. `crates/core/tests/corpus_manifest.rs` lists every corpus document, so a
+> that code unguarded: the sweeps in `crates/core/tests/it/corpus.rs` iterate over whatever
+> exists. Its manifest lists every corpus document, so a
 > deletion costs one deliberate line, but nothing checks that it lands with its feature.
 
 **The one standing freeze is warm-page eviction**: `MAX_WARM_PAGES` plus the
@@ -51,7 +51,7 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
   src/render/      block model + emission (a module dir; its own CLAUDE.md maps it):
     mod.rs           the render pipeline (parse → block model → HTML) + head/asset helpers
     model.rs         the block-model data types (Cell, Block, RenderedDoc, SiteDefaults)
-    tests.rs         render unit + corpus-invariant tests
+    tests/           render tests: topic modules + `bundled_assets.rs` (CSS/JS checks)
     emit.rs          per-block HTML (server-side highlighting, the `code-fold` <details>)
     divs.rs          `:::` fenced divs (callouts, the `column-page` width escape)
     figure.rs        numbered figures + captions
@@ -241,7 +241,7 @@ interpreter's canary printed `... ok`, treats one ignored test as a failure, and
 live-kernel suite, the Node-backed reactive test, both `tsc` type-checks, the companion's
 tests and `cargo audit`/`cargo deny check`, so reach for it instead of running the pieces
 by hand. **Take the gate count from its own verdict line, never from prose, and never call
-a gate verified without its output.** `gate_script.rs` checks that it arms every
+a gate verified without its output.** The gate-script checks in `crates/core/tests/it/repo.rs` confirm it arms every
 `TALIESIN_REQUIRE_*` gate and that its canaries exist.
 
 **CI and the pre-push hook run on their own.** `.github/workflows/ci.yml` runs on every
@@ -266,7 +266,7 @@ the existing suite to this rule.
   `[workspace.dependencies]`.
 - Every emitted block carries `data-block-id` (content-hash) + `data-sourcepos`; included
   blocks also carry `data-source-file`. Source mapping, incremental re-render and
-  live-state preservation all key off this one block model (`crates/core/tests/corpus.rs`
+  live-state preservation all key off this one block model (`crates/core/tests/it/corpus.rs`
   enforces it).
 - **Two line coordinate systems, kept apart by the compiler.** A post-include BUFFER line
   is a `BufLine` (`render/model.rs`): no `Display`, no conversion, so it cannot reach a

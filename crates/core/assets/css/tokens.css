@@ -6,7 +6,7 @@
      Keep in sync: nothing else should declare these tokens.
      Comments that cite "spec §N" point at
      notes/superpowers/specs/2026-08-14-instrument-theme-design.md, which is superseded:
-     this file and the gates in render/tests.rs are the design.
+     this file and the gates in render/tests/bundled_assets.rs are the design.
      =========================================================================== */
   :root {
     /* The ground is pure white and the ink a warm near-black. Stated honestly: this is a

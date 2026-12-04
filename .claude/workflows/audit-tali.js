@@ -21,7 +21,7 @@ const DIMENSIONS = [
   },
   {
     key: 'invariants',
-    prompt: 'Verify the load-bearing invariants survive: every emitted block keeps data-block-id + data-sourcepos (included blocks also data-source-file); reverse-sync sourcepos stays total; the preview never gains a write-back-to-source path (single editing surface). Cite crates/core/tests/corpus.rs expectations.',
+    prompt: 'Verify the load-bearing invariants survive: every emitted block keeps data-block-id + data-sourcepos (included blocks also data-source-file); reverse-sync sourcepos stays total; the preview never gains a write-back-to-source path (single editing surface). Cite crates/core/tests/it/corpus.rs expectations.',
   },
   {
     key: 'scope-discipline',
@@ -29,7 +29,7 @@ const DIMENSIONS = [
   },
   {
     key: 'test-coverage',
-    prompt: 'Is each fix or capability pinned by a test added in the same change that fails without it (render witnesses go in crates/core/src/render/tests.rs; a corpus document is not a feature witness, per CLAUDE.md)? Find changed behaviour no test would catch.',
+    prompt: 'Is each fix or capability pinned by a test added in the same change that fails without it (render witnesses go in crates/core/src/render/tests/; a corpus document is not a feature witness, per CLAUDE.md)? Find changed behaviour no test would catch.',
   },
   {
     key: 'simplify',

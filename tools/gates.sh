@@ -39,7 +39,7 @@
 #      asserts by name that each canary test printed `... ok` and that the run reported
 #      ZERO ignored tests. "0 ignored" is the proof the gates ran rather than skipped.
 #
-# `crates/core/tests/gate_script.rs` pins this file against the tree: every
+# `crates/core/tests/it/repo.rs` pins this file against the tree: every
 # TALIESIN_REQUIRE_* variable the Rust sources read must be set here, and every canary
 # test named here must still exist. Renaming a canary breaks that test, not this script
 # silently.
@@ -67,7 +67,7 @@ done
 # The canary tests. Each one is the single test whose `... ok` proves that the
 # interpreter behind its gate was really exercised: with the matching TALIESIN_REQUIRE_*
 # set, a missing interpreter makes the canary FAIL rather than skip, so "canary passed"
-# and "gate ran" are the same statement. Names are pinned by gate_script.rs.
+# and "gate ran" are the same statement. Names are pinned by crates/core/tests/it/repo.rs.
 CANARY_KERNEL="kernel_executes_state_errors_and_interrupts_runaway_cell"
 CANARY_NODE="only_a_textual_sink_becomes_a_live_region"
 

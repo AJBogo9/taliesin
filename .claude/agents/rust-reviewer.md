@@ -22,7 +22,7 @@ smells that compile but mislead.
 **Tier 2 — load-bearing invariants (these are the project's spine):**
 - Every emitted block MUST carry `data-block-id` (content hash) + `data-sourcepos`;
   included blocks also `data-source-file`. Source mapping, incremental re-render, and
-  live-state preservation all key off this. `crates/core/tests/corpus.rs` enforces it.
+  live-state preservation all key off this. `crates/core/tests/it/corpus.rs` enforces it.
 - **Reverse-sync sourcepos must stay total** (every block maps back to source).
 - **Single editing surface:** the `.tmd` file is the only editing surface; the browser
   preview is read-only and must NEVER write back to source. Flag any new write path
@@ -33,7 +33,7 @@ smells that compile but mislead.
   Flag a new feature, knob or compatibility shim; the standing directive is to lean
   towards cutting.
 - **A test that fails without the change:** a fix or capability is pinned by a test added
-  in the same change (render witnesses in `crates/core/src/render/tests.rs`). A corpus
+  in the same change (render witnesses in `crates/core/src/render/tests/`). A corpus
   document is not a feature witness. Flag changed behaviour no test would catch.
 
 **Tier 3 — fit:** does the code read like its neighbors (naming, comment density,

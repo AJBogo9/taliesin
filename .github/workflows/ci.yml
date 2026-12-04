@@ -29,7 +29,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      # `crates/core/tests/reactive_live_region.rs` slices `markLiveIfTextual` out of the
+      # `crates/core/tests/it/cells.rs` slices `markLiveIfTextual` out of the
       # SHIPPED bundle and runs it in Node against stand-in containers, so the rule that
       # decides which `//| input:` sinks announce themselves is pinned against the code
       # that actually ships. TALIESIN_REQUIRE_NODE=1 makes a missing Node a HARD FAIL

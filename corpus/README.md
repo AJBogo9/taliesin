@@ -1,7 +1,7 @@
 # Corpus
 
 Real documents that serve as the specification for `taliesin`. "Done" means these render
-correctly. `crates/core/tests/corpus.rs` renders every one of them and asserts the
+correctly. `crates/core/tests/it/corpus.rs` renders every one of them and asserts the
 load-bearing invariants (every block carries a unique `data-block-id` and a valid
 `data-sourcepos`, blocks stay in document order, includes resolve when a document is
 built alone, and the reverse sourcepos scan that click-to-source runs is total). Those two
@@ -12,7 +12,7 @@ they are never thinned ahead of a feature.
 
 **A corpus document earns its place by being something a person wanted to read, or by
 being a golden no unit test can hold.** A witness for one feature belongs in
-`crates/core/src/render/tests.rs`, not here.
+`crates/core/src/render/tests/`, not here.
 
 This replaces the old rule ("each new capability ships pinned by a target corpus
 document added in the same change"), which made the corpus circular as evidence: an
@@ -31,7 +31,7 @@ rather than swept, because 19 near-identical posts do not each earn an eyeball. 
 human-facing but deliberately not deployed, so no script can derive it; its row says so.
 
 Nothing else is deployed anywhere. `descent/` and `analyst/` are here purely as goldens:
-their pins (`descent.rs`, `analyst.rs`) are what a defect in them breaks.
+their pins (`crates/core/tests/it/personas.rs`) are what a defect in them breaks.
 
 Everything else is checked by machine, and looking at it is wasted effort rather than diligence:
 the diagnostics documents produce a warnings list and not a page, and `native-tmd.tmd`
@@ -54,7 +54,7 @@ the regression net.
 | `descent/` | machine | A single-page explorable explanation: `{{< input >}}` sliders driving a draggable `{js}` graphic, a select-driven scene walk, a reactive Observable Plot chart, math, and two numbered theme-adaptive SVG figures. |
 | `single-page-report/` | machine | One page assembled from seven `subsections/` includes, with cross-refs, a bibliography, `toc: true`, and document-order figure numbering across both cell figures and labelled image figures. |
 | `diagnostics/` | machine | Six documents that deliberately trip the validators: typo'd / unguessable / inert keys (`typos.tmd`), the static check-superset (`check-superset.tmd`), widget shapes, links, refs and a11y. Exempt from the clean-vocabulary sweeps. |
-| `agent/executed-read.tmd` | machine | The lone-document fixture: `standalone_document_chrome.rs` (preview and build must agree on a single document's page chrome) and the project-refusal message both name it. |
+| `agent/executed-read.tmd` | machine | The lone-document fixture: `crates/core/tests/it/site.rs` (preview and build must agree on a single document's page chrome) and the project-refusal message both name it. |
 | `posts/born-machines.tmd` | machine | Pure prose, no math and no code: the simplest render target in the tree. |
 | `posts/cite-coverage/` | machine | `.bib` edge cases: LaTeX accents → Unicode, a brace-protected corporate author, `@string` substitution, `@incollection` `booktitle`+`pages`, and a manual `# References` heading suppressing the generated one. |
 | `journal/` | machine | A small cell-free site: the site `author:` in a dated page's byline, the Scholar tags and the feed, and a page with its own bibliography. The parallel-build determinism fixture. |
@@ -77,12 +77,12 @@ figures offline, and the build says so per page. This is the corpus's own author
 not something the tool injects, and it is the one place the corpus depends on a third
 party at view time. Taliesin vendors d3 and Observable Plot for exactly this
 reason, so vendoring three.js is the obvious symmetry. It is left undone on purpose, because it
-is ~600 kB plus an ESM bundling step, a `THIRD_PARTY.md` entry and a `third_party.rs`
+is ~600 kB plus an ESM bundling step, a `THIRD_PARTY.md` entry and a `crates/core/tests/it/repo.rs`
 version pin, which is a product decision rather than a bug fix.
 
 **Every document must resolve its includes when built *alone*.**
 A single invoked document is confined to its own directory unless an `_site.yml` above it
-declares a wider project boundary (PT-2, see `crates/core/tests/include_root_parity.rs`).
+declares a wider project boundary (PT-2, see `crates/core/tests/it/includes.rs`).
 `every_corpus_doc_resolves_its_includes_when_built_alone` sweeps every document through
 the single-file entry point, because a named-page test cannot see the document nobody
 named, which is exactly how a `../../` include rotted here once.

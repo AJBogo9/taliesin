@@ -18,7 +18,7 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
      `grid-column: var(--tali-band-span)` rule and the `justify-self: var(--tali-band-anchor)`
      rule), rewrite the "A `table` is fitted" paragraph of the FILLED versus FITTED comment, and
      drop `("table", "a data table")` from the occupant assertion in
-     `crates/core/tests/layout_escapes.rs` (its `--tali-band-anchor` message names a table too).
+     `crates/core/tests/it/assets.rs` (its `--tali-band-anchor` message names a table too).
      The opt-in should already exist: a table inside `::: {.column-page}` is a child of a filled
      band div, so it fits up to the band; check where it sits (it may hug the band's left edge
      rather than centre). The comment's cost measurement (36 of 39 tables squeezed at the
@@ -112,7 +112,7 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
      lists the four newest posts (`listing:` with `max-items: 4`) and opens with an `.intro` div
      and a photo. So the home page's listing is not under test. Bring the front matter and the
      listing across, leave the photo out (the corpus carries no large media), and check what
-     `crates/core/tests/tech_blog.rs` asserts about the home page.
+     `crates/core/tests/it/tech_blog.rs` asserts about the home page.
 
 ## Code cells: kept by review, not built yet
 
