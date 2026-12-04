@@ -502,6 +502,7 @@ fn nav_item(v: &serde_yaml::Value) -> Option<NavItem> {
 #[cfg(test)]
 mod config_tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     /// A config warning as `file:line: message`, the form a terminal prints it in.
     fn located(w: &Warning) -> String {
@@ -510,13 +511,6 @@ mod config_tests {
             Some(l) => format!("{file}:{l}: {}", w.message),
             None => format!("{file}: {}", w.message),
         }
-    }
-
-    fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-cfg-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
     }
 
     #[test]
@@ -716,7 +710,7 @@ mod config_tests {
     fn malformed_site_yml_pushes_tagged_warning_distinct_from_missing() {
         // A malformed `_site.yml` is a real error: it degrades to defaults AND tags its
         // warning so the build/preview can treat it differently from a missing file.
-        let dir = tmp("malformed");
+        let dir = TempDir::new();
         // Unterminated double-quoted scalar -> serde_yaml parse error.
         std::fs::write(dir.join("_site.yml"), "title: \"unterminated\nfoo: bar\n").unwrap();
         let mut warnings = Vec::new();
@@ -726,7 +720,6 @@ mod config_tests {
             warnings.iter().any(is_malformed_config_warning),
             "malformed YAML must be tagged: {warnings:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A folder with no `_site.yml` is a lone document's own folder, and says nothing about
@@ -734,11 +727,10 @@ mod config_tests {
     /// advisory this used to push had no reader, only four filters that dropped it.
     #[test]
     fn a_folder_without_site_yml_reports_nothing() {
-        let dir = tmp("missing");
+        let dir = TempDir::new();
         let mut warnings = Vec::new();
         let _ = load_config(&dir, &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -749,10 +741,10 @@ mod config_tests {
         // signal was the *missing* advisory, which `check` deliberately discards from its
         // tally (a bare directory of pages is legitimate). Having the old file on disk is
         // a different situation from having no config at all, so it says so.
-        let dir = tmp("quarto-legacy");
+        let dir = TempDir::new();
         std::fs::write(
             dir.join("_quarto.yml"),
-            "project:\n  type: book\ntitle: Old title\n",
+            "project:\n  type: website\ntitle: Old title\n",
         )
         .unwrap();
         let mut warnings = Vec::new();
@@ -771,19 +763,13 @@ mod config_tests {
             !warnings.iter().any(is_malformed_config_warning),
             "it is not malformed YAML: {warnings:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn cfg_warnings(yml: &str) -> Vec<String> {
-        // A unique dir per call: several tests hit `cfg_warnings` and run in parallel,
-        // so a shared dir name would let one test's cleanup nuke another's `_site.yml`.
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let dir = tmp(&format!("warn-{}", N.fetch_add(1, Ordering::Relaxed)));
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), yml).unwrap();
         let mut warnings = Vec::new();
         let _ = load_config(&dir, &mut warnings);
-        let _ = std::fs::remove_dir_all(&dir);
         warnings.iter().map(located).collect()
     }
 
@@ -870,7 +856,7 @@ mod config_tests {
 
     #[test]
     fn valid_site_yml_has_no_config_warnings() {
-        let dir = tmp("valid");
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: My Site\n").unwrap();
         let mut warnings = Vec::new();
         let cfg = load_config(&dir, &mut warnings);
@@ -879,7 +865,6 @@ mod config_tests {
             !warnings.iter().any(is_malformed_config_warning),
             "a valid config is not malformed: {warnings:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A YAML number or bool where the config expects text has an obvious text form, so it
@@ -953,7 +938,7 @@ mod config_tests {
     /// Front matter already stripped one; both `_site.yml` readers now do.
     #[test]
     fn a_byte_order_mark_does_not_reject_the_config() {
-        let dir = tmp("bom");
+        let dir = TempDir::new();
         std::fs::write(
             dir.join("_site.yml"),
             "\u{feff}title: With BOM\nauthor: Ada\n",
@@ -968,7 +953,6 @@ mod config_tests {
             Some("Ada"),
             "the single-document reader of `_site.yml` strips it too"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A `_site.yml` whose top level is a list or a plain value parses, but names no key, so

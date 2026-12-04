@@ -155,27 +155,25 @@ pub(super) fn feed_head(site: &Site) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::site::{Site, tests::write_site};
+    use crate::site::Site;
+    use crate::testutil::TempDir;
 
     /// The whole point of the block: a post unfurls with its own title, description, URL and
     /// picture. Driven through a real render rather than the emitter, because the head
     /// include is what a scraper actually reads.
     #[test]
     fn a_post_unfurls_with_its_own_title_description_url_and_image() {
-        let root = write_site(
-            "ogunfurl",
-            &[
-                (
-                    "_site.yml",
-                    "title: Journal\nurl: https://ex.com\ndescription: Site blurb.\n",
-                ),
-                (
-                    "posts/one.tmd",
-                    "---\ntitle: A Post\ndate: 2026-05-15\ndescription: Post blurb.\n\
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Journal\nurl: https://ex.com\ndescription: Site blurb.\n",
+            ),
+            (
+                "posts/one.tmd",
+                "---\ntitle: A Post\ndate: 2026-05-15\ndescription: Post blurb.\n\
                      image: thumb.webp\n---\n\nBody.\n",
-                ),
-            ],
-        );
+            ),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("posts/one.tmd").unwrap();
 
@@ -194,7 +192,6 @@ mod tests {
             !html.contains("Site blurb."),
             "the site description must not override the page's: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `og:url` and the sitemap's `<loc>` must be the SAME string for the same page.
@@ -207,27 +204,24 @@ mod tests {
     /// needed to reach it is a folder named the way people name folders.
     #[test]
     fn og_url_is_the_same_absolute_url_the_sitemap_publishes() {
-        let root = write_site(
-            "ogencode",
-            &[
-                (
-                    "_site.yml",
-                    "title: J
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: J
 url: https://ex.com
 ",
-                ),
-                (
-                    "my posts/one.tmd",
-                    "---
+            ),
+            (
+                "my posts/one.tmd",
+                "---
 title: P
 image: my thumb.webp
 ---
 
 Body.
 ",
-                ),
-            ],
-        );
+            ),
+        ]);
         let site = Site::discover(&root);
         let page = site
             .pages
@@ -248,7 +242,6 @@ Body.
             html.contains(r#"content="https://ex.com/my%20posts/my%20thumb.webp""#),
             "and so must og:image: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `image: my%20cover.png` is the spelling the body-image rule accepts for a file named
@@ -257,16 +250,13 @@ Body.
     /// link unfurled with `my%2520cover.png`, a 404. It is decoded first, then encoded once.
     #[test]
     fn a_percent_encoded_image_is_not_encoded_twice() {
-        let root = write_site(
-            "ogpct",
-            &[
-                ("_site.yml", "title: J\nurl: https://ex.com\n"),
-                (
-                    "posts/two.tmd",
-                    "---\ntitle: Two\nimage: my%20cover.png\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: J\nurl: https://ex.com\n"),
+            (
+                "posts/two.tmd",
+                "---\ntitle: Two\nimage: my%20cover.png\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("posts/two.tmd").unwrap();
         assert!(
@@ -275,7 +265,6 @@ Body.
             ),
             "encoded once: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// An absolute `image:` is used as written. `discovery.rs` deliberately leaves an
@@ -283,16 +272,13 @@ Body.
     /// onto it here would undo that.
     #[test]
     fn an_absolute_image_is_not_rebased() {
-        let root = write_site(
-            "ogabsimage",
-            &[
-                ("_site.yml", "title: J\nurl: https://ex.com\n"),
-                (
-                    "abs.tmd",
-                    "---\ntitle: Abs\nimage: https://cdn.example.com/card.png\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: J\nurl: https://ex.com\n"),
+            (
+                "abs.tmd",
+                "---\ntitle: Abs\nimage: https://cdn.example.com/card.png\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("abs.tmd").unwrap();
         assert!(
@@ -301,20 +287,16 @@ Body.
             ),
             "an external image: is used verbatim: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// No `url:`, no absolute anything. `og:url` and a rebased `og:image` cannot be formed,
     /// and a relative one is worthless to a scraper — so the block degrades to the text card.
     #[test]
     fn without_a_site_url_there_is_no_og_url_and_no_rebased_image() {
-        let root = write_site(
-            "ognourl",
-            &[
-                ("_site.yml", "title: J\n"),
-                ("p.tmd", "---\ntitle: P\nimage: thumb.webp\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: J\n"),
+            ("p.tmd", "---\ntitle: P\nimage: thumb.webp\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("p.tmd").unwrap();
         assert!(!html.contains("og:url"), "no og:url without url:: {html}");
@@ -326,19 +308,15 @@ Body.
             html.contains(r#"<meta name="twitter:card" content="summary">"#),
             "the card degrades to summary: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A page with no `image:` is the common case, and it must not advertise one.
     #[test]
     fn a_page_without_an_image_advertises_no_og_image() {
-        let root = write_site(
-            "ognoimage",
-            &[
-                ("_site.yml", "title: J\nurl: https://ex.com\n"),
-                ("plain.tmd", "---\ntitle: Plain\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: J\nurl: https://ex.com\n"),
+            ("plain.tmd", "---\ntitle: Plain\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("plain.tmd").unwrap();
         assert!(!html.contains("og:image"), "no image, no og:image: {html}");
@@ -346,27 +324,22 @@ Body.
             html.contains(r#"<meta name="twitter:card" content="summary">"#),
             "the card degrades to summary: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The 404 page is generated, never shared, and (unlike every other page) is excluded
     /// from the sitemap too — so it advertises no image even if one were resolvable.
     #[test]
     fn the_error_page_advertises_no_image() {
-        let root = write_site(
-            "og404",
-            &[
-                ("_site.yml", "title: J\nurl: https://ex.com\n"),
-                ("404.tmd", "---\ntitle: Gone\nimage: thumb.webp\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: J\nurl: https://ex.com\n"),
+            ("404.tmd", "---\ntitle: Gone\nimage: thumb.webp\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("404.tmd").unwrap();
         assert!(
             !html.contains("og:image"),
             "the 404 page advertises no image: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Every `<meta name="citation_…">` in the page, in order, as `(key, raw content)`.
@@ -393,19 +366,16 @@ Body.
     /// in the same form `og:url` publishes and the date in Scholar's `YYYY/MM/DD`.
     #[test]
     fn a_dated_post_carries_the_scholar_tags_with_the_site_author() {
-        let root = write_site(
-            "scholarpost",
-            &[
-                (
-                    "_site.yml",
-                    "title: Journal\nurl: https://ex.com\nauthor: Ada Lovelace\n",
-                ),
-                (
-                    "posts/a/index.tmd",
-                    "---\ntitle: On Gradients\ndate: 2026-5-7\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Journal\nurl: https://ex.com\nauthor: Ada Lovelace\n",
+            ),
+            (
+                "posts/a/index.tmd",
+                "---\ntitle: On Gradients\ndate: 2026-5-7\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("posts/a/index.tmd").unwrap();
         assert_eq!(
@@ -422,20 +392,16 @@ Body.
             html.contains(r#"<meta property="og:url" content="https://ex.com/posts/a/">"#),
             "the full-text URL is the og:url: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// With no `url:` the block keeps every tag but the URL, since title, author and date
     /// are what Scholar requires.
     #[test]
     fn no_url_drops_only_the_url_tag() {
-        let root = write_site(
-            "scholarown",
-            &[
-                ("_site.yml", "title: Journal\nauthor: Ada Lovelace\n"),
-                ("p.tmd", "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Journal\nauthor: Ada Lovelace\n"),
+            ("p.tmd", "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("p.tmd").unwrap();
         assert_eq!(
@@ -447,7 +413,6 @@ Body.
                 tag("citation_language", "en"),
             ]
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// No date, no block: the home page, a listing and the privacy page are not articles,
@@ -455,42 +420,34 @@ Body.
     /// cannot be written as `YYYY/MM/DD`, so it counts as none.
     #[test]
     fn an_undated_page_carries_no_scholar_tags() {
-        let root = write_site(
-            "scholarundated",
-            &[
-                (
-                    "_site.yml",
-                    "title: Journal\nurl: https://ex.com\nauthor: Ada Lovelace\n",
-                ),
-                ("privacy.tmd", "---\ntitle: Privacy\n---\n\nx\n"),
-                (
-                    "spring.tmd",
-                    "---\ntitle: Spring\ndate: Spring 2026\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Journal\nurl: https://ex.com\nauthor: Ada Lovelace\n",
+            ),
+            ("privacy.tmd", "---\ntitle: Privacy\n---\n\nx\n"),
+            (
+                "spring.tmd",
+                "---\ntitle: Spring\ndate: Spring 2026\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         for rel in ["privacy.tmd", "spring.tmd"] {
             let html = site.render_page(rel).unwrap();
             assert!(citation_tags(&html).is_empty(), "{rel}: {html}");
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// With no site `author:` there is no block. It must not reach the site title, which would publish the journal's name as a person.
     #[test]
     fn no_author_anywhere_means_no_scholar_tags() {
-        let root = write_site(
-            "scholarnoauthor",
-            &[
-                ("_site.yml", "title: Journal\nurl: https://ex.com\n"),
-                ("p.tmd", "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Journal\nurl: https://ex.com\n"),
+            ("p.tmd", "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("p.tmd").unwrap();
         assert!(citation_tags(&html).is_empty(), "{html}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `citation_title` is the text the page's `<h1>` shows, escaped by the same escaper,
@@ -498,19 +455,16 @@ Body.
     /// the attribute.
     #[test]
     fn citation_title_is_the_h1_text_and_quotes_are_escaped() {
-        let root = write_site(
-            "scholarescape",
-            &[
-                (
-                    "_site.yml",
-                    "title: Journal\nauthor: 'Ada \"Countess\" L.'\n",
-                ),
-                (
-                    "p.tmd",
-                    "---\ntitle: 'Is \"p < 0.05\" & enough?'\ndate: 2026-05-15\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Journal\nauthor: 'Ada \"Countess\" L.'\n",
+            ),
+            (
+                "p.tmd",
+                "---\ntitle: 'Is \"p < 0.05\" & enough?'\ndate: 2026-05-15\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("p.tmd").unwrap();
         let tags = citation_tags(&html);
@@ -525,6 +479,5 @@ Body.
             tags.contains(&tag("citation_author", "Ada &quot;Countess&quot; L.")),
             "{tags:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

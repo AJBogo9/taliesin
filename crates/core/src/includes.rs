@@ -570,7 +570,7 @@ fn containment_root(base_dir: &Path) -> PathBuf {
 ///
 /// So the boundary a document gets is the project it belongs to, and a document with no
 /// declared project is its own project. Pinned by
-/// `crates/core/tests/include_root_parity.rs`.
+/// `crates/core/tests/it/includes.rs`.
 ///
 /// **Known gap, deliberate:** a site with no `_site.yml` at all (`build <dir>` accepts a
 /// bare directory) declares no boundary, so a single-document render of one of its pages
@@ -689,6 +689,7 @@ pub(crate) fn normalize(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     #[test]
     fn parses_include_directive() {
@@ -701,17 +702,6 @@ mod tests {
         assert_eq!(parse_include("{{< input x >}}"), None); // different shortcode
     }
 
-    /// A scratch directory for a test that needs partials on disk.
-    fn partials(tag: &str, files: &[(&str, &str)]) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-inc-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        for (name, text) in files {
-            std::fs::write(d.join(name), text).unwrap();
-        }
-        d
-    }
-
     /// Audit 2026-09-24, scanners #11: a partial that ends inside an open code fence runs
     /// on into the including file, so everything after the include (a second partial, a
     /// callout) was published inside its code block with no diagnostic. Said at the
@@ -719,18 +709,14 @@ mod tests {
     /// unclosed fence (which runs to its end and swallows nothing), are not reported.
     #[test]
     fn a_partial_that_ends_inside_a_code_fence_is_reported_at_its_fence() {
-        let d = partials(
-            "unclosed",
-            &[
-                ("_a.md", "Snippet:\n\n```python\nprint(1)\n"),
-                ("_b.md", "SECOND\n\n```\nclosed\n```\n"),
-            ],
-        );
+        let d = TempDir::with_files(&[
+            ("_a.md", "Snippet:\n\n```python\nprint(1)\n"),
+            ("_b.md", "SECOND\n\n```\nclosed\n```\n"),
+        ]);
         let (_, _, warnings) = resolve_warned(
             "Intro.\n\n{{< include _a.md >}}\n\n{{< include _b.md >}}\n\n```\nopen\n",
             &d,
         );
-        let _ = std::fs::remove_dir_all(&d);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert_eq!(warnings[0].file.as_deref(), Some("_a.md"));
         assert_eq!(warnings[0].line, 3);
@@ -749,15 +735,11 @@ mod tests {
     #[test]
     fn including_the_primary_document_is_a_cycle_at_once() {
         let main = "# main\n\n{{< include _a.md >}}\n";
-        let d = partials(
-            "selfcycle",
-            &[
-                ("main.tmd", main),
-                ("_a.md", "In a.\n\n{{< include main.tmd >}}\n"),
-            ],
-        );
+        let d = TempDir::with_files(&[
+            ("main.tmd", main),
+            ("_a.md", "In a.\n\n{{< include main.tmd >}}\n"),
+        ]);
         let (text, _, warnings) = resolve_warned(main, &d);
-        let _ = std::fs::remove_dir_all(&d);
         assert_eq!(text.matches("# main").count(), 1, "{text}");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert_eq!(
@@ -790,7 +772,7 @@ mod tests {
             .iter()
             .map(|(n, t)| (n.as_str(), t.as_str()))
             .collect();
-        let d = partials("diamond", &files);
+        let d = TempDir::with_files(&files);
         let src = "Top.\n\n{{< include _d0.md >}}\n";
         let unbounded = Budget {
             includes: usize::MAX,
@@ -829,7 +811,6 @@ mod tests {
                 "located in the partial that hit it"
             );
         }
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -900,15 +881,7 @@ mod tests {
         // nested subdir, and a `../`-reaching include into a sibling `_includes/`.
         // `containment_root` must find the marked root (not fall back to the doc
         // dir), so the sibling include is allowed.
-        let root = std::env::temp_dir().join(format!(
-            "tali-safejoin-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = TempDir::new();
         std::fs::create_dir_all(root.join("post")).unwrap();
         std::fs::create_dir_all(root.join("_includes")).unwrap();
         std::fs::write(root.join(".git"), b"").unwrap();
@@ -923,8 +896,6 @@ mod tests {
         assert!(safe_join_in(&base, "../../escape.tmd", None).is_none());
         // An absolute target is always refused.
         assert!(safe_join_in(&base, "/etc/passwd", None).is_none());
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -936,17 +907,9 @@ mod tests {
         // rendered page (arbitrary-file disclosure, surviving `--no-exec`). The canonical
         // path of the resolved target must stay within the canonical root.
         use std::os::unix::fs::symlink;
-        let uniq = format!(
-            "{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        let root = std::env::temp_dir().join(format!("tali-symlink-root-{uniq}"));
-        let secret = std::env::temp_dir().join(format!("tali-symlink-secret-{uniq}.txt"));
-        let _ = std::fs::remove_dir_all(&root);
+        let dir = TempDir::new();
+        let root = dir.join("root");
+        let secret = dir.join("secret.txt");
         std::fs::create_dir_all(root.join("post")).unwrap();
         std::fs::write(root.join(".git"), b"").unwrap();
         std::fs::write(&secret, b"TOP SECRET").unwrap();
@@ -964,9 +927,6 @@ mod tests {
             safe_join_in(&base, "theme.css", None).is_none(),
             "an in-tree symlink whose target escapes the root must be refused"
         );
-
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_file(&secret);
     }
 
     #[test]
@@ -979,16 +939,7 @@ mod tests {
         //   <tmp>/.git                 (ancestor checkout marker)
         //   <tmp>/proj/doc/            (the invoked doc's dir = the explicit root)
         //   <tmp>/proj/sibling.txt     (a repo-local file ABOVE the explicit root)
-        let uniq = format!(
-            "{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        let tmp = std::env::temp_dir().join(format!("tali-pt2-{uniq}"));
-        let _ = std::fs::remove_dir_all(&tmp);
+        let tmp = TempDir::new();
         let doc = tmp.join("proj/doc");
         std::fs::create_dir_all(&doc).unwrap();
         std::fs::write(tmp.join(".git"), b"").unwrap();
@@ -1011,8 +962,6 @@ mod tests {
             safe_join_in(&doc, "../sibling.txt", None).is_some(),
             "sanity: the inferred-marker walk still permits the climb (the behavior PT-2 bounds)"
         );
-
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     /// The one publication rule, on each edge the four readers depend on. `Reach` is what
@@ -1023,20 +972,12 @@ mod tests {
     fn publishable_applies_one_rule_for_containment_and_privacy() {
         use Reach::{Referenced, Wholesale};
         use std::os::unix::fs::symlink;
-        let uniq = format!(
-            "{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
         // The repository sits under a dot-directory on purpose: components ABOVE the
         // project are never judged, or a project in `~/.local/share/...` could publish
         // nothing at all.
-        let repo = std::env::temp_dir().join(format!("tali-publishable-{uniq}/.home/repo"));
+        let tmp = TempDir::new();
+        let repo = tmp.join(".home/repo");
         let root = repo.join("site");
-        let _ = std::fs::remove_dir_all(&repo);
         for d in [
             "site/posts/a",
             "site/_images",
@@ -1056,7 +997,7 @@ mod tests {
         ] {
             std::fs::write(repo.join(f), b"x").unwrap();
         }
-        let outside = std::env::temp_dir().join(format!("tali-publishable-{uniq}/outside.png"));
+        let outside = tmp.join("outside.png");
         std::fs::write(&outside, b"x").unwrap();
         symlink("../.deploysecret", root.join("data.txt")).unwrap();
         symlink("../.git", root.join("vendor")).unwrap();
@@ -1108,7 +1049,5 @@ mod tests {
             check(&root, "leak.png", Referenced),
             Err(Unpublishable::OutsideRepo)
         );
-
-        let _ = std::fs::remove_dir_all(repo.parent().unwrap().parent().unwrap());
     }
 }

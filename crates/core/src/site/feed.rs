@@ -301,7 +301,7 @@ pub(crate) fn percent_encode_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::site::tests::write_site;
+    use crate::testutil::TempDir;
 
     #[test]
     fn percent_encode_path_encodes_unsafe_bytes_and_keeps_separators() {
@@ -333,7 +333,8 @@ mod tests {
 
         let mut scalar = files;
         scalar[0].1 = "title: Blog\nurl: https://ex.com/\nauthor: Ada Lovelace\n";
-        let site = Site::discover(&write_site("feedauthor-scalar", &scalar));
+        let dir = TempDir::with_files(&scalar);
+        let site = Site::discover(&dir);
         let feeds = site.atom_feeds();
         let (_, xml) = feeds.iter().find(|(p, _)| p == "blog.xml").unwrap();
         assert!(
@@ -341,7 +342,8 @@ mod tests {
             "a scalar author still works: {xml}"
         );
 
-        let site = Site::discover(&write_site("feedauthor-none", &files));
+        let dir = TempDir::with_files(&files);
+        let site = Site::discover(&dir);
         let feeds = site.atom_feeds();
         let (_, xml) = feeds.iter().find(|(p, _)| p == "blog.xml").unwrap();
         assert!(
@@ -355,20 +357,17 @@ mod tests {
     /// `.or(config.title)` fallback in `build_atom` (and `feed_index`) was never exercised.
     #[test]
     fn feed_title_falls_back_to_the_site_title_when_the_host_has_none() {
-        let root = write_site(
-            "feedtitlefallback",
-            &[
-                ("_site.yml", "title: My Site\nurl: https://ex.com/\n"),
-                (
-                    "feed.tmd",
-                    "---\nlisting:\n  contents: posts\n  type: list\n---\n\nbody\n",
-                ),
-                (
-                    "posts/a/index.tmd",
-                    "---\ntitle: First Post\ndate: 2026-05-15\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: My Site\nurl: https://ex.com/\n"),
+            (
+                "feed.tmd",
+                "---\nlisting:\n  contents: posts\n  type: list\n---\n\nbody\n",
+            ),
+            (
+                "posts/a/index.tmd",
+                "---\ntitle: First Post\ndate: 2026-05-15\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let feeds = site.atom_feeds();
         let (_, xml) = feeds
@@ -383,7 +382,6 @@ mod tests {
             !xml.contains("<title>Feed</title>"),
             "the bare \"Feed\" placeholder must not ship when a site title exists: {xml}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A feed reader lists subscriptions by feed title, and "Blog" alone names no one. The
@@ -403,7 +401,7 @@ mod tests {
                 "---\ntitle: First Post\ndate: 2026-05-15\n---\n\nBody.\n",
             ),
         ];
-        let root = write_site("feedtitlesite", &files);
+        let root = TempDir::with_files(&files);
         let site = Site::discover(&root);
         let feeds = site.atom_feeds();
         let (_, xml) = feeds.iter().find(|(p, _)| p == "blog.xml").unwrap();
@@ -420,16 +418,14 @@ mod tests {
             page.contains(r#"type="application/atom+xml" title="Blog · Ada Lovelace""#),
             "the autodiscovery link carries the feed's title: {page}"
         );
-        let _ = std::fs::remove_dir_all(&root);
 
         let mut untitled = files;
         untitled[0].1 = "url: https://ex.com/\n";
-        let root = write_site("feedtitlenosite", &untitled);
+        let root = TempDir::with_files(&untitled);
         let site = Site::discover(&root);
         let feeds = site.atom_feeds();
         let (_, xml) = feeds.iter().find(|(p, _)| p == "blog.xml").unwrap();
         assert!(xml.contains("  <title>Blog</title>\n"), "{xml}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -493,24 +489,21 @@ mod tests {
 
     #[test]
     fn atom_feed_emitted_per_uncapped_dated_listing_with_absolute_links() {
-        let root = write_site(
-            "feedgen",
-            &[
-                ("_site.yml", "title: Blog\nurl: https://ex.com/\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n  type: list\n---\n\n# Blog\n",
-                ),
-                (
-                    "home.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 2\n---\n\n# Home\n",
-                ),
-                (
-                    "posts/a/index.tmd",
-                    "---\ntitle: First Post\ndate: 2026-05-15\ndescription: A summary.\ncategories: [rust]\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Blog\nurl: https://ex.com/\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n  type: list\n---\n\n# Blog\n",
+            ),
+            (
+                "home.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 2\n---\n\n# Home\n",
+            ),
+            (
+                "posts/a/index.tmd",
+                "---\ntitle: First Post\ndate: 2026-05-15\ndescription: A summary.\ncategories: [rust]\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let feeds = site.atom_feeds();
         let paths: Vec<&str> = feeds.iter().map(|(p, _)| p.as_str()).collect();
@@ -537,47 +530,39 @@ mod tests {
             "summary from description: {xml}"
         );
         assert!(xml.contains("2026-05-15T00:00:00Z"), "rfc3339 date: {xml}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn no_feeds_without_url() {
-        let root = write_site(
-            "feednourl",
-            &[
-                ("_site.yml", "title: Blog\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
-                ),
-                ("posts/a.tmd", "---\ntitle: P\ndate: 2026-01-01\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Blog\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
+            ),
+            ("posts/a.tmd", "---\ntitle: P\ndate: 2026-01-01\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         assert!(site.atom_feeds().is_empty(), "no url: → no feeds");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn feed_index_lists_each_written_feed_with_its_title() {
-        let root = write_site(
-            "feedindex",
-            &[
-                ("_site.yml", "title: Blog\nurl: https://ex.com/\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Writing\nlisting:\n  contents: posts\n  type: list\n---\n\n# Blog\n",
-                ),
-                (
-                    "home.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 2\n---\n\n# Home\n",
-                ),
-                (
-                    "posts/a/index.tmd",
-                    "---\ntitle: First Post\ndate: 2026-05-15\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Blog\nurl: https://ex.com/\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Writing\nlisting:\n  contents: posts\n  type: list\n---\n\n# Blog\n",
+            ),
+            (
+                "home.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 2\n---\n\n# Home\n",
+            ),
+            (
+                "posts/a/index.tmd",
+                "---\ntitle: First Post\ndate: 2026-05-15\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let index = site.feed_index();
         // The uncapped listing earns a feed carrying its own title (not the nav label),
@@ -593,25 +578,20 @@ mod tests {
             !index.iter().any(|(p, _)| p.starts_with("home")),
             "capped teaser has no feed: {index:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn no_feed_index_without_url() {
-        let root = write_site(
-            "feedindexnourl",
-            &[
-                ("_site.yml", "title: Blog\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
-                ),
-                ("posts/a.tmd", "---\ntitle: P\ndate: 2026-01-01\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Blog\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
+            ),
+            ("posts/a.tmd", "---\ntitle: P\ndate: 2026-01-01\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         assert!(site.feed_index().is_empty(), "no url: → no feed index");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `date:` is read as a CALENDAR date wherever a machine orders or stamps by it. The
@@ -623,24 +603,21 @@ mod tests {
     /// `date:` lint tells the author.
     #[test]
     fn listing_and_feed_order_and_stamp_by_the_calendar_date() {
-        let root = write_site(
-            "feeddates",
-            &[
-                ("_site.yml", "title: Blog\nurl: https://ex.com\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nHi.\n",
-                ),
-                ("posts/a.tmd", "---\ntitle: A\ndate: 2026-01-20\n---\n\nx\n"),
-                ("posts/b.tmd", "---\ntitle: B\ndate: 2026-1-5\n---\n\nx\n"),
-                ("posts/c.tmd", "---\ntitle: C\ndate: 20260115\n---\n\nx\n"),
-                (
-                    "posts/d.tmd",
-                    "---\ntitle: D\ndate: Spring 2026\n---\n\nx\n",
-                ),
-                ("posts/e.tmd", "---\ntitle: E\ndate: 2026-01-10\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Blog\nurl: https://ex.com\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nHi.\n",
+            ),
+            ("posts/a.tmd", "---\ntitle: A\ndate: 2026-01-20\n---\n\nx\n"),
+            ("posts/b.tmd", "---\ntitle: B\ndate: 2026-1-5\n---\n\nx\n"),
+            ("posts/c.tmd", "---\ntitle: C\ndate: 20260115\n---\n\nx\n"),
+            (
+                "posts/d.tmd",
+                "---\ntitle: D\ndate: Spring 2026\n---\n\nx\n",
+            ),
+            ("posts/e.tmd", "---\ntitle: E\ndate: 2026-01-10\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("blog.tmd").unwrap();
         let mut order: Vec<String> = crate::render::attr_values(&html, "href")
@@ -682,6 +659,5 @@ mod tests {
             xml.contains("<updated>2026-01-05T00:00:00Z</updated>"),
             "{xml}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

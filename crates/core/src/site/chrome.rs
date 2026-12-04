@@ -461,24 +461,22 @@ pub(super) fn social_icon(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::site::{Site, tests::write_site};
+    use crate::site::Site;
+    use crate::testutil::TempDir;
 
     /// A nav link to a file is judged by the rule the build ships files by: one under a
     /// `.`-prefixed folder exists and is never deployed, so the link is dead on every page.
     #[test]
     fn a_nav_link_to_a_file_the_build_never_publishes_is_broken() {
-        let root = write_site(
-            "chromeprivate",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nnav:\n  left:\n    - { text: CV, href: .private/cv.pdf }\n    - { text: Slides, href: _files/s.pdf }\n",
-                ),
-                (".private/cv.pdf", "x"),
-                ("_files/s.pdf", "y"),
-                ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: B\nnav:\n  left:\n    - { text: CV, href: .private/cv.pdf }\n    - { text: Slides, href: _files/s.pdf }\n",
+            ),
+            (".private/cv.pdf", "x"),
+            ("_files/s.pdf", "y"),
+            ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
+        ]);
         let ws = Site::discover(&root).validate_chrome_links();
         assert_eq!(ws.len(), 1, "{ws:?}");
         assert!(ws[0].message.contains(".private/cv.pdf"), "{ws:?}");
@@ -491,16 +489,13 @@ mod tests {
     /// is not ours to check.
     #[test]
     fn a_logo_or_favicon_must_name_a_file_the_build_publishes() {
-        let root = write_site(
-            "chromeimg",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nlogo: nope-logo.svg\nfavicon: nope-icon.png\n",
-                ),
-                ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: B\nlogo: nope-logo.svg\nfavicon: nope-icon.png\n",
+            ),
+            ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
+        ]);
         let ws = Site::discover(&root).validate_chrome_links();
         let got: Vec<(bool, Option<u32>, Severity)> = ws
             .iter()
@@ -516,17 +511,14 @@ mod tests {
         );
         assert!(ws.iter().all(|w| w.file.as_deref() == Some("_site.yml")));
 
-        let root = write_site(
-            "chromeimg-ok",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nlogo: _images/logo.svg\nfavicon: https://cdn.example.com/i.png\n",
-                ),
-                ("_images/logo.svg", "<svg/>"),
-                ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: B\nlogo: _images/logo.svg\nfavicon: https://cdn.example.com/i.png\n",
+            ),
+            ("_images/logo.svg", "<svg/>"),
+            ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
+        ]);
         let ws = Site::discover(&root).validate_chrome_links();
         assert!(ws.is_empty(), "{ws:?}");
     }
@@ -558,28 +550,25 @@ mod tests {
     /// unparseable.
     #[test]
     fn chrome_values_and_file_names_are_escaped_and_scheme_checked() {
-        let root = write_site(
-            "chrome-escape",
-            &[
-                (
-                    "_site.yml",
-                    "title: S\nurl: https://ex.com\nfavicon: 'fav\"x.svg'\n\
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: S\nurl: https://ex.com\nfavicon: 'fav\"x.svg'\n\
                      logo: 'javascript:alert(9)'\nnav:\n  left:\n    - text: Evil\n      \
                      href: 'javascript:alert(1)'\n    - text: Quote\n      \
                      href: 'q\"onmouseover=\"alert(2).tmd'\nfooter:\n  right:\n    - text: F\n      \
                      href: 'f\"onfocus=\"alert(3).html'\n",
-                ),
-                (
-                    "blog\"&.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
-                ),
-                (
-                    "posts/a\"b&c.tmd",
-                    "---\ntitle: Post\ndate: \"2026-01-02T09:30 & <later>\"\n---\n\n\
+            ),
+            (
+                "blog\"&.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
+            ),
+            (
+                "posts/a\"b&c.tmd",
+                "---\ntitle: Post\ndate: \"2026-01-02T09:30 & <later>\"\n---\n\n\
                      ## One {#sec-one}\n\nBody.\n",
-                ),
-            ],
-        );
+            ),
+        ]);
         let site = Site::discover(&root);
         let blog = site.render_page("blog\"&.tmd").expect("the listing page");
         let post = site.render_page("posts/a\"b&c.tmd").expect("the post");
@@ -614,8 +603,6 @@ mod tests {
             "{xml}"
         );
         assert!(!xml.contains("<later>"), "{xml}");
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A page's href is built from its file name, which can hold URL syntax: `#` starts a
@@ -626,27 +613,24 @@ mod tests {
     /// fragment `1.html` and the reader gets a 404.
     #[test]
     fn a_file_name_with_url_syntax_is_percent_encoded_in_every_href() {
-        let root = write_site(
-            "href-encode",
-            &[
-                (
-                    "_site.yml",
-                    "title: W\nnav:\n  left:\n    - text: X\n      href: https://example.com\n",
-                ),
-                (
-                    "the blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
-                ),
-                (
-                    "posts/p#1.tmd",
-                    "---\ntitle: P\ndate: 2026-01-02\n---\n\n## One {#sec-one}\n\nBody.\n",
-                ),
-                (
-                    "posts/q?x 100%.tmd",
-                    "---\ntitle: Q\ndate: 2026-01-01\n---\n\nQ.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: W\nnav:\n  left:\n    - text: X\n      href: https://example.com\n",
+            ),
+            (
+                "the blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
+            ),
+            (
+                "posts/p#1.tmd",
+                "---\ntitle: P\ndate: 2026-01-02\n---\n\n## One {#sec-one}\n\nBody.\n",
+            ),
+            (
+                "posts/q?x 100%.tmd",
+                "---\ntitle: Q\ndate: 2026-01-01\n---\n\nQ.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let blog = site.render_page("the blog.tmd").expect("the listing page");
         let (links, _) = links_and_handlers(&blog);
@@ -667,50 +651,40 @@ mod tests {
             links.iter().any(|l| l == "../the%20blog.html"),
             "back link: {links:?}"
         );
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn footer_honors_local_xml_feed_link_when_url_set() {
-        let root = write_site(
-            "footerfeed",
-            &[
-                (
-                    "_site.yml",
-                    "title: Blog\nurl: https://ex.com\nfooter:\n  right:\n    - { icon: rss, href: blog.xml }\n",
-                ),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Blog\nurl: https://ex.com\nfooter:\n  right:\n    - { icon: rss, href: blog.xml }\n",
+            ),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("index.tmd").unwrap();
         assert!(
             html.contains("href=\"blog.xml\""),
             "feed link honored with url: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn footer_still_drops_local_xml_without_url() {
-        let root = write_site(
-            "footerfeednourl",
-            &[
-                (
-                    "_site.yml",
-                    "title: Blog\nfooter:\n  right:\n    - { icon: rss, href: blog.xml }\n",
-                ),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Blog\nfooter:\n  right:\n    - { icon: rss, href: blog.xml }\n",
+            ),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let html = site.render_page("index.tmd").unwrap();
         assert!(
             !html.contains("blog.xml"),
             "no feed generated → link dropped: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     // --- `logo:` — the brand image (item 74) ---------------------------------------------
@@ -724,23 +698,18 @@ mod tests {
     // is satisfied by the stylesheet rule alone and passes on a page that renders no
     // logo at all.
 
-    fn site_with(name: &str, config: &str) -> String {
-        let root = write_site(
-            name,
-            &[
-                ("_site.yml", config),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-            ],
-        );
+    fn site_with(config: &str) -> String {
+        let root = TempDir::with_files(&[
+            ("_site.yml", config),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
-        let html = site.render_page("index.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        html
+        site.render_page("index.tmd").unwrap()
     }
 
     #[test]
     fn website_brand_renders_the_configured_logo_inside_the_brand_link() {
-        let html = site_with("brandlogo", "title: Acme Research\nlogo: brand.svg\n");
+        let html = site_with("title: Acme Research\nlogo: brand.svg\n");
         assert!(
             html.contains(
                 "<a class=\"tali-nav-brand\" href=\"index.html\">\
@@ -759,7 +728,7 @@ mod tests {
 
     #[test]
     fn website_brand_falls_back_to_the_title_text_without_a_logo() {
-        let html = site_with("brandnologo", "title: Acme Research\n");
+        let html = site_with("title: Acme Research\n");
         assert!(
             html.contains("<a class=\"tali-nav-brand\" href=\"index.html\">Acme Research</a>"),
             "with no `logo:` the brand stays exactly the escaped title text:\n{html}"
@@ -776,17 +745,13 @@ mod tests {
     /// `index.tmd`) and every one of its four pages linked "home" to a 404.
     #[test]
     fn the_site_brand_links_to_the_first_page_when_there_is_no_index() {
-        let root = write_site(
-            "sitenoindex",
-            &[
-                ("_site.yml", "title: Exhibit\n"),
-                ("alpha.tmd", "---\ntitle: Alpha\n---\n\nx\n"),
-                ("beta.tmd", "---\ntitle: Beta\n---\n\ny\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Exhibit\n"),
+            ("alpha.tmd", "---\ntitle: Alpha\n---\n\nx\n"),
+            ("beta.tmd", "---\ntitle: Beta\n---\n\ny\n"),
+        ]);
         let site = Site::discover(&root);
         let beta = site.render_page("beta.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
         assert!(
             !beta.contains("<a class=\"tali-nav-brand\" href=\"index.html\">"),
             "no page emits index.html, so the brand must not point at it:\n{beta}"
@@ -801,17 +766,13 @@ mod tests {
     fn a_logo_resolves_relative_to_the_page_depth_but_leaves_an_absolute_src_alone() {
         // Same depth rule `favicon:` uses: a project-relative path is written from the
         // site root, so a nested page has to climb back out or the image 404s in `_site/`.
-        let root = write_site(
-            "brandlogodepth",
-            &[
-                ("_site.yml", "title: Acme\nlogo: brand.svg\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-                ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Acme\nlogo: brand.svg\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+            ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
+        ]);
         let site = Site::discover(&root);
         let deep = site.render_page("posts/deep.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
         assert!(
             deep.contains("<img class=\"tali-brand-logo\" src=\"../brand.svg\" alt=\"Acme\" />"),
             "a page one level down must climb back to the logo:\n{deep}"
@@ -836,18 +797,14 @@ mod tests {
         // `../brand.svg` and 404'd — the author writes a site-absolute path precisely
         // BECAUSE they want one path that works from every depth. Both keys name a
         // project asset, so both resolve the same way.
-        let root = write_site(
-            "favicondepth",
-            &[
-                ("_site.yml", "title: Acme\nfavicon: icon.svg\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-                ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Acme\nfavicon: icon.svg\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+            ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
+        ]);
         let site = Site::discover(&root);
         let deep = site.page("posts/deep.tmd").unwrap().clone();
         let home = site.page("index.tmd").unwrap().clone();
-        let _ = std::fs::remove_dir_all(&root);
         // The project-relative case is unchanged: still climbs out per page depth.
         assert_eq!(site.page_chrome(&home).favicon, "icon.svg");
         assert_eq!(site.page_chrome(&deep).favicon, "../icon.svg");
@@ -857,20 +814,16 @@ mod tests {
             ("https://cdn.example/i.png", "https://cdn.example/i.png"),
             ("//cdn.example/i.png", "//cdn.example/i.png"),
         ] {
-            let root = write_site(
-                &format!("faviconabs{}", written.len()),
-                &[
-                    (
-                        "_site.yml",
-                        &format!("title: Acme\nfavicon: \"{written}\"\n"),
-                    ),
-                    ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-                    ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
-                ],
-            );
+            let root = TempDir::with_files(&[
+                (
+                    "_site.yml",
+                    &format!("title: Acme\nfavicon: \"{written}\"\n"),
+                ),
+                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+                ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
+            ]);
             let site = Site::discover(&root);
             let deep = site.page("posts/deep.tmd").unwrap().clone();
-            let _ = std::fs::remove_dir_all(&root);
             assert_eq!(
                 site.page_chrome(&deep).favicon,
                 expect_deep,
@@ -884,7 +837,7 @@ mod tests {
         // The logo IS the link's content, so `alt=""` would leave a link with no
         // accessible name at all — the failure a decorative empty alt is correct for
         // everywhere else.
-        let html = site_with("brandlogonotitle", "title: \"  \"\nlogo: brand.svg\n");
+        let html = site_with("title: \"  \"\nlogo: brand.svg\n");
         assert!(
             html.contains("<img class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"Home\" />"),
             "a blank project title must fall back to a real name, never `alt=\"\"`:\n{html}"
@@ -1090,17 +1043,14 @@ mod tests {
     /// because cross-page validation harvests links from rendered page bodies.
     #[test]
     fn a_broken_nav_or_footer_href_is_reported() {
-        let root = write_site(
-            "chromelinks",
-            &[
-                (
-                    "_site.yml",
-                    "title: Site\nnav:\n  left:\n    - { text: Gone, href: missing.tmd }\n\
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Site\nnav:\n  left:\n    - { text: Gone, href: missing.tmd }\n\
                      footer:\n  right:\n    - { text: Nope, href: nope.tmd }\n",
-                ),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-            ],
-        );
+            ),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let ws = site.validate_chrome_links();
         let joined = ws
@@ -1123,24 +1073,21 @@ mod tests {
     /// validator would otherwise invent.
     #[test]
     fn a_working_nav_or_footer_href_is_not_reported() {
-        let root = write_site(
-            "chromelinks-ok",
-            &[
-                (
-                    "_site.yml",
-                    "title: Site\nurl: https://ex.com\n\
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: Site\nurl: https://ex.com\n\
                      nav:\n  left:\n    - { text: About, href: about.tmd }\n\
                      \x20   - { text: Code, href: \"https://github.com/x/y\" }\n\
                      \x20   - { text: Mail, href: \"mailto:a@b.c\" }\n\
                      \x20   - { text: Top, href: \"#top\" }\n\
                      \x20   - { text: Data, href: data.csv }\n\
                      \x20   - { text: NoHref }\n",
-                ),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-                ("about.tmd", "---\ntitle: About\n---\n\nx\n"),
-                ("data.csv", "a,b\n"),
-            ],
-        );
+            ),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+            ("about.tmd", "---\ntitle: About\n---\n\nx\n"),
+            ("data.csv", "a,b\n"),
+        ]);
         let site = Site::discover(&root);
         let ws = site.validate_chrome_links();
         assert!(
@@ -1176,12 +1123,12 @@ mod tests {
         let with_url = files(
             "title: Blog\nurl: https://ex.com\nnav:\n  left:\n    - { text: RSS, href: index.xml }\n",
         );
-        let root = write_site("chromefeed-on", &borrow(&with_url));
+        let root = TempDir::with_files(&borrow(&with_url));
         let ws = Site::discover(&root).validate_chrome_links();
         assert!(ws.is_empty(), "the build writes index.xml: {ws:?}");
 
         let no_url = files("title: Blog\nnav:\n  left:\n    - { text: RSS, href: index.xml }\n");
-        let root = write_site("chromefeed-off", &borrow(&no_url));
+        let root = TempDir::with_files(&borrow(&no_url));
         let ws = Site::discover(&root).validate_chrome_links();
         assert_eq!(
             ws.len(),
@@ -1193,7 +1140,7 @@ mod tests {
         // to report there — flagging it would name a link the page does not carry.
         let footer =
             files("title: Blog\nfooter:\n  right:\n    - { icon: rss, href: index.xml }\n");
-        let root = write_site("chromefeed-footer", &borrow(&footer));
+        let root = TempDir::with_files(&borrow(&footer));
         let ws = Site::discover(&root).validate_chrome_links();
         assert!(
             ws.is_empty(),

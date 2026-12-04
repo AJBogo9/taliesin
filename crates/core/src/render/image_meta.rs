@@ -216,6 +216,7 @@ fn intrinsic_size(src: &str, base: &Path) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     /// A real PNG of the given size, written under a per-test temp dir.
     fn fixture(dir: &Path, name: &str, w: u32, h: u32) {
@@ -224,20 +225,9 @@ mod tests {
         buf.save(dir.join(name)).unwrap();
     }
 
-    fn tmp(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!(
-            "tali-imgmeta-{tag}-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     #[test]
     fn intrinsic_dimensions_are_emitted_for_a_local_raster_image() {
-        let d = tmp("dims");
+        let d = TempDir::new();
         fixture(&d, "a.png", 640, 480);
         let got = ImageAnnotator::new().annotate(r#"<img src="a.png" alt="x" />"#, &d);
         assert!(
@@ -252,7 +242,7 @@ mod tests {
         // Lazy-loading the LCP image delays it. The first image in the DOCUMENT is the one
         // that must stay eager, which is why the annotator is threaded across blocks rather
         // than constructed per block.
-        let d = tmp("lcp");
+        let d = TempDir::new();
         fixture(&d, "a.png", 64, 64);
         fixture(&d, "b.png", 64, 64);
         let mut ann = ImageAnnotator::new();
@@ -273,7 +263,7 @@ mod tests {
     /// its box and the LCP hint moved on to the next image.
     #[test]
     fn an_ampersand_in_a_file_name_still_resolves() {
-        let d = tmp("amp");
+        let d = TempDir::new();
         fixture(&d, "R&D.png", 64, 32);
         let got = ImageAnnotator::new().annotate(r#"<img src="R&amp;D.png" alt="x" />"#, &d);
         assert_eq!(
@@ -284,7 +274,7 @@ mod tests {
 
     #[test]
     fn remote_data_and_root_absolute_sources_are_left_alone() {
-        let d = tmp("skip");
+        let d = TempDir::new();
         for src in [
             "https://example.com/a.png",
             "//cdn.example.com/a.png",
@@ -304,7 +294,7 @@ mod tests {
 
     #[test]
     fn an_author_set_width_is_never_overridden() {
-        let d = tmp("author");
+        let d = TempDir::new();
         fixture(&d, "a.png", 640, 480);
         let html = r#"<img src="a.png" width="50%" />"#;
         assert_eq!(ImageAnnotator::new().annotate(html, &d), html);
@@ -318,7 +308,7 @@ mod tests {
         // both starts with `img` AND carries a `src` — an image-comparison custom element is
         // the realistic one, and annotating it would inject a raster's pixel dimensions into
         // something that is not an <img>.
-        let d = tmp("prefix");
+        let d = TempDir::new();
         fixture(&d, "a.png", 64, 64);
         for html in [
             r#"<img-compare src="a.png"></img-compare>"#,
@@ -343,7 +333,7 @@ mod tests {
 
     #[test]
     fn surrounding_markup_and_multiple_images_survive_the_rewrite() {
-        let d = tmp("multi");
+        let d = TempDir::new();
         fixture(&d, "a.png", 10, 20);
         fixture(&d, "b.png", 30, 40);
         let got = ImageAnnotator::new().annotate(
@@ -364,7 +354,7 @@ mod tests {
         // offset and emitted `alt="one"  width="10"` (two spaces, from an empty `{style}` in
         // figure.rs) and `fetchpriority="high"/>` (no space before the slash). Every
         // `contains`-style assertion in this file passed on that output.
-        let d = tmp("shape");
+        let d = TempDir::new();
         fixture(&d, "a.png", 10, 20);
         fixture(&d, "b.png", 30, 40);
         let mut ann = ImageAnnotator::new();
@@ -381,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_query_string_does_not_hide_the_file() {
-        let d = tmp("query");
+        let d = TempDir::new();
         fixture(&d, "a.png", 12, 34);
         let got = ImageAnnotator::new().annotate(r#"<img src="a.png?v=2" />"#, &d);
         assert!(got.contains(r#"width="12""#), "{got}");
@@ -392,7 +382,7 @@ mod tests {
     /// no box reserved and the text below it jumped when it loaded.
     #[test]
     fn a_percent_encoded_src_still_reserves_its_box() {
-        let d = tmp("pct");
+        let d = TempDir::new();
         fixture(&d, "my pic.png", 64, 32);
         let got = ImageAnnotator::new().annotate(r#"<img src="my%20pic.png" />"#, &d);
         assert!(got.contains(r#"width="64" height="32""#), "{got}");
@@ -406,7 +396,7 @@ mod tests {
     #[test]
     fn an_exif_rotated_or_misnamed_image_reserves_the_box_the_reader_sees() {
         use image::ImageEncoder;
-        let d = tmp("exif");
+        let d = TempDir::new();
         let pixels = image::RgbImage::from_pixel(80, 60, image::Rgb([10, 20, 30]));
         let jpeg = |orientation: u16| {
             // A little-endian TIFF block with one IFD entry: 0x0112 Orientation, SHORT.

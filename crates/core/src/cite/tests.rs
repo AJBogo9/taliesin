@@ -1,6 +1,7 @@
 use super::clean::clean;
 use super::*;
 use crate::render::{Block, Warning};
+use crate::testutil::TempDir;
 use std::collections::HashMap;
 
 fn bib() -> Bibliography {
@@ -30,7 +31,7 @@ fn parses_and_formats_entry() {
 
 #[test]
 fn a_duplicate_bib_key_keeps_the_last_definition() {
-    // The duplicate-key warning promises "using the last definition" (bib_warning_located.rs
+    // The duplicate-key warning promises "using the last definition" (`tests/it/cite.rs`
     // pins the warning and its location), but nothing rendered a duplicate-keyed entry to
     // confirm which one actually WINS. Two `@book{dup}` differ by title + year; the SECOND
     // must format. A silent flip to first-wins would keep the warning honest-looking while
@@ -859,9 +860,7 @@ fn a_broken_cross_reference_is_columned_to_its_own_token() {
 /// The same for a broken citation, which has the same structure and the same fix.
 #[test]
 fn a_broken_citation_is_columned_to_its_own_token() {
-    let dir = std::env::temp_dir().join(format!("tali-cite-col-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     std::fs::write(
         dir.join("refs.bib"),
         "@article{knuth1984,\n title={Literate Programming},\n author={Knuth},\n year={1984}\n}\n",
@@ -883,7 +882,6 @@ fn a_broken_citation_is_columned_to_its_own_token() {
         "@knuth1985",
         "the span must cover exactly the key, in line {line:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A key followed by the punctuation that separates its locator is still columned to the
@@ -893,9 +891,7 @@ fn a_broken_citation_is_columned_to_its_own_token() {
 /// starts the same way (`@knuth1985:2`) is still passed over.
 #[test]
 fn a_broken_citation_before_its_separator_is_columned_to_its_key() {
-    let dir = std::env::temp_dir().join(format!("tali-cite-sep-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     std::fs::write(
         dir.join("refs.bib"),
         "@article{knuth1985:2,\n title={Literate Programming},\n year={1984}\n}\n",
@@ -916,7 +912,6 @@ fn a_broken_citation_before_its_separator_is_columned_to_its_key() {
         ("@knuth1985", line.rfind("@knuth1985").unwrap() + 1),
         "the span must cover exactly the second key, in line {line:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An entry whose closing `}` was lost ends where the next entry starts, and says so.
@@ -1441,10 +1436,8 @@ fn a_bracket_is_a_citation_only_when_every_item_starts_with_at() {
 
 /// The bare-citation errors a page draws: a `@key` that names a bibliography entry but
 /// shipped as literal text. Rendered with a one-entry `.bib` beside the page.
-fn bare_key_errors(tag: &str, body: &str) -> Vec<Warning> {
-    let dir = std::env::temp_dir().join(format!("tali-bare-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+fn bare_key_errors(body: &str) -> Vec<Warning> {
+    let dir = TempDir::new();
     std::fs::write(
         dir.join("refs.bib"),
         "@article{knuth84, title={Literate Programming}, author={Knuth, D.}, year={1984}}\n",
@@ -1453,7 +1446,6 @@ fn bare_key_errors(tag: &str, body: &str) -> Vec<Warning> {
     let src = format!("---\ntitle: T\nbibliography: refs.bib\n---\n\n{body}");
     let doc = crate::render_document_scoped_with_site(&src, &dir, None);
     let mut w = doc.warnings.clone();
-    let _ = std::fs::remove_dir_all(&dir);
     w.retain(|w| w.message.contains("is not a citation"));
     w
 }
@@ -1464,7 +1456,7 @@ fn bare_key_errors(tag: &str, body: &str) -> Vec<Warning> {
 /// (audit 2026-09-24 G4).
 #[test]
 fn a_citation_in_a_figure_caption_is_not_a_bare_key() {
-    let w = bare_key_errors("fig", "![Adapted from [@knuth84]](img.png){#fig-a}\n");
+    let w = bare_key_errors("![Adapted from [@knuth84]](img.png){#fig-a}\n");
     assert!(w.is_empty(), "{w:?}");
 }
 
@@ -1483,7 +1475,7 @@ fn a_key_in_code_or_a_comment_is_not_a_bare_key() {
         ),
         ("comment", "Prose.\n\n<!-- cite [@knuth84] here -->\n"),
     ] {
-        let w = bare_key_errors(tag, body);
+        let w = bare_key_errors(body);
         assert!(w.is_empty(), "{tag}: {w:?}");
     }
 }
@@ -1493,19 +1485,18 @@ fn a_key_in_code_or_a_comment_is_not_a_bare_key() {
 /// too, instead of being dropped in silence.
 #[test]
 fn a_bare_key_in_prose_is_still_an_error() {
-    let w = bare_key_errors("prose", "As shown by @knuth84.\n");
+    let w = bare_key_errors("As shown by @knuth84.\n");
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].message.contains("[@knuth84]"), "{}", w[0].message);
     assert_eq!(w[0].severity, crate::render::Severity::Error);
     assert_eq!(w[0].line, Some(6));
-    let w = bare_key_errors("bracket", "Read it [see @knuth84, p. 3].\n");
+    let w = bare_key_errors("Read it [see @knuth84, p. 3].\n");
     assert_eq!(w.len(), 1, "{w:?}");
     // A real citation is clean.
-    assert!(bare_key_errors("cited", "As shown [@knuth84].\n").is_empty());
+    assert!(bare_key_errors("As shown [@knuth84].\n").is_empty());
     // Membership gating is what makes the rule safe: `is_cite_key_char` admits `/ . : +`,
     // so without it `@media`, `@types/node` and addresses would all fire.
     let w = bare_key_errors(
-        "noise",
         "Use @media queries, install @types/node, mail bob@knuth84.com or ping \
          @knuth84XYZ today.\n",
     );

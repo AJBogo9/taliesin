@@ -842,7 +842,7 @@ fn render_internal_impl(
         // `sourcepos` MUST stay in `L:C-L:C` form: reverse cursor-sync (client.js
         // `highlightAtLine`) matches it against `^(\d+):\d+-(\d+):\d+$` and silently
         // skips any block it can't parse. Corpus-enforced by
-        // `reverse_sync_sourcepos_is_total` (tests/corpus.rs). A generated block with no
+        // `reverse_sync_sourcepos_is_total` (tests/it/corpus.rs). A generated block with no
         // source position uses an EMPTY sourcepos (omitted), never a degenerate one.
         let attrs =
             format!("{id_attr} data-block-id=\"{id}\" data-sourcepos=\"{sourcepos}\"{file_attr}");
@@ -1498,7 +1498,7 @@ fn origin_at(origins: Option<&[LineOrigin]>, buffer_line: BufLine) -> Option<&Li
 /// range is clamped to the START's: walk the end back to the last buffer line whose origin
 /// file still agrees. Mapping the two ends independently mixed two files' numbering into one
 /// range, which comes out INVERTED whenever the partial is longer than the parent's prefix
-/// (measured `39:1-6:25`, violating `tests/corpus.rs`'s own `sl <= el`) and otherwise runs
+/// (measured `39:1-6:25`, violating `tests/it/corpus.rs`'s own `sl <= el`) and otherwise runs
 /// silently past the partial's EOF. `client.js`'s `highlightAtLine` matches
 /// `^(\d+):\d+-(\d+):\d+$` and skips any block it cannot use, so reverse cursor-sync goes
 /// dead on exactly that block.
@@ -1784,7 +1784,7 @@ pub(crate) fn js_cell_head() -> String {
 // define `window.taliEnhancers` before the registration block (`09`) runs, and every
 // built-in's `function` declaration is hoisted within this single concatenated
 // script, so `09` can forward-reference features defined in later fragments. The
-// `code_enhance_bundle_matches_fragments_in_order` test (tests.rs) guards that this
+// `code_enhance_bundle_matches_fragments_in_order` test (tests/bundled_assets.rs) guards that this
 // list stays complete + in load order (no separators — the fragments tile exactly).
 const CODE_ENHANCE_JS: &str = concat!(
     include_str!("../../assets/js/code-enhance/01-registry.js"),

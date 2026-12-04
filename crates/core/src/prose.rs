@@ -145,4 +145,24 @@ mod tests {
             3
         );
     }
+
+    /// `prose::word_count`'s selection walk still works: it is the surviving half of `prose.rs`,
+    /// and removing the linter must not have taken the walk with it.
+    ///
+    /// This asserted through the title block's reading-time estimate until 2026-08-15, when spec
+    /// §9's cut #12 deleted that estimate along with the chapter-cost signal — the walk's two
+    /// most visible consumers. The subject survives them both (the LSP outline and the dev menu's
+    /// word count still read it), so the test asks the function directly rather than through a
+    /// surface that no longer exists.
+    #[test]
+    fn word_count_still_walks_only_the_prose() {
+        // Front matter out, the fence out, the heading and the prose in.
+        let src =
+            "---\ntitle: T\n---\n\n# Heading\n\none two three\n\n```py\nnot counted here\n```\n";
+        assert_eq!(
+            crate::prose::word_count(src),
+            4,
+            "`Heading` (1) + three prose words, with front matter and the fence excluded"
+        );
+    }
 }

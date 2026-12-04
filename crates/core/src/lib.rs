@@ -46,6 +46,8 @@ pub mod reads;
 pub mod render;
 pub mod site;
 pub mod suggest;
+#[cfg(test)]
+mod testutil;
 pub mod vocab;
 
 pub use diff::{BlockOp, diff_blocks, needs_remount};

@@ -53,21 +53,18 @@ impl Site {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::site::tests::write_site;
+    use crate::testutil::TempDir;
 
     #[test]
     fn sitemap_lists_pages_with_absolute_locs_and_lastmod() {
-        let root = write_site(
-            "sitemapgen",
-            &[
-                ("_site.yml", "title: S\nurl: https://ex.com\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                (
-                    "posts/a/index.tmd",
-                    "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\nurl: https://ex.com\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            (
+                "posts/a/index.tmd",
+                "---\ntitle: P\ndate: 2026-05-15\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let sm = site.sitemap().expect("sitemap emitted with url:");
         assert!(sm.contains(r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">"#));
@@ -83,7 +80,6 @@ mod tests {
             sm.contains("<lastmod>2026-05-15</lastmod>"),
             "post lastmod: {sm}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A page that is not an index is served at its name without `.html`: Cloudflare Pages
@@ -91,15 +87,12 @@ mod tests {
     /// crawler to a redirect, and Search Console listed those pages under "Page with redirect".
     #[test]
     fn a_page_that_is_not_an_index_is_listed_without_its_extension() {
-        let root = write_site(
-            "sitemapnoext",
-            &[
-                ("_site.yml", "title: S\nurl: https://ex.com\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                ("blog.tmd", "---\ntitle: Blog\n---\n\nx\n"),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\nurl: https://ex.com\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("blog.tmd", "---\ntitle: Blog\n---\n\nx\n"),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let sm = site.sitemap().expect("sitemap emitted with url:");
         assert!(
@@ -111,7 +104,6 @@ mod tests {
             "nested page: {sm}"
         );
         assert!(!sm.contains(".html</loc>"), "no loc names a redirect: {sm}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `<lastmod>` is read by machines and must be W3C Datetime, but it used to be
@@ -121,25 +113,22 @@ mod tests {
     /// and only its date is unknown.
     #[test]
     fn sitemap_lastmod_normalizes_or_is_omitted_never_invented() {
-        let root = write_site(
-            "sitemaplastmod",
-            &[
-                ("_site.yml", "title: S\nurl: https://ex.com\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                (
-                    "posts/human/index.tmd",
-                    "---\ntitle: H\ndate: \"May 15, 2026\"\n---\n\nx\n",
-                ),
-                (
-                    "posts/unpadded/index.tmd",
-                    "---\ntitle: U\ndate: 2026-5-15\n---\n\nx\n",
-                ),
-                (
-                    "posts/timed/index.tmd",
-                    "---\ntitle: T\ndate: \"2026-05-15T09:30:00Z\"\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\nurl: https://ex.com\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            (
+                "posts/human/index.tmd",
+                "---\ntitle: H\ndate: \"May 15, 2026\"\n---\n\nx\n",
+            ),
+            (
+                "posts/unpadded/index.tmd",
+                "---\ntitle: U\ndate: 2026-5-15\n---\n\nx\n",
+            ),
+            (
+                "posts/timed/index.tmd",
+                "---\ntitle: T\ndate: \"2026-05-15T09:30:00Z\"\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let sm = site.sitemap().expect("sitemap emitted with url:");
         // The `<lastmod>` of one `<url>`, by its path — asserting on the whole document
@@ -173,7 +162,6 @@ mod tests {
                 "{loc} still sitemapped: {sm}"
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -182,17 +170,14 @@ mod tests {
         // never slugified). The shared absolute URL must be percent-encoded, or the
         // sitemap `<loc>` ships a raw space (an invalid sitemap URL — `esc` is an XML
         // escaper, not a URL escaper) and llms.txt ships a broken CommonMark link.
-        let root = write_site(
-            "seoencode",
-            &[
-                ("_site.yml", "title: S\nurl: https://ex.com\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                (
-                    "posts/two words/index.tmd",
-                    "---\ntitle: Two Words\ndate: 2026-05-15\n---\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\nurl: https://ex.com\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            (
+                "posts/two words/index.tmd",
+                "---\ntitle: Two Words\ndate: 2026-05-15\n---\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let sm = site.sitemap().expect("sitemap emitted with url:");
         assert!(
@@ -203,7 +188,6 @@ mod tests {
             !sm.contains("two words"),
             "no raw space may reach the sitemap XML: {sm}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `abs_page_url` strips `index.html` to get the clean directory URL, and it used to
@@ -214,15 +198,12 @@ mod tests {
     /// green. Only the whole file name is an index page.
     #[test]
     fn a_page_whose_stem_merely_ends_in_index_keeps_its_name() {
-        let root = write_site(
-            "seoindexsuffix",
-            &[
-                ("_site.yml", "title: S\nurl: https://ex.com\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                ("search-index.tmd", "---\ntitle: Search\n---\n\nx\n"),
-                ("docs/index.tmd", "---\ntitle: Docs\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\nurl: https://ex.com\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("search-index.tmd", "---\ntitle: Search\n---\n\nx\n"),
+            ("docs/index.tmd", "---\ntitle: Docs\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let sm = site.sitemap().expect("sitemap emitted with url:");
         assert!(
@@ -236,18 +217,14 @@ mod tests {
         // The two real index pages still clean up, at the root and in a subdirectory.
         assert!(sm.contains("<loc>https://ex.com/</loc>"), "root: {sm}");
         assert!(sm.contains("<loc>https://ex.com/docs/</loc>"), "sub: {sm}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn robots_allows_all_and_points_at_the_sitemap() {
-        let root = write_site(
-            "robotsgen",
-            &[
-                ("_site.yml", "title: S\nurl: https://ex.com/\n"),
-                ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\nurl: https://ex.com/\n"),
+            ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let r = site.robots().expect("robots emitted with url:");
         assert!(r.contains("User-agent: *"));
@@ -256,21 +233,16 @@ mod tests {
             r.contains("Sitemap: https://ex.com/sitemap.xml"),
             "sitemap ref: {r}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn none_without_url() {
-        let root = write_site(
-            "seonourl",
-            &[
-                ("_site.yml", "title: S\n"),
-                ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\n"),
+            ("index.tmd", "---\ntitle: H\n---\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         assert!(site.sitemap().is_none());
         assert!(site.robots().is_none());
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

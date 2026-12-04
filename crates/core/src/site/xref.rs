@@ -73,14 +73,7 @@ fn brace_blocks(line: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A scratch directory following the house idiom (no `tempfile` dependency in this crate).
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("tali-xrefroot-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use crate::testutil::TempDir;
 
     #[test]
     fn the_two_project_root_walks_differ_only_at_a_git_boundary() {
@@ -89,7 +82,7 @@ mod tests {
         // walk that stops at `.git`. They are one function parameterized on that choice, and
         // this test pins both the agreement and the deliberate difference, so a later change
         // to either cannot go unnoticed.
-        let base = scratch("agree");
+        let base = TempDir::new();
         let root = base.join("proj");
         std::fs::create_dir_all(root.join("part")).unwrap();
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
@@ -149,7 +142,6 @@ mod tests {
             "the public walk stops at `.git`, so an unrelated ancestor project cannot adopt \
              a document that lives in its own repository"
         );
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// An anchor is a target only where the render gives it an id. A heading, figure or

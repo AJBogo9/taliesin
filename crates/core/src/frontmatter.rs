@@ -1022,7 +1022,7 @@ mod tests {
 
     /// `prose-lint:` names nothing this tool does (the linters went on 2026-08-02), so a
     /// leftover one is flagged rather than silently accepted. What it must not do is LINT,
-    /// which `render::tests::prose_lint_is_retired_and_lints_nothing` pins.
+    /// which `render::tests::front_matter::prose_lint_is_retired_and_lints_nothing` pins.
     #[test]
     fn prose_lint_key_is_not_silently_accepted() {
         let w = validate_front_matter("---\ntitle: T\nprose-lint: true\n---\n");
@@ -1180,6 +1180,38 @@ mod tests {
         assert!(
             warnings.is_empty(),
             "an `image:` in a prose example must not be linted as front matter: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn bibliography_paths_accepts_scalar_seq_and_spaced_path() {
+        let bibliography_paths = |fm: &str| {
+            crate::frontmatter::FrontMatter::of(&format!("---\n{fm}\n---\n")).bibliography()
+        };
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            bibliography_paths("bibliography: refs.bib"),
+            s(&["refs.bib"])
+        );
+        // Quoted scalar with a space: the old space-split broke this into two tokens.
+        assert_eq!(
+            bibliography_paths("bibliography: \"my refs.bib\""),
+            s(&["my refs.bib"])
+        );
+        assert_eq!(
+            bibliography_paths("bibliography: [a.bib, b.bib]"),
+            s(&["a.bib", "b.bib"])
+        );
+        assert_eq!(
+            bibliography_paths("bibliography:\n  - a.bib\n  - b.bib"),
+            s(&["a.bib", "b.bib"])
+        );
+        assert!(bibliography_paths("title: X").is_empty());
+        // A block YAML cannot read names no bibliography: there is no line-scan fallback to
+        // recover a guess from, because `yaml_error` fails the build on that block and says
+        // every key in it was dropped.
+        assert!(
+            bibliography_paths("bibliography:\n  - a.bib\n  - b.bib\nauthor: \"oops").is_empty()
         );
     }
 }

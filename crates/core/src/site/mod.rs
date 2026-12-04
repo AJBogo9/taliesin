@@ -1271,6 +1271,7 @@ pub(super) fn content_lines_numbered(src: &str) -> impl Iterator<Item = (usize, 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     /// Where [`Site::render_page`] links the shared bundle: the site build's `_assets/`, at
     /// the root depth (a test reads the markup, never these hrefs' depth).
@@ -1360,26 +1361,23 @@ pub(crate) mod tests {
         // A website page with no front-matter `title:` but a leading `# H1` takes the H1
         // as its title, so <title>, og:title, listing cards and nav (all of which
         // read `Page.title`) agree.
-        let root = write_site(
-            "h1title",
-            &[
-                ("_site.yml", "title: My Site\nurl: https://ex.com\n"),
-                (
-                    "about.tmd",
-                    "---\ndescription: About me.\n---\n\n# About the author\n\nHi.\n",
-                ),
-                // Front matter still wins when a `title:` is present (H1 differs).
-                (
-                    "explicit.tmd",
-                    "---\ntitle: Explicit\n---\n\n# A different heading\n\nx\n",
-                ),
-                // The title is the text the heading SHOWS, not its markdown source.
-                (
-                    "iter.tmd",
-                    "# Using the `Iterator` trait &amp; *friends*\n\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: My Site\nurl: https://ex.com\n"),
+            (
+                "about.tmd",
+                "---\ndescription: About me.\n---\n\n# About the author\n\nHi.\n",
+            ),
+            // Front matter still wins when a `title:` is present (H1 differs).
+            (
+                "explicit.tmd",
+                "---\ntitle: Explicit\n---\n\n# A different heading\n\nx\n",
+            ),
+            // The title is the text the heading SHOWS, not its markdown source.
+            (
+                "iter.tmd",
+                "# Using the `Iterator` trait &amp; *friends*\n\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let title_of = |rel: &str| {
             site.pages
@@ -1403,15 +1401,12 @@ pub(crate) mod tests {
             html.contains("<title>About the author · My Site</title>"),
             "the <title> and og:title agree"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn website_pages_excludes_drafts() {
         use std::fs;
-        let root = std::env::temp_dir().join(format!("tali-draft-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
+        let root = TempDir::new();
         fs::write(root.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
         fs::write(
             root.join("published.tmd"),
@@ -1451,20 +1446,15 @@ pub(crate) mod tests {
             .expect("draft kept in Include");
         assert!(wip.draft, "the draft page is tagged in Include");
         assert!(excluded2.is_empty(), "Include records no exclusions");
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn discover_is_published_view_discover_with_include_is_preview_view() {
-        let root = write_site(
-            "draftmode",
-            &[
-                ("_site.yml", "title: T\n"),
-                ("live.tmd", "---\ntitle: Live\n---\nbody\n"),
-                ("wip.tmd", "---\ntitle: WIP\ndraft: true\n---\nbody\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            ("live.tmd", "---\ntitle: Live\n---\nbody\n"),
+            ("wip.tmd", "---\ntitle: WIP\ndraft: true\n---\nbody\n"),
+        ]);
 
         let published = Site::discover(&root); // == discover_with(Exclude)
         assert!(published.pages.iter().any(|p| p.rel == "live.tmd"));
@@ -1485,8 +1475,6 @@ pub(crate) mod tests {
             preview.excluded_drafts.is_empty(),
             "Include excludes nothing"
         );
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A link to a page discovery held back is a 404 in the deploy, and it was the one
@@ -1494,21 +1482,18 @@ pub(crate) mod tests {
     /// `.tmd` sat on disk, and a draft's `.tmd` sits on disk by definition.
     #[test]
     fn a_link_to_an_unpublished_page_is_broken() {
-        let root = write_site(
-            "unpublished-link",
-            &[
-                ("_site.yml", "title: T\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n[the post](posts/a.tmd) and [a note](notes.md).\n",
-                ),
-                (
-                    "posts/a.tmd",
-                    "---\ntitle: A\ndraft: true\n---\n\nSecret.\n",
-                ),
-                ("notes.md", "raw source, deliberately shipped\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\n---\n\n[the post](posts/a.tmd) and [a note](notes.md).\n",
+            ),
+            (
+                "posts/a.tmd",
+                "---\ntitle: A\ndraft: true\n---\n\nSecret.\n",
+            ),
+            ("notes.md", "raw source, deliberately shipped\n"),
+        ]);
         let site = Site::discover(&root);
         let msgs: Vec<String> = site
             .validate_cross_page_links()
@@ -1529,8 +1514,6 @@ pub(crate) mod tests {
             !joined.contains("notes.md"),
             "a raw source file on disk is still a legitimate target:\n{joined}"
         );
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A file on disk is a legitimate link target only if the build publishes it. A link
@@ -1539,18 +1522,15 @@ pub(crate) mod tests {
     /// referenced, so it ships and the link is fine.
     #[test]
     fn a_link_to_a_file_the_build_never_publishes_is_broken() {
-        let root = write_site(
-            "private-link",
-            &[
-                ("_site.yml", "title: T\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n[notes](.notes/x.pdf) and [slides](_downloads/y.pdf).\n",
-                ),
-                (".notes/x.pdf", "x"),
-                ("_downloads/y.pdf", "y"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\n---\n\n[notes](.notes/x.pdf) and [slides](_downloads/y.pdf).\n",
+            ),
+            (".notes/x.pdf", "x"),
+            ("_downloads/y.pdf", "y"),
+        ]);
         let msgs: Vec<String> = Site::discover(&root)
             .validate_cross_page_links()
             .into_iter()
@@ -1564,7 +1544,6 @@ pub(crate) mod tests {
             !msgs.iter().any(|m| m.contains("y.pdf")),
             "a referenced `_downloads/` file ships: {msgs:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// An `&` in a page's file name, in an anchor and in a query is ordinary text to the
@@ -1573,18 +1552,15 @@ pub(crate) mod tests {
     /// which is no page in this site", failing the publish gate.
     #[test]
     fn a_link_to_a_page_with_an_ampersand_in_its_name_resolves() {
-        let root = write_site(
-            "amp-link",
-            &[
-                ("_site.yml", "title: S\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n[page](R&D.tmd) [section](R&D.tmd#q&a) \
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: S\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\n---\n\n[page](R&D.tmd) [section](R&D.tmd#q&a) \
                      [query](R&D.tmd?x=1&y=2) [gone](R&D.tmd#nope&x)\n",
-                ),
-                ("R&D.tmd", "---\ntitle: RD\n---\n\n## Q&A {#q&a}\n\nx\n"),
-            ],
-        );
+            ),
+            ("R&D.tmd", "---\ntitle: RD\n---\n\n## Q&A {#q&a}\n\nx\n"),
+        ]);
         let site = Site::discover(&root);
         let msgs: Vec<String> = site
             .validate_cross_page_links()
@@ -1593,8 +1569,6 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(msgs.len(), 1, "only the missing anchor: {msgs:?}");
         assert!(msgs[0].contains("`#nope&x`"), "{msgs:?}");
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A `%20` in a link is how a file name with a space is spelled in a URL, and the
@@ -1603,25 +1577,22 @@ pub(crate) mod tests {
     /// failed the publish gate while working in the browser.
     #[test]
     fn a_percent_encoded_link_resolves_like_the_browser_resolves_it() {
-        let root = write_site(
-            "pct-link",
-            &[
-                (
-                    "_site.yml",
-                    "title: S\nnav:\n  left:\n    - text: Notes\n      href: my%20notes.tmd\n",
-                ),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n[file](my%20file.txt) [notes](my%20notes.tmd) \
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: S\nnav:\n  left:\n    - text: Notes\n      href: my%20notes.tmd\n",
+            ),
+            (
+                "index.tmd",
+                "---\ntitle: Home\n---\n\n[file](my%20file.txt) [notes](my%20notes.tmd) \
                      [uber](my%20notes.tmd#%C3%BCber) [gone](my%20notes.tmd#nope)\n",
-                ),
-                (
-                    "my notes.tmd",
-                    "---\ntitle: N\n---\n\n## Über {#über}\n\nx\n",
-                ),
-                ("my file.txt", "x\n"),
-            ],
-        );
+            ),
+            (
+                "my notes.tmd",
+                "---\ntitle: N\n---\n\n## Über {#über}\n\nx\n",
+            ),
+            ("my file.txt", "x\n"),
+        ]);
         let site = Site::discover(&root);
         let msgs: Vec<String> = site
             .validate_cross_page_links()
@@ -1636,8 +1607,6 @@ pub(crate) mod tests {
             .map(|w| w.message)
             .collect();
         assert!(nav.is_empty(), "the nav link works: {nav:?}");
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `listing: sort:` was retired on 2026-08-02 and the register answers a leftover with
@@ -1651,24 +1620,21 @@ pub(crate) mod tests {
     /// out oldest-first too.
     #[test]
     fn a_retired_listing_sort_cannot_reverse_the_cards_or_the_feed() {
-        let root = write_site(
-            "listsort",
-            &[
-                ("_site.yml", "title: T\nurl: https://example.com\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n  sort: \"date asc\"\n---\n\nx\n",
-                ),
-                (
-                    "posts/old.tmd",
-                    "---\ntitle: Older\ndate: 2026-01-01\n---\nx\n",
-                ),
-                (
-                    "posts/new.tmd",
-                    "---\ntitle: Newer\ndate: 2026-06-01\n---\nx\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\nurl: https://example.com\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n  sort: \"date asc\"\n---\n\nx\n",
+            ),
+            (
+                "posts/old.tmd",
+                "---\ntitle: Older\ndate: 2026-01-01\n---\nx\n",
+            ),
+            (
+                "posts/new.tmd",
+                "---\ntitle: Newer\ndate: 2026-06-01\n---\nx\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let host = site.pages.iter().find(|p| p.rel == "index.tmd").unwrap();
         let spec = host.listings.first().expect("the listing parses");
@@ -1697,19 +1663,15 @@ pub(crate) mod tests {
             !format!("{spec:?}").contains("asc"),
             "a retired `sort:` must not reach ListingSpec: {spec:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn listing_card_shows_draft_badge_only_for_drafts() {
-        let root = write_site(
-            "cardbadge",
-            &[
-                ("_site.yml", "title: T\n"),
-                ("live.tmd", "---\ntitle: Live\n---\nx\n"),
-                ("wip.tmd", "---\ntitle: WIP\ndraft: true\n---\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            ("live.tmd", "---\ntitle: Live\n---\nx\n"),
+            ("wip.tmd", "---\ntitle: WIP\ndraft: true\n---\nx\n"),
+        ]);
         let site = Site::discover_with(&root, DraftMode::Include);
         let live = site.pages.iter().find(|p| p.rel == "live.tmd").unwrap();
         let wip = site.pages.iter().find(|p| p.rel == "wip.tmd").unwrap();
@@ -1721,7 +1683,6 @@ pub(crate) mod tests {
             !site.card_html(live, "", false).contains("tali-draft-badge"),
             "a published card has no badge"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1732,8 +1693,7 @@ pub(crate) mod tests {
         // An external URL must pass through untouched; a local image still resolves
         // site-root-relative so a listing card on another page can link it.
         use std::fs;
-        let root = std::env::temp_dir().join(format!("tali-absimg-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = TempDir::new();
         fs::create_dir_all(root.join("posts")).unwrap();
         fs::write(
             root.join("posts").join("a.tmd"),
@@ -1763,7 +1723,6 @@ pub(crate) mod tests {
             Some("posts/thumb.webp"),
             "a local image stays resolved site-root-relative"
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1772,9 +1731,7 @@ pub(crate) mod tests {
         // slip through as draft=false and silently publish. It must be caught: excluded
         // like `draft: true` AND a warning to use canonical `true`.
         use std::fs;
-        let root = std::env::temp_dir().join(format!("tali-draftyes-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
+        let root = TempDir::new();
         fs::write(root.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
         fs::write(
             root.join("wip.tmd"),
@@ -1798,7 +1755,6 @@ pub(crate) mod tests {
                 .any(|w| w.message.contains("draft") && w.message.contains("YAML 1.2")),
             "a `draft: yes` page must warn to use `true`: {warnings:?}"
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     /// A `draft:` value that is neither a bool nor one of YAML 1.1's bool words (`1`, `y`,
@@ -1807,18 +1763,15 @@ pub(crate) mod tests {
     /// fail safe) and reported; a null `draft:` is simply unset.
     #[test]
     fn an_unreadable_draft_flag_holds_the_page_back_and_warns() {
-        let root = write_site(
-            "draftunreadable",
-            &[
-                ("_site.yml", "title: T\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHome.\n"),
-                ("one.tmd", "---\ntitle: One\ndraft: 1\n---\n\nx\n"),
-                ("y.tmd", "---\ntitle: Y\ndraft: y\n---\n\nx\n"),
-                ("list.tmd", "---\ntitle: L\ndraft: [true]\n---\n\nx\n"),
-                ("null.tmd", "---\ntitle: N\ndraft: ~\n---\n\nx\n"),
-                ("no.tmd", "---\ntitle: No\ndraft: false\n---\n\nx\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHome.\n"),
+            ("one.tmd", "---\ntitle: One\ndraft: 1\n---\n\nx\n"),
+            ("y.tmd", "---\ntitle: Y\ndraft: y\n---\n\nx\n"),
+            ("list.tmd", "---\ntitle: L\ndraft: [true]\n---\n\nx\n"),
+            ("null.tmd", "---\ntitle: N\ndraft: ~\n---\n\nx\n"),
+            ("no.tmd", "---\ntitle: No\ndraft: false\n---\n\nx\n"),
+        ]);
         let mut warnings = Vec::new();
         let rels: Vec<String> =
             website_pages(&root, DraftMode::Exclude, &mut warnings, &mut Vec::new())
@@ -1848,7 +1801,6 @@ pub(crate) mod tests {
                 "{kept} is not reported: {warnings:?}"
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A file whose lines end in a lone CR (a classic-Mac tool, pasted terminal output) is
@@ -1858,18 +1810,15 @@ pub(crate) mod tests {
     /// `includes::read_source`, which normalizes line endings the way the render path does.
     #[test]
     fn a_lone_cr_file_is_read_like_any_other() {
-        let root = write_site(
-            "lonecr",
-            &[
-                ("_site.yml", "title: T\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHome.\n"),
-                (
-                    "posts/d.tmd",
-                    "---\rtitle: Draft\rdraft: true\r---\r\rSecret draft body.\r",
-                ),
-                ("posts/p.tmd", "---\rtitle: Kept\r---\r\rPublished.\r"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHome.\n"),
+            (
+                "posts/d.tmd",
+                "---\rtitle: Draft\rdraft: true\r---\r\rSecret draft body.\r",
+            ),
+            ("posts/p.tmd", "---\rtitle: Kept\r---\r\rPublished.\r"),
+        ]);
         let site = Site::discover(&root);
         assert!(
             !site.pages.iter().any(|p| p.rel == "posts/d.tmd"),
@@ -1878,31 +1827,24 @@ pub(crate) mod tests {
         );
         let kept = site.pages.iter().find(|p| p.rel == "posts/p.tmd").unwrap();
         assert_eq!(kept.title.as_deref(), Some("Kept"));
-        let _ = std::fs::remove_dir_all(&root);
 
         // A page's title fallback, its leading `# H1`, reads the file too.
-        let root = write_site(
-            "lonecrh1",
-            &[
-                ("_site.yml", "title: B\n"),
-                (
-                    "one.tmd",
-                    "---\rdescription: x\r---\r\r# The first page\r\rText.\r",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: B\n"),
+            (
+                "one.tmd",
+                "---\rdescription: x\r---\r\r# The first page\r\rText.\r",
+            ),
+        ]);
         let site = Site::discover(&root);
         let one = site.page("one.tmd").unwrap();
         assert_eq!(one.title.as_deref(), Some("The first page"));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn author_404_is_honored() {
         use std::fs;
-        let root = std::env::temp_dir().join(format!("tali-404-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
+        let root = TempDir::new();
         fs::write(root.join("_site.yml"), "title: Demo\n").unwrap();
         fs::write(root.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
         fs::write(
@@ -1918,15 +1860,10 @@ pub(crate) mod tests {
         );
 
         // A site with no 404.tmd reports false (the built-in template applies).
-        let bare = std::env::temp_dir().join(format!("tali-no404-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&bare);
-        fs::create_dir_all(&bare).unwrap();
+        let bare = TempDir::new();
         fs::write(bare.join("_site.yml"), "title: Demo\n").unwrap();
         fs::write(bare.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
         assert!(!Site::discover(&bare).has_author_404());
-
-        let _ = fs::remove_dir_all(&root);
-        let _ = fs::remove_dir_all(&bare);
     }
 
     /// The host serves an author's `404.html` for ANY unknown path, at any depth, so every
@@ -1937,9 +1874,7 @@ pub(crate) mod tests {
     #[test]
     fn author_404_links_everything_from_the_site_root() {
         use std::fs;
-        let root = std::env::temp_dir().join(format!("tali-404-abs-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
+        let root = TempDir::new();
         fs::write(
             root.join("_site.yml"),
             "title: Demo\nurl: https://example.com\nfavicon: icon.svg\nlogo: logo.svg\n\
@@ -2021,21 +1956,6 @@ pub(crate) mod tests {
         let home = built("index.tmd");
         assert!(urls(&home).iter().any(|v| v == "_assets/app.1.css"));
         assert!(urls(&home).iter().any(|v| v == "blog.html"));
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    /// Write a throwaway site fixture (relative path → body) and return its root.
-    pub(crate) fn write_site(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-        use std::fs;
-        let root = std::env::temp_dir().join(format!("tali-omit-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        for (rel, body) in files {
-            let p = root.join(rel);
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, body).unwrap();
-        }
-        root
     }
 
     /// `preview <file.tmd>` on a document with no ancestor `_site.yml` gets a project of
@@ -2043,17 +1963,14 @@ pub(crate) mod tests {
     /// to it must not become nav entries (nor be parsed to discover that they are not).
     #[test]
     fn a_document_s_discovery_scopes_the_project_to_that_document() {
-        let root = write_site(
-            "single",
-            &[
-                ("note.tmd", "---\ntitle: Note\n---\n\nThe note.\n"),
-                ("other.tmd", "---\ntitle: Other\n---\n\nUnrelated.\n"),
-                (
-                    "deep/third.tmd",
-                    "---\ntitle: Third\n---\n\nAlso unrelated.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("note.tmd", "---\ntitle: Note\n---\n\nThe note.\n"),
+            ("other.tmd", "---\ntitle: Other\n---\n\nUnrelated.\n"),
+            (
+                "deep/third.tmd",
+                "---\ntitle: Third\n---\n\nAlso unrelated.\n",
+            ),
+        ]);
         let site = Site::discover_document(&root.join("note.tmd"));
         assert_eq!(
             site.pages.iter().map(|p| &p.rel).collect::<Vec<_>>(),
@@ -2066,7 +1983,6 @@ pub(crate) mod tests {
             3,
             "the fixture has three"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A single-document project has exactly one page and no `index.tmd`, so the server
@@ -2077,10 +1993,7 @@ pub(crate) mod tests {
     /// `.tmd` and fetches `/`; a gate that only `tools/gates.sh` runs.)
     #[test]
     fn a_single_document_project_has_no_index_page_to_answer_the_root_with() {
-        let root = write_site(
-            "singleroot",
-            &[("note.tmd", "---\ntitle: Note\n---\n\nBody.\n")],
-        );
+        let root = TempDir::with_files(&[("note.tmd", "---\ntitle: Note\n---\n\nBody.\n")]);
         let site = Site::discover_document(&root.join("note.tmd"));
         assert_eq!(site.pages.len(), 1);
         assert_eq!(
@@ -2091,7 +2004,6 @@ pub(crate) mod tests {
             site.page("index.html").is_none(),
             "nothing answers `index.html`, which is why the root needs the mapping"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A `listing:` whose `contents:` names no directory (a typo, a glob) renders no
@@ -2099,30 +2011,27 @@ pub(crate) mod tests {
     /// blog, not a mistake, and stays silent.
     #[test]
     fn a_listing_whose_contents_names_no_directory_is_diagnosed() {
-        let root = write_site(
-            "listingcontents",
-            &[
-                ("_site.yml", "title: T\n"),
-                (
-                    "typo.tmd",
-                    "---\ntitle: Typo\nlisting:\n  contents: post\n---\n\nx\n",
-                ),
-                (
-                    "glob.tmd",
-                    "---\ntitle: Glob\nlisting:\n  contents: \"posts/*.tmd\"\n---\n\nx\n",
-                ),
-                (
-                    "ok.tmd",
-                    "---\ntitle: Ok\nlisting:\n  contents: posts\n---\n\nx\n",
-                ),
-                ("posts/a.tmd", "---\ntitle: A\n---\n\nx\n"),
-                (
-                    "empty.tmd",
-                    "---\ntitle: Empty\nlisting:\n  contents: drafts\n---\n\nx\n",
-                ),
-                ("drafts/.keep", ""),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            (
+                "typo.tmd",
+                "---\ntitle: Typo\nlisting:\n  contents: post\n---\n\nx\n",
+            ),
+            (
+                "glob.tmd",
+                "---\ntitle: Glob\nlisting:\n  contents: \"posts/*.tmd\"\n---\n\nx\n",
+            ),
+            (
+                "ok.tmd",
+                "---\ntitle: Ok\nlisting:\n  contents: posts\n---\n\nx\n",
+            ),
+            ("posts/a.tmd", "---\ntitle: A\n---\n\nx\n"),
+            (
+                "empty.tmd",
+                "---\ntitle: Empty\nlisting:\n  contents: drafts\n---\n\nx\n",
+            ),
+            ("drafts/.keep", ""),
+        ]);
         let site = Site::discover(&root);
         for (rel, contents) in [("typo.tmd", "post"), ("glob.tmd", "posts/*.tmd")] {
             let (_, warnings) = render_page(&site, rel);
@@ -2144,7 +2053,6 @@ pub(crate) mod tests {
                 "{rel}: {warnings:?}"
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Render `rel` in `site` and return (html, render-warnings).
@@ -2157,17 +2065,14 @@ pub(crate) mod tests {
         // A literal from web-client/toc-spy.js: stable + unique enough that its
         // presence proves the shared scrollspy code got re-inlined.
         const MARKER_TOC_SPY: &str = "taliInitTocSpy";
-        let root = write_site(
-            "ext-toc",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\ntoc: true\n---\n\n# Home\n\n## Alpha\n\nHi.\n\n\
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\ntoc: true\n---\n\n# Home\n\n## Alpha\n\nHi.\n\n\
                      ## Beta\n\nBye.\n",
-                ),
-            ],
-        );
+            ),
+        ]);
         let site = Site::discover(&root);
         let page = site.pages.iter().find(|p| p.rel == "index.tmd").unwrap();
         let src = std::fs::read_to_string(&page.input).unwrap();
@@ -2190,23 +2095,19 @@ pub(crate) mod tests {
             !html.contains(MARKER_TOC_SPY),
             "toc-spy code must not be re-inlined: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn contents_dot_at_root_lists_siblings_and_warns_titleless() {
-        let root = write_site(
-            "dotlist",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: \".\"\n---\n\n# Posts\n",
-                ),
-                ("a.tmd", "---\ntitle: Post A\n---\n\nA.\n"),
-                ("b.tmd", "---\n# no title here\n---\n\nB.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: \".\"\n---\n\n# Posts\n",
+            ),
+            ("a.tmd", "---\ntitle: Post A\n---\n\nA.\n"),
+            ("b.tmd", "---\n# no title here\n---\n\nB.\n"),
+        ]);
         let site = Site::discover(&root);
         let (html, warnings) = render_page(&site, "index.tmd");
         assert!(
@@ -2219,7 +2120,6 @@ pub(crate) mod tests {
                 .any(|w| w.message.contains("b.tmd") && w.message.contains("no `title:`")),
             "titleless post warned: {warnings:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A `listing:` carrying an `id:` renders its cards AT that id, not appended to the end
@@ -2233,33 +2133,30 @@ pub(crate) mod tests {
     /// placement relative to the target, not which arm ran.
     #[test]
     fn an_id_listing_lands_at_its_target() {
-        let root = write_site(
-            "listing-id-target",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "filled.tmd",
-                    "---\ntitle: Filled\nlisting:\n  id: picks\n  contents: posts\n---\n\n## Selected\n\n::: {#picks}\nPicked by hand.\n:::\n\nTrailing paragraph.\n",
-                ),
-                (
-                    "anchored.tmd",
-                    "---\ntitle: Anchored\nlisting:\n  id: recent-posts\n  contents: posts\n---\n\n## Recent Posts\n\nTrailing paragraph.\n",
-                ),
-                // The guide's blog recipe verbatim: an EMPTY `::: {#recent}` under a heading
-                // whose slug is something else. It used to emit no element, so the cards were
-                // appended past "View all posts" with no diagnostic.
-                (
-                    "recipe.tmd",
-                    "---\ntitle: Recipe\nlisting:\n  id: recent\n  contents: posts\n---\n\n## Recent posts\n\n::: {#recent}\n:::\n\n[View all posts](blog.tmd)\n",
-                ),
-                (
-                    "missing.tmd",
-                    "---\ntitle: Missing\nlisting:\n  id: nowhere\n  contents: posts\n---\n\nBody.\n",
-                ),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
-                ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "filled.tmd",
+                "---\ntitle: Filled\nlisting:\n  id: picks\n  contents: posts\n---\n\n## Selected\n\n::: {#picks}\nPicked by hand.\n:::\n\nTrailing paragraph.\n",
+            ),
+            (
+                "anchored.tmd",
+                "---\ntitle: Anchored\nlisting:\n  id: recent-posts\n  contents: posts\n---\n\n## Recent Posts\n\nTrailing paragraph.\n",
+            ),
+            // The guide's blog recipe verbatim: an EMPTY `::: {#recent}` under a heading
+            // whose slug is something else. It used to emit no element, so the cards were
+            // appended past "View all posts" with no diagnostic.
+            (
+                "recipe.tmd",
+                "---\ntitle: Recipe\nlisting:\n  id: recent\n  contents: posts\n---\n\n## Recent posts\n\n::: {#recent}\n:::\n\n[View all posts](blog.tmd)\n",
+            ),
+            (
+                "missing.tmd",
+                "---\ntitle: Missing\nlisting:\n  id: nowhere\n  contents: posts\n---\n\nBody.\n",
+            ),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
+            ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
+        ]);
         let site = Site::discover(&root);
 
         // Container shape: cards land after the container's own prose and before the page's.
@@ -2324,7 +2221,6 @@ pub(crate) mod tests {
             ),
             "a listing placed after an anchor is its own block and needs its id: {anchored}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A standalone listing is a block of its own, so its element must carry the
@@ -2342,20 +2238,17 @@ pub(crate) mod tests {
     /// model's own, so the two can never drift into agreeing only by spelling.
     #[test]
     fn a_standalone_listing_block_is_targetable_by_the_op_that_updates_it() {
-        let root = write_site(
-            "listingblockid",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n---\n\n# Home\n",
-                ),
-                (
-                    "posts/a.tmd",
-                    "---\ntitle: First\ndate: 2026-01-01\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n---\n\n# Home\n",
+            ),
+            (
+                "posts/a.tmd",
+                "---\ntitle: First\ndate: 2026-01-01\n---\n\nBody.\n",
+            ),
+        ]);
         // The page's finished blocks, as the preview and the build both see them.
         let blocks_of = |root: &Path| -> Vec<Block> {
             let site = Site::discover(root);
@@ -2402,7 +2295,6 @@ pub(crate) mod tests {
             "the op's html must carry the id the op targets, or `elById` resolves nothing \
              and the stale cards stay on screen: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// `max-items:` caps how many cards a listing renders, keeping the newest. (What the cap
@@ -2410,32 +2302,29 @@ pub(crate) mod tests {
     /// `capped_preview_does_not_own_but_full_list_does`.)
     #[test]
     fn max_items_caps_the_cards_a_listing_renders() {
-        let root = write_site(
-            "listing-maxitems",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "all.tmd",
-                    "---\ntitle: All\nlisting:\n  contents: posts\n---\n\n# All\n",
-                ),
-                (
-                    "recent.tmd",
-                    "---\ntitle: Recent\nlisting:\n  contents: posts\n  max-items: 2\n---\n\n# Recent\n",
-                ),
-                (
-                    "posts/oldest.tmd",
-                    "---\ntitle: Oldest\ndate: 2026-01-01\n---\n\nBody.\n",
-                ),
-                (
-                    "posts/middle.tmd",
-                    "---\ntitle: Middle\ndate: 2026-02-01\n---\n\nBody.\n",
-                ),
-                (
-                    "posts/newest.tmd",
-                    "---\ntitle: Newest\ndate: 2026-03-01\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "all.tmd",
+                "---\ntitle: All\nlisting:\n  contents: posts\n---\n\n# All\n",
+            ),
+            (
+                "recent.tmd",
+                "---\ntitle: Recent\nlisting:\n  contents: posts\n  max-items: 2\n---\n\n# Recent\n",
+            ),
+            (
+                "posts/oldest.tmd",
+                "---\ntitle: Oldest\ndate: 2026-01-01\n---\n\nBody.\n",
+            ),
+            (
+                "posts/middle.tmd",
+                "---\ntitle: Middle\ndate: 2026-02-01\n---\n\nBody.\n",
+            ),
+            (
+                "posts/newest.tmd",
+                "---\ntitle: Newest\ndate: 2026-03-01\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let (all, _) = render_page(&site, "all.tmd");
         assert_eq!(
@@ -2453,7 +2342,6 @@ pub(crate) mod tests {
             recent.contains("Newest") && recent.contains("Middle") && !recent.contains("Oldest"),
             "the cap keeps the newest two and drops the oldest: {recent}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The back-to-listing link's opening tag, shared by every assertion below so a negative
@@ -2465,17 +2353,14 @@ pub(crate) mod tests {
         // The link is the page's first block, so it sits in the reading column's text track
         // above the title. It used to trail `<main>` in the chrome's post-nav slot, a sibling
         // of the reading grid rather than a child of it, which put it at the window's edge.
-        let root = write_site(
-            "backlink-top",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
-                ),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
+            ),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
+        ]);
         let site = Site::discover(&root);
         let page = site
             .pages
@@ -2504,23 +2389,19 @@ pub(crate) mod tests {
             !post.contains("tali-postnav"),
             "a website post leaves the bottom post-nav slot empty: {post}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn backlink_points_to_sole_uncapped_listing() {
-        let root = write_site(
-            "backlink-sole",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
-                ),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
-                ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
+            ),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
+            ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
+        ]);
         let site = Site::discover(&root);
         let (post, _) = render_page(&site, "posts/one.tmd");
         assert!(
@@ -2535,33 +2416,28 @@ pub(crate) mod tests {
             !blog.contains(BACKNAV),
             "the listing page should have no backlink"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn no_backlink_when_two_uncapped_listings_cover_the_post() {
-        let root = write_site(
-            "backlink-ambig",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
-                ),
-                (
-                    "archive.tmd",
-                    "---\ntitle: Archive\nlisting:\n  contents: posts\n---\n\n# Archive\n",
-                ),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
+            ),
+            (
+                "archive.tmd",
+                "---\ntitle: Archive\nlisting:\n  contents: posts\n---\n\n# Archive\n",
+            ),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
+        ]);
         let site = Site::discover(&root);
         let (post, _) = render_page(&site, "posts/one.tmd");
         assert!(
             !post.contains(BACKNAV),
             "two un-capped owners are ambiguous → no backlink: {post}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2569,52 +2445,44 @@ pub(crate) mod tests {
         // A Home page previews the newest post (max-items: 1); a Blog page lists all.
         // The capped preview must NOT count as an owner, so the post resolves uniquely
         // to the full Blog listing rather than reading as ambiguous.
-        let root = write_site(
-            "backlink-capped",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 1\n---\n\n# Home\n",
-                ),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
-                ),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
-                ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 1\n---\n\n# Home\n",
+            ),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\n# Blog\n",
+            ),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
+            ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
+        ]);
         let site = Site::discover(&root);
         let (post, _) = render_page(&site, "posts/one.tmd");
         assert!(
             post.contains(BACKNAV) && post.contains("</span> Blog</a>"),
             "capped preview should be excluded, leaving Blog as the sole owner: {post}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn no_backlink_when_only_a_capped_listing_covers_the_post() {
-        let root = write_site(
-            "backlink-cappedonly",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 1\n---\n\n# Home\n",
-                ),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
-                ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n  max-items: 1\n---\n\n# Home\n",
+            ),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
+            ("posts/two.tmd", "---\ntitle: Two\n---\n\nTwo.\n"),
+        ]);
         let site = Site::discover(&root);
         let (post, _) = render_page(&site, "posts/one.tmd");
         assert!(
             !post.contains(BACKNAV),
             "a capped-only listing owns nothing → no backlink: {post}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2622,41 +2490,34 @@ pub(crate) mod tests {
         // A listing page with no `title:` can't render a sensible "← <title>" label, so
         // it must not own posts — symmetry with the titleless-covered-page guard. The host
         // has neither a `title:` nor a leading `# H1` (which would now supply the title).
-        let root = write_site(
-            "backlink-titlelesshost",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "feed.tmd",
-                    "---\nlisting:\n  contents: posts\n---\n\nA feed with no heading.\n",
-                ),
-                ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "feed.tmd",
+                "---\nlisting:\n  contents: posts\n---\n\nA feed with no heading.\n",
+            ),
+            ("posts/one.tmd", "---\ntitle: One\n---\n\nOne.\n"),
+        ]);
         let site = Site::discover(&root);
         let (post, _) = render_page(&site, "posts/one.tmd");
         assert!(
             !post.contains(BACKNAV),
             "a titleless listing host must not own the post: {post}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn tmd_pages_are_discovered_with_html_urls() {
         // `.tmd` is the native (and only) source extension; the site walker must discover
         // every `.tmd` page in a project, and each page's built URL is still `.html`.
-        let root = write_site(
-            "tmd-native",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\n[Next](page.tmd).\n"),
-                (
-                    "page.tmd",
-                    "---\ntitle: Page\n---\n\nHi from a .tmd page.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\n[Next](page.tmd).\n"),
+            (
+                "page.tmd",
+                "---\ntitle: Page\n---\n\nHi from a .tmd page.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let mut got: Vec<(String, String)> = site
             .pages
@@ -2672,21 +2533,17 @@ pub(crate) mod tests {
             ],
             "both .tmd pages discovered with .html urls"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn listing_without_contents_warns() {
-        let root = write_site(
-            "nocontents",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  type: list\n---\n\nHi.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  type: list\n---\n\nHi.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         assert!(
             site.warnings
@@ -2695,7 +2552,6 @@ pub(crate) mod tests {
             "{:?}",
             site.warnings
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A card is one link, and a link's accessible name is its text in DOM order, so the
@@ -2704,20 +2560,17 @@ pub(crate) mod tests {
     /// draws it there (`.tali-card-img { order: 1 }`), so nothing moves on screen.
     #[test]
     fn a_listing_card_names_its_post_before_its_thumbnail() {
-        let root = write_site(
-            "cardorder",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n  type: list\n---\n\n# Posts\n",
-                ),
-                (
-                    "posts/p.tmd",
-                    "---\ntitle: Post One\nimage: pic.png\nimage-alt: A cover\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n  type: list\n---\n\n# Posts\n",
+            ),
+            (
+                "posts/p.tmd",
+                "---\ntitle: Post One\nimage: pic.png\nimage-alt: A cover\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let (html, _) = render_page(&site, "index.tmd");
         let card = &html[html.find("class=\"tali-card\"").expect("a card")..];
@@ -2729,32 +2582,27 @@ pub(crate) mod tests {
             title < img,
             "the post's title comes before the thumbnail: {card}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn listing_card_emits_image_alt() {
-        let root = write_site(
-            "cardalt",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n  type: list\n---\n\n# Posts\n",
-                ),
-                (
-                    "posts/p.tmd",
-                    "---\ntitle: Post\nimage: pic.png\nimage-alt: A nice pic\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n  type: list\n---\n\n# Posts\n",
+            ),
+            (
+                "posts/p.tmd",
+                "---\ntitle: Post\nimage: pic.png\nimage-alt: A nice pic\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let (html, _) = render_page(&site, "index.tmd");
         assert!(
             html.contains("alt=\"A nice pic\""),
             "card alt emitted: {html}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2762,24 +2610,21 @@ pub(crate) mod tests {
         // `type: list` KEEPS the `image:` thumbnail (reading-first feed); plain
         // `type: default` is the same layout WITHOUT the thumbnail (a formal text list,
         // e.g. a CV's projects). The two differ only in the image.
-        let root = write_site(
-            "listvsdefault",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "feed.tmd",
-                    "---\ntitle: Feed\nlisting:\n  contents: posts\n  type: list\n---\n\n# Feed\n",
-                ),
-                (
-                    "plain.tmd",
-                    "---\ntitle: Plain\nlisting:\n  contents: posts\n  type: default\n---\n\n# Plain\n",
-                ),
-                (
-                    "posts/p.tmd",
-                    "---\ntitle: Post\nimage: pic.png\nimage-alt: A nice pic\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "feed.tmd",
+                "---\ntitle: Feed\nlisting:\n  contents: posts\n  type: list\n---\n\n# Feed\n",
+            ),
+            (
+                "plain.tmd",
+                "---\ntitle: Plain\nlisting:\n  contents: posts\n  type: default\n---\n\n# Plain\n",
+            ),
+            (
+                "posts/p.tmd",
+                "---\ntitle: Post\nimage: pic.png\nimage-alt: A nice pic\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let (feed, _) = render_page(&site, "feed.tmd");
         let (plain, _) = render_page(&site, "plain.tmd");
@@ -2800,7 +2645,6 @@ pub(crate) mod tests {
                 && !plain.contains("class=\"tali-card-img\""),
             "default stays text-only: {plain}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// PA-M3: a listing is a real list, so assistive tech announces "list, N items" and
@@ -2812,24 +2656,21 @@ pub(crate) mod tests {
     /// a11y defect for a worse one.
     #[test]
     fn a_listing_is_a_list_so_at_can_announce_and_navigate_it() {
-        let root = write_site(
-            "listingsemantics",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n  type: list\n---\n\n# Blog\n",
-                ),
-                (
-                    "posts/a.tmd",
-                    "---\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n",
-                ),
-                (
-                    "posts/b.tmd",
-                    "---\ntitle: B\ndate: 2026-01-02\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\nlisting:\n  contents: posts\n  type: list\n---\n\n# Blog\n",
+            ),
+            (
+                "posts/a.tmd",
+                "---\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n",
+            ),
+            (
+                "posts/b.tmd",
+                "---\ntitle: B\ndate: 2026-01-02\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let (blog, _) = render_page(&site, "blog.tmd");
 
@@ -2862,7 +2703,6 @@ pub(crate) mod tests {
             !blog.contains("role=\"listitem\""),
             "cards must not take a listitem role, which would replace their link role: {blog}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2873,20 +2713,17 @@ pub(crate) mod tests {
         // lint only reads a block that *starts* with a heading. Cards emit <h2>. Assert
         // through the tag walker: the inlined stylesheet also spells `.tali-card-title`,
         // so a substring scan is not evidence about the markup.
-        let root = write_site(
-            "cardheading",
-            &[
-                ("_site.yml", "title: Demo\n"),
-                (
-                    "blog.tmd",
-                    "---\ntitle: Blog\ntitle-block-style: none\nlisting:\n  contents: posts\n---\n\nIntro.\n",
-                ),
-                (
-                    "posts/a.tmd",
-                    "---\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Demo\n"),
+            (
+                "blog.tmd",
+                "---\ntitle: Blog\ntitle-block-style: none\nlisting:\n  contents: posts\n---\n\nIntro.\n",
+            ),
+            (
+                "posts/a.tmd",
+                "---\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n",
+            ),
+        ]);
         let site = Site::discover(&root);
         let (blog, _) = render_page(&site, "blog.tmd");
         let card_titles_at = |level: &str| {
@@ -2912,7 +2749,6 @@ pub(crate) mod tests {
             0,
             "no card title may remain an <h3>: {blog}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The per-page cross-page link check the preview runs on every save judges only the
@@ -2921,17 +2757,14 @@ pub(crate) mod tests {
     /// module went, with the preview's second diagnostic type.)
     #[test]
     fn a_broken_cross_page_link_is_reported_only_on_the_linking_page() {
-        let root = write_site(
-            "xpage-for",
-            &[
-                ("_site.yml", "title: T\n"),
-                (
-                    "index.tmd",
-                    "# Home\n\nSee [the other page](other.tmd#nope).\n",
-                ),
-                ("other.tmd", "# Real Heading\n\nBody.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            (
+                "index.tmd",
+                "# Home\n\nSee [the other page](other.tmd#nope).\n",
+            ),
+            ("other.tmd", "# Real Heading\n\nBody.\n"),
+        ]);
         let site = Site::discover(&root);
         assert!(
             !site.validate_cross_page_links_for("index.tmd").is_empty(),
@@ -2941,7 +2774,6 @@ pub(crate) mod tests {
             site.validate_cross_page_links_for("other.tmd").is_empty(),
             "other.tmd has no broken outgoing link"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A document built on its own has no sibling project beside it to link into: a link out of
@@ -2951,16 +2783,13 @@ pub(crate) mod tests {
     /// single-file gate always ran.
     #[test]
     fn a_lone_document_s_link_out_of_its_folder_is_checked() {
-        let root = write_site(
-            "lone-climb",
-            &[
-                (
-                    "doc/a.tmd",
-                    "# A\n\n[there](../there.pdf) and [gone](../gone.pdf)\n",
-                ),
-                ("there.pdf", "%PDF"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "doc/a.tmd",
+                "# A\n\n[there](../there.pdf) and [gone](../gone.pdf)\n",
+            ),
+            ("there.pdf", "%PDF"),
+        ]);
         let site = Site::discover_document(&root.join("doc/a.tmd"));
         let broken: Vec<String> = site
             .validate_cross_page_links_for("a.tmd")
@@ -2969,7 +2798,6 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(broken.len(), 1, "{broken:?}");
         assert!(broken[0].contains("../gone.pdf"), "{broken:?}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A listing is project chrome: its cards are the project's other pages. A listing page
@@ -2979,20 +2807,17 @@ pub(crate) mod tests {
     /// note at its `listing:` key says why; the project build still lists the post.
     #[test]
     fn a_listing_page_built_alone_drops_its_listing_with_a_note() {
-        let root = write_site(
-            "alone-listing",
-            &[
-                ("_site.yml", "title: P\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\nlisting:\n  contents: posts\n---\n\nWelcome.\n",
-                ),
-                (
-                    "posts/one.tmd",
-                    "---\ntitle: One\ndate: 2026-01-02\n---\n\nBody.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: P\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\nlisting:\n  contents: posts\n---\n\nWelcome.\n",
+            ),
+            (
+                "posts/one.tmd",
+                "---\ntitle: One\ndate: 2026-01-02\n---\n\nBody.\n",
+            ),
+        ]);
         let src = std::fs::read_to_string(root.join("index.tmd")).unwrap();
         let alone = Site::discover_document(&root.join("index.tmd"));
         let mut blocks = render::render_document(&src).blocks;
@@ -3015,7 +2840,6 @@ pub(crate) mod tests {
         assert_eq!(warnings[0].line, Some(3), "at the `listing:` key");
         let project = Site::discover(&root).render_page("index.tmd").unwrap();
         assert!(project.contains("href=\"posts/one.html\""), "{project}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A project never contains another: `build <parent>` publishes a nested project's pages
@@ -3023,15 +2847,12 @@ pub(crate) mod tests {
     /// honest minimum (nested projects were cut); it was silent (config-seam #18).
     #[test]
     fn a_nested_project_s_config_is_reported() {
-        let root = write_site(
-            "nested",
-            &[
-                ("_site.yml", "title: Outer\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                ("sub/_site.yml", "title: Inner\n"),
-                ("sub/s.tmd", "---\ntitle: S\n---\n\nS.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Outer\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("sub/_site.yml", "title: Inner\n"),
+            ("sub/s.tmd", "---\ntitle: S\n---\n\nS.\n"),
+        ]);
         let site = Site::discover(&root);
         assert!(
             site.warnings
@@ -3040,7 +2861,6 @@ pub(crate) mod tests {
             "{:?}",
             site.warnings
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A site warning as `file:line: message`, the form every verb prints it in.
@@ -3058,14 +2878,11 @@ pub(crate) mod tests {
     /// reported against `_site.yml` with no line (audit 2026-09-24 NEW-A).
     #[test]
     fn site_warnings_are_located_where_they_were_written() {
-        let root = write_site(
-            "located",
-            &[
-                ("_site.yml", "title: T\ntitel: oops\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                ("posts/p.tmd", "---\ntitle: P\ndraft: maybe\n---\n\nBody.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\ntitel: oops\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("posts/p.tmd", "---\ntitle: P\ndraft: maybe\n---\n\nBody.\n"),
+        ]);
         let site = Site::discover_with(&root, DraftMode::Include);
         let found = |needle: &str| {
             site.warnings
@@ -3084,7 +2901,6 @@ pub(crate) mod tests {
             "{}",
             found("draft")
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Previewing or building one loose document reads that document and nothing else: a
@@ -3092,23 +2908,19 @@ pub(crate) mod tests {
     /// it (leads site/mod.rs:340, measured at 4000 sibling warnings for one note).
     #[test]
     fn a_single_document_project_reads_no_sibling() {
-        let root = write_site(
-            "no-siblings",
-            &[
-                ("note.tmd", "---\ntitle: Note\n---\n\nThe note.\n"),
-                (
-                    "other.tmd",
-                    "---\ntitle: Other\ndraft: maybe\n---\n\nUnrelated.\n",
-                ),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("note.tmd", "---\ntitle: Note\n---\n\nThe note.\n"),
+            (
+                "other.tmd",
+                "---\ntitle: Other\ndraft: maybe\n---\n\nUnrelated.\n",
+            ),
+        ]);
         let site = Site::discover_document(&root.join("note.tmd"));
         assert!(
             site.warnings.iter().all(|w| !loc(w).contains("other.tmd")),
             "{:?}",
             site.warnings
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The warning for a listing whose `id:` matches nothing names the line that wrote the
@@ -3117,14 +2929,11 @@ pub(crate) mod tests {
     #[test]
     fn a_listing_id_that_matches_nothing_is_located() {
         let src = "---\ntitle: Home\nlisting:\n  - contents: posts\n    id: nowhere\n---\n\nHi.\n";
-        let root = write_site(
-            "listing-id",
-            &[
-                ("_site.yml", "title: T\n"),
-                ("index.tmd", src),
-                ("posts/a.tmd", "---\ntitle: A\n---\n\nA.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: T\n"),
+            ("index.tmd", src),
+            ("posts/a.tmd", "---\ntitle: A\n---\n\nA.\n"),
+        ]);
         let site = Site::discover(&root);
         let page = site.page("index.tmd").unwrap().clone();
         let mut doc =
@@ -3136,7 +2945,6 @@ pub(crate) mod tests {
             .find(|w| w.message.contains("id: nowhere"))
             .unwrap_or_else(|| panic!("the listing id is reported: {warnings:?}"));
         assert_eq!(w.line, Some(5), "{w:?}");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A chrome link carrying a `?query` is resolved without it, as a body link is: a nav
@@ -3145,23 +2953,19 @@ pub(crate) mod tests {
     /// residual).
     #[test]
     fn a_chrome_link_with_a_query_is_judged_by_its_page() {
-        let root = write_site(
-            "chrome-query",
-            &[
-                (
-                    "_site.yml",
-                    "title: T\nnav:\n  - { text: Wip, href: \"wip.tmd?v=1\" }\n",
-                ),
-                ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
-                ("wip.tmd", "---\ntitle: Wip\ndraft: true\n---\n\nNot yet.\n"),
-            ],
-        );
+        let root = TempDir::with_files(&[
+            (
+                "_site.yml",
+                "title: T\nnav:\n  - { text: Wip, href: \"wip.tmd?v=1\" }\n",
+            ),
+            ("index.tmd", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("wip.tmd", "---\ntitle: Wip\ndraft: true\n---\n\nNot yet.\n"),
+        ]);
         let site = Site::discover(&root);
         let broken = site.validate_chrome_links();
         assert!(
             broken.iter().any(|w| w.message.contains("wip.tmd?v=1")),
             "{broken:?}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

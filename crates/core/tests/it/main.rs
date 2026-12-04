@@ -1,0 +1,18 @@
+//! The integration tests of `taliesin-core`: one binary, a module per topic. `cwd.rs` is a
+//! binary of its own because its tests move the process working directory.
+
+mod support;
+
+mod assets;
+mod cells;
+mod cite;
+mod corpus;
+mod diagnostics;
+mod includes;
+mod live_edit;
+mod page;
+mod personas;
+mod repo;
+mod site;
+mod tech_blog;
+mod token_contract;
