@@ -852,9 +852,16 @@ mod config_tests {
         let cfg = parse_native(&v, &mut w, ConfigSource(None));
         assert!(cfg.nav.left.is_empty(), "{:?}", cfg.nav);
         let footer = cfg.footer.expect("a footer");
-        assert!(footer.left.is_empty() && footer.right.len() == 1, "{footer:?}");
+        assert!(
+            footer.left.is_empty() && footer.right.len() == 1,
+            "{footer:?}"
+        );
         let w: Vec<String> = w.iter().map(|w| w.message.clone()).collect();
-        for needle in ["nav section `right`", "footer section `center`", "icon `mastodon`"] {
+        for needle in [
+            "nav section `right`",
+            "footer section `center`",
+            "icon `mastodon`",
+        ] {
             assert!(w.iter().any(|m| m.contains(needle)), "{needle}: {w:?}");
         }
         assert!(super::super::chrome::social_icon("x").is_none());

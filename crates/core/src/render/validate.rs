@@ -30,10 +30,8 @@ pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
     Term::new("fig-cap", "Figure caption."),
     Term::new("lst-cap", "Listing (code) caption."),
     Term::new("tbl-cap", "Table caption."),
-    Term::new("code-fold", "Collapse the code block (`true`).").with_values(&[
-        ("true", "Start collapsed."),
-        ("false", "Never collapse."),
-    ]),
+    Term::new("code-fold", "Collapse the code block (`true`).")
+        .with_values(&[("true", "Start collapsed."), ("false", "Never collapse.")]),
     Term::new("code-summary", "Summary label for a folded code block."),
     // {js}
     Term::new(
@@ -401,13 +399,11 @@ mod tests {
         let got: Vec<_> = w.iter().map(|w| (w.message.as_str(), w.line)).collect();
         assert_eq!(
             got,
-            vec![
-                (
-                    "`echo` has no effect on a `{js}` cell: a running `{js}` cell never shows \
+            vec![(
+                "`echo` has no effect on a `{js}` cell: a running `{js}` cell never shows \
                      its source",
-                    Some(11)
-                ),
-            ]
+                Some(11)
+            ),]
         );
         assert!(w.iter().all(|w| w.file.as_deref() == Some("p.tmd")
             && w.severity == crate::render::Severity::Warning));

@@ -175,11 +175,7 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .collect();
-        assert_eq!(
-            rendered,
-            ["fig-top", "fig-div"],
-            "the render's ids"
-        );
+        assert_eq!(rendered, ["fig-top", "fig-div"], "the render's ids");
         assert_eq!(scanned, rendered);
     }
 

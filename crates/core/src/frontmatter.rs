@@ -1082,11 +1082,7 @@ mod tests {
             assert!(w.message.contains(needle), "{fm:?}: {}", w.message);
             assert_eq!(w.line, Some(line), "{fm:?}: {w:?}");
         }
-        for fm in [
-            "toc: yes\n",
-            "toc: false\n",
-            "toc:\n",
-        ] {
+        for fm in ["toc: yes\n", "toc: false\n", "toc:\n"] {
             let ws = validate_front_matter(&format!("---\ntitle: X\n{fm}---\n"));
             assert!(ws.is_empty(), "{fm:?}: {ws:?}");
         }
@@ -1166,7 +1162,6 @@ mod tests {
             warn_texts("---\ntitle: A post\n---\n").is_empty(),
             "a page with no `image:` at all has nothing to warn about"
         );
-
     }
 
     /// The calibration guard. `image:` inside a fenced YAML EXAMPLE is prose, not front

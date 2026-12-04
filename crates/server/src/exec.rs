@@ -283,7 +283,6 @@ impl CellOut {
             ..CellOut::default()
         }
     }
-
 }
 
 /// A cell of the last run that failed, located, for the build to report and count.
@@ -751,13 +750,7 @@ impl Executor {
         // A cell is "known" (restorable without running) when its output is on disk. A
         // forced re-run (Restart kernel) treats everything as unknown.
         let force = self.force_next;
-        let known = |i: usize| {
-            !force
-                && self
-                    .freeze
-                    .get(&hashes[i])
-                    .is_some()
-        };
+        let known = |i: usize| !force && self.freeze.get(&hashes[i]).is_some();
         let ran: Vec<String> = self.state.ran.iter().map(|r| r.hash.clone()).collect();
         let (shared, run_end) = plan(&ran, &hashes, known);
 
@@ -871,9 +864,7 @@ impl Executor {
                     // still honestly signals it did not run fresh. (`tali-error` => styled
                     // as an error AND uncacheable, so the diagnostic is never persisted.)
                     let cached = if !force {
-                        self.freeze
-                            .get(&hashes[i])
-                            .map(str::to_string)
+                        self.freeze.get(&hashes[i]).map(str::to_string)
                     } else {
                         None
                     };
@@ -1004,10 +995,7 @@ impl Executor {
                     continue;
                 }
                 if outputs[i].failure.is_none() {
-                    self.freeze.put(
-                        hashes[i].clone(),
-                        outputs[i].html.clone(),
-                    );
+                    self.freeze.put(hashes[i].clone(), outputs[i].html.clone());
                 }
             }
             // What these outputs were produced under. Only after a real execution: a pure
@@ -1860,7 +1848,6 @@ mod tests {
             empty_labelled_float_warning(&cell("plain"), "").is_none(),
             "an unlabelled empty cell is normal, not a phantom"
         );
-
     }
 
     fn python_cell_block(id: &str) -> Block {

@@ -3347,11 +3347,7 @@ mod tests {
         // The other side of the shared anchor-prefix list: a prose `{#` still gets them all.
         let mut prose = offered(11);
         prose.sort();
-        assert_eq!(
-            prose,
-            ["eq-", "fig-", "lst-", "tbl-"],
-            "prose `{{#`"
-        );
+        assert_eq!(prose, ["eq-", "fig-", "lst-", "tbl-"], "prose `{{#`");
         // A key the cell already set is not offered again: render reads the first one.
         let repeated = offered(15);
         assert!(

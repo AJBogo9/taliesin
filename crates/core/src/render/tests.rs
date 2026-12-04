@@ -288,7 +288,10 @@ fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
     assert_eq!(toc("toc: OFF\n"), Some(false));
     // Only the TOP-LEVEL key is the document's: a `toc:` nested under another block is
     // that block's sub-key.
-    assert_eq!(toc("title: X\nlisting:\n  contents: posts\n  toc: true\n"), None);
+    assert_eq!(
+        toc("title: X\nlisting:\n  contents: posts\n  toc: true\n"),
+        None
+    );
     assert_eq!(
         toc("format:\n  html:\n    toc: false\ntoc: true\n"),
         Some(true)
@@ -305,7 +308,6 @@ fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
         nested.blocks.iter().any(|b| b.id == "tali-title-block"),
         "a nested title-block-style is a sub-key, not the document's"
     );
-
 }
 
 /// ONE splitter decides what the front matter is. comrak's own front-matter extension
@@ -1189,7 +1191,9 @@ fn an_echo_false_figure_cell_still_registers_its_anchor() {
         "an `echo: false` figure must stay referenceable: {body}"
     );
     assert!(
-        !doc.warnings.iter().any(|w| w.message.contains("cross-referenc")),
+        !doc.warnings
+            .iter()
+            .any(|w| w.message.contains("cross-referenc")),
         "{:?}",
         doc.warnings
     );
@@ -1340,7 +1344,10 @@ fn duplicate_explicit_heading_ids_are_deduped() {
 fn a_sec_label_is_a_plain_heading_id_and_at_sec_is_literal_text() {
     let doc = render_document("## Methods {#sec-methods}\n\nSee @sec-methods.\n");
     let body = doc.body_html();
-    assert!(body.contains("id=\"sec-methods\""), "heading id kept: {body}");
+    assert!(
+        body.contains("id=\"sec-methods\""),
+        "heading id kept: {body}"
+    );
     assert!(
         body.contains("See @sec-methods.") && !body.contains("tali-xref"),
         "literal text, no cross-reference link: {body}"
@@ -2452,7 +2459,10 @@ fn a_column_margin_div_is_a_plain_custom_class_div() {
         doc.blocks[0].html
     );
     assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
-    assert!(!BASE_CSS.contains(".column-margin"), "no margin-note rule ships");
+    assert!(
+        !BASE_CSS.contains(".column-margin"),
+        "no margin-note rule ships"
+    );
 }
 
 #[test]
@@ -2560,7 +2570,9 @@ fn input_shortcode_other_types_emit_their_native_control() {
         );
         assert!(!doc.body_html().contains(&format!("type=\"{t}\"")), "{t}");
         assert!(
-            doc.warnings.iter().any(|w| w.message.contains("unknown input type")),
+            doc.warnings
+                .iter()
+                .any(|w| w.message.contains("unknown input type")),
             "{t}: {:?}",
             doc.warnings
         );
@@ -2596,8 +2608,9 @@ fn a_duplicate_cross_reference_label_warning_is_located() {
     // The warning must carry the DUPLICATE's source line for click-to-source — like the
     // "duplicate heading id" warning right beside it already does — not the unlocated
     // string that half-reproduces the Quarto flaw D53 critiques (§2 #1).
-    let doc =
-        render_document("![First](a.png){#fig-dup}\n\n![Second](b.png){#fig-dup}\n\nSee @fig-dup.\n");
+    let doc = render_document(
+        "![First](a.png){#fig-dup}\n\n![Second](b.png){#fig-dup}\n\nSee @fig-dup.\n",
+    );
     let w = doc
         .warnings
         .iter()
@@ -4459,8 +4472,6 @@ fn unterminated_fence_warns_located() {
         "a closed fence must not warn"
     );
 }
-
-
 
 /// A front-matter-less document starting with an `# H1` used to render `<title>` as the
 /// file stem (standalone) or as nothing at all (site path, where `og:title` then quietly

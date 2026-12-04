@@ -3005,12 +3005,7 @@ mod project_tests {
         // every rebuild after it silently produced empty outputs — the same silent-drop the
         // whole item is about, reintroduced one predicate downstream of the fix. Every
         // container kind, because the bypass decision is per page, not per container.
-        for wrapper in [
-            ".callout-note",
-            ".panel-tabset",
-            ".column-page",
-            ".custom",
-        ] {
+        for wrapper in [".callout-note", ".panel-tabset", ".column-page", ".custom"] {
             let src = format!(
                 "---\ntitle: T\n---\n\n::: {{{wrapper}}}\n\n\
                  ```{{python}}\nprint(1)\n```\n\n:::\n"

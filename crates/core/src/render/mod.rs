@@ -1133,13 +1133,7 @@ fn render_internal_impl(
     // `apply_table_captions` just folded in.
     dedup_element_ids(&mut blocks, &mut warnings);
     let bib_line = crate::frontmatter::bibliography_line(src);
-    let bib = load_bibliography(
-        &bib_paths,
-        base_dir,
-        include_root,
-        bib_line,
-        &mut warnings,
-    );
+    let bib = load_bibliography(&bib_paths, base_dir, include_root, bib_line, &mut warnings);
     // `src` here is the POST-INCLUDE BUFFER, while a block's line is the MAPPED line in the
     // file the author wrote: pairing the two is the bug CLAUDE.md says keeps happening. The
     // two agree line-for-line exactly when nothing was spliced in, and `origins` says so

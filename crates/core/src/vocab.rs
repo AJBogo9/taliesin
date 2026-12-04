@@ -80,12 +80,10 @@ impl Vocab {
 /// `render::DIV_FEATURE_CLASSES` (the near-miss anchor for the div-class did-you-mean); the
 /// `div_classes_are_a_subset_of_the_validator_vocab` test pins that so the two can't drift.
 /// Keep in sync with the `.class` dispatch in `render/divs.rs`.
-const DIV_CLASS_NAMES: Vocab = Vocab(&[
-    Term::new(
-        "column-page",
-        "Widen content past the text column, up to the page width.",
-    ),
-]);
+const DIV_CLASS_NAMES: Vocab = Vocab(&[Term::new(
+    "column-page",
+    "Widen content past the text column, up to the page width.",
+)]);
 
 /// The structural div classes offered, with their descriptions.
 pub fn div_classes() -> Vec<Named> {
@@ -127,15 +125,13 @@ pub struct DivAttribute {
 /// The attribute vocabulary, derived from the `attrs.get(…)` dispatch in `render/divs.rs`.
 /// An attribute no branch reads is a no-op the editor must not recommend, which
 /// [`tests::every_div_attribute_is_live`] enforces by rendering every pair below.
-const DIV_ATTRIBUTES: &[DivAttribute] = &[
-    DivAttribute {
-        name: "collapse",
-        description: "Fold into a `<details>` that starts closed.",
-        value: "true",
-        scope: &[DivScope::Callouts],
-        probe: "true",
-    },
-];
+const DIV_ATTRIBUTES: &[DivAttribute] = &[DivAttribute {
+    name: "collapse",
+    description: "Fold into a `<details>` that starts closed.",
+    value: "true",
+    scope: &[DivScope::Callouts],
+    probe: "true",
+}];
 
 impl DivAttribute {
     /// The class names this attribute is offered on.
