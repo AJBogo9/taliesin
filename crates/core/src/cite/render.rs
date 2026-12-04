@@ -1,5 +1,5 @@
 //! Citation + cross-reference HTML processing: walk block HTML, rewrite `[@key]`
-//! citation groups and `@fig-`/`@sec-`/… cross-references, and append a References
+//! citation groups and `@fig-`/`@tbl-`/… cross-references, and append a References
 //! section. Transforms only plain-text runs (never tags/code/math), so block
 //! sourcepos is untouched.
 
@@ -28,10 +28,12 @@ use std::collections::HashMap;
 /// cross-reference, so a blanket diagnostic false-fires on writing, and the tool's usual
 /// did-you-mean answer misfires here too (`thm` is exactly edit distance 2 from `tbl`).
 /// Silence for an unknown prefix beats a diagnostic that cries wolf on prose.
+///
+/// `sec` went on 2026-12-04 at zero use. A heading's `{#sec-x}` is a plain id now, linked
+/// as `[text](#sec-x)`, and `@sec-x` is literal text like any other unknown prefix.
 pub(crate) const XREF_LABELS: &[(&str, &str)] = &[
     ("fig", "Figure"),
     ("tbl", "Table"),
-    ("sec", "Section"),
     ("eq", "Equation"),
     ("lst", "Listing"),
 ];
@@ -44,7 +46,7 @@ fn xref_label(prefix: &str) -> Option<&'static str> {
         .map(|(_, l)| *l)
 }
 
-/// Whether `id` is a cross-reference anchor (`sec-…`, `fig-…`, …) that `@ref`
+/// Whether `id` is a cross-reference anchor (`fig-…`, `tbl-…`, …) that `@ref`
 /// resolves — its prefix before the first `-` is a known xref kind. Shares
 /// [`XREF_LABELS`] so it can't drift from the label lookup.
 pub fn is_xref_anchor(id: &str) -> bool {

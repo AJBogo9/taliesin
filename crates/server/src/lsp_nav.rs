@@ -527,23 +527,23 @@ mod tests {
     /// Where an id is DEFINED, as core reads a definition (audit 2026-09-24, scanners #6b):
     /// the `{#id}` of an attribute block on a markdown line, or the `#| label:` in the leading
     /// option block of a top-level executable cell. The first `#id` or `label: id` anywhere
-    /// in the buffer used to win, so F12 on `@sec-method` landed on a `(#sec-method)` link or
+    /// in the buffer used to win, so F12 on `@fig-method` landed on a `(#fig-method)` link or
     /// on a code sample showing the syntax.
     #[test]
     fn definition_site_reads_only_what_the_page_defines() {
         let text = [
-            "Read [the method](#sec-method) and @sec-method.",
+            "Read [the method](#fig-method) and @fig-method.",
             "",
             "```markdown",
-            "## Method {#sec-method}",
+            "![Method](m.png){#fig-method}",
             "#| label: fig-shown",
             "```",
             "",
-            "<!-- ## Old {#sec-method} -->",
+            "<!-- ![Old](m.png){#fig-method} -->",
             "",
-            "    ## Indented {#sec-method}",
+            "    ![Indented](m.png){#fig-method}",
             "",
-            "## Method {#sec-method}",
+            "![Method](m.png){#fig-method}",
             "",
             "```{python}",
             "#| echo: false",
@@ -555,7 +555,7 @@ mod tests {
             "![A plot](p.png){#fig-img}",
         ]
         .join("\n");
-        assert_eq!(definition_site(&text, "sec-method"), Some((11, 12)));
+        assert_eq!(definition_site(&text, "fig-method"), Some((11, 18)));
         assert_eq!(definition_site(&text, "fig-plot"), Some((15, 10)));
         assert_eq!(definition_site(&text, "fig-img"), Some((20, 18)));
         assert_eq!(definition_site(&text, "fig-shown"), None, "a sample");

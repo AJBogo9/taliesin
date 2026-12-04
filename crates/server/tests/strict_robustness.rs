@@ -739,12 +739,12 @@ fn the_single_file_gate_fails_what_the_single_file_build_fails() {
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(
         dir.join("other.tmd"),
-        "---\ntitle: Other\n---\n\n## The other section {#sec-other}\n\nBody.\n",
+        "---\ntitle: Other\n---\n\n![The other figure](other.png){#fig-other}\n\nBody.\n",
     )
     .unwrap();
     fs::create_dir_all(dir.join("posts")).unwrap();
     let page = dir.join("posts/p.tmd");
-    fs::write(&page, "---\ntitle: P\n---\n\nSee @sec-other.\n").unwrap();
+    fs::write(&page, "---\ntitle: P\n---\n\nSee @fig-other.\n").unwrap();
 
     let check = taliesin()
         .arg("build")
@@ -764,7 +764,7 @@ fn the_single_file_gate_fails_what_the_single_file_build_fails() {
         String::from_utf8_lossy(&build.stderr),
     );
     assert!(
-        !build.status.success() && build_err.contains("@sec-other"),
+        !build.status.success() && build_err.contains("@fig-other"),
         "precondition: the single-file build fails on the dead reference:\n{build_err}"
     );
     assert!(
@@ -772,7 +772,7 @@ fn the_single_file_gate_fails_what_the_single_file_build_fails() {
         "--check-only on the same file must fail too:\n{check_err}"
     );
     assert!(
-        check_err.contains("@sec-other"),
+        check_err.contains("@fig-other"),
         "and name it:\n{check_err}"
     );
 }

@@ -2,7 +2,7 @@
 //!
 //! **What:** citations (`[@key]`, `[@key, locator]`, `[@a; @b]`) become numbered
 //! links to an auto-generated References section, formatted from a parsed BibTeX
-//! file; cross-references (`@fig-x`, `@sec-x`, …) become anchor links labelled by
+//! file; cross-references (`@fig-x`, `@tbl-x`, …) become anchor links labelled by
 //! kind and, when the number is known, carrying it ("Figure 3"). Not a full CSL
 //! engine — numbering for *computed* figures arrives with execution.
 //!

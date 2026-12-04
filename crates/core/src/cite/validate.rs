@@ -39,7 +39,7 @@ pub fn validate_xrefs(blocks: &[Block], src: Option<&str>) -> Vec<Warning> {
                 Some(near) => Warning::new(format!("broken cross-reference: @{a}"))
                     .did_you_mean(Some(&format!("@{near}"))),
                 None => Warning::new(format!(
-                    "broken cross-reference: @{a} (no such figure/section/\u{2026})"
+                    "broken cross-reference: @{a} (no such figure/table/\u{2026})"
                 )),
             }
             .severity(Severity::Error);
@@ -81,8 +81,8 @@ fn local_anchors(blocks: &[Block]) -> BTreeSet<String> {
 /// The nearest same-kind anchor to a broken one, e.g. `fig-reslts` -> `fig-results`.
 ///
 /// Matching is on the *stem* (the part after the kind prefix), for two reasons: a
-/// broken `@fig-x` must never suggest a `@sec-y` (the label would read "Figure" and
-/// link to a section), and the shared prefix would otherwise pad every name past the
+/// broken `@fig-x` must never suggest a `@tbl-y` (the label would read "Figure" and
+/// link to a table), and the shared prefix would otherwise pad every name past the
 /// short-name guard, so `fig-a` would suggest `fig-b`.
 fn suggest(broken: &str, anchors: &BTreeSet<String>) -> Option<String> {
     let (kind, stem) = broken.split_once('-')?;

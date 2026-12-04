@@ -92,7 +92,7 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
                    assets (images only), links, the `{js}` reactive graph, a11y (alt text +
                    heading skips) and bibliography. **The keep test is "a defect the author
                    cannot see in the rendered page"**
-  src/cite/        citations ([@key]) + cross-references (@fig-, @sec-): a module dir
+  src/cite/        citations ([@key]) + cross-references (@fig-, @tbl-): a module dir
   src/site/        websites (its own CLAUDE.md maps it). `Site::discover` is the project,
                    `discover_document` a named document's project scoped to it. Discovery
                    renders nothing: a reference resolves only on its own page, so no pass
@@ -287,7 +287,7 @@ bypassed by `--no-verify`.
   only where the vocabulary is open or narrowed on purpose: div classes
   (`vocab::DIV_CLASS_NAMES` and `render::DIV_FEATURE_CLASSES` are the same one width
   escape, `column-page`; a test pins the subset), div attributes, cell languages
-  and math commands. Cross-references: `vocab::xref_prefixes()` is all **5**
+  and math commands. Cross-references: `vocab::xref_prefixes()` is all **4**
   `XREF_LABELS`. **An unknown xref prefix is silent, always, and deliberately**:
   `parse_xref` cannot tell `@rust-lang` in prose from a misspelled reference, so a
   diagnostic would false-fire on writing (and did-you-mean misfires: `thm` is edit

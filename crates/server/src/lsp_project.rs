@@ -215,20 +215,20 @@ mod tests {
         dir
     }
 
-    /// A two-page project: `index.tmd` defines `fig-one` and references `sec-two`;
-    /// `ch/two.tmd` defines `sec-two` and references `fig-one` and a dangling `fig-gone`.
+    /// A two-page project: `index.tmd` defines `fig-one` and references `fig-two`;
+    /// `ch/two.tmd` defines `fig-two` and references `fig-one` and a dangling `fig-gone`.
     fn fixture(name: &str) -> PathBuf {
         let root = scratch(name);
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         std::fs::create_dir_all(root.join("ch")).unwrap();
         std::fs::write(
             root.join("index.tmd"),
-            "# Index\n\n![p](i.png){#fig-one}\n\nSee @sec-two.\n",
+            "# Index\n\n![p](i.png){#fig-one}\n\nSee @fig-two.\n",
         )
         .unwrap();
         std::fs::write(
             root.join("ch/two.tmd"),
-            "# Two {#sec-two}\n\n## Deeper\n\nSee @fig-one and @fig-gone.\n",
+            "# Two\n\n![t](t.png){#fig-two}\n\n## Deeper\n\nSee @fig-one and @fig-gone.\n",
         )
         .unwrap();
         root
@@ -250,13 +250,13 @@ mod tests {
         // Five lines, so the shift is unmistakable and no off-by-one can pass by luck.
         std::fs::write(
             root.join("_includes/intro.tmd"),
-            "Some intro prose.\n\n## Included {#sec-included}\n\nMore prose.\n",
+            "Some intro prose.\n\n![Included](inc.png){#fig-included}\n\nMore prose.\n",
         )
         .unwrap();
         std::fs::write(
             root.join("chapter.tmd"),
-            "# Chapter {#sec-chapter}\n\n{{< include _includes/intro.tmd >}}\n\n\
-             ## After {#sec-after}\n",
+            "![Chapter](c.png){#fig-chapter}\n\n{{< include _includes/intro.tmd >}}\n\n\
+             ![After](a.png){#fig-after}\n",
         )
         .unwrap();
 
@@ -265,13 +265,13 @@ mod tests {
         let at = |id: &str| anchors.iter().find(|a| a.id == id).unwrap();
 
         // Above the include: unchanged, and the control that proves the fixture is walked.
-        let before = at("sec-chapter");
+        let before = at("fig-chapter");
         assert!(before.path.ends_with("chapter.tmd"));
         assert_eq!(before.line, 0, "an anchor above the include is untouched");
 
         // Below it: the partial is five lines where the directive was one, so the buffer
         // line is 9 while the author's is 5.
-        let after = at("sec-after");
+        let after = at("fig-after");
         assert!(
             after.path.ends_with("chapter.tmd"),
             "an anchor written in the page belongs to the page: {}",
@@ -279,12 +279,12 @@ mod tests {
         );
         assert_eq!(
             after.line, 4,
-            "`## After` is the 5th line of chapter.tmd (0-based 4); a buffer line would be 8"
+            "`fig-after` is on the 5th line of chapter.tmd (0-based 4); a buffer line would be 8"
         );
 
         // Inside it: the anchor belongs to the partial that defines it, at the partial's
         // own line. Naming the page here would be a real, openable file at a wrong line.
-        let inside = at("sec-included");
+        let inside = at("fig-included");
         assert!(
             inside.path.ends_with("_includes/intro.tmd"),
             "an anchor authored in a partial must resolve to the partial: {}",
@@ -292,7 +292,7 @@ mod tests {
         );
         assert_eq!(
             inside.line, 2,
-            "`## Included` is the 3rd line of the partial (0-based 2)"
+            "`fig-included` is on the 3rd line of the partial (0-based 2)"
         );
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -338,11 +338,11 @@ mod tests {
         std::fs::write(
             root.join("two.tmd"),
             [
-                "# Two {#sec-two}",
+                "![Two](t.png){#fig-two}",
                 "",
-                "<!-- ## Old {#sec-old} -->",
+                "<!-- ![Old](o.png){#fig-old} -->",
                 "",
-                "    ## Indented {#sec-indented}",
+                "    ![Indented](i.png){#fig-indented}",
                 "",
                 "```markdown",
                 "#| label: fig-shown",
@@ -360,7 +360,7 @@ mod tests {
         let anchors = page_anchors(&page, &std::fs::read_to_string(&page).unwrap());
         let mut got: Vec<(&str, u32)> = anchors.iter().map(|a| (a.id.as_str(), a.line)).collect();
         got.sort_unstable();
-        assert_eq!(got, [("fig-cell", 11), ("sec-two", 0)]);
+        assert_eq!(got, [("fig-cell", 11), ("fig-two", 0)]);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -396,7 +396,7 @@ mod tests {
         // An existing page rewritten with a longer body, so both mtime and length differ.
         std::fs::write(
             root.join("ch/two.tmd"),
-            "# Two {#sec-two}\n\n## Deeper\n\nSee @fig-one.\n\n![q](q.png){#fig-late}\n",
+            "# Two\n\n![t](t.png){#fig-two}\n\n## Deeper\n\nSee @fig-one.\n\n![q](q.png){#fig-late}\n",
         )
         .unwrap();
         cache.get(&probe).unwrap();

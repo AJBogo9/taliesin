@@ -282,11 +282,11 @@ test("Phase 2 (injection): {{< shortcode >}} name is scoped", async () => {
   assert.ok(hasScope(toks, "include", "keyword.control.tmd.shortcode"), "the shortcode name is a control keyword");
 });
 
-test("Phase 2 (injection): @xref refs scoped; email is NOT a ref", async () => {
-  const toks = await tokenizeTmd("see @fig-scree and @sec-intro but not bob@rem-server.com\n");
+test("Phase 2 (injection): @xref refs scoped; @sec- and email are NOT refs", async () => {
+  const toks = await tokenizeTmd("see @fig-scree and @sec-intro but not bob@fig-server.com\n");
   assert.ok(hasScope(toks, "@fig-scree", "markup.other.reference.tmd"), "bare @fig- is a reference");
-  assert.ok(hasScope(toks, "@sec-intro", "markup.other.reference.tmd"), "bare @sec- is a reference");
-  const email = toks.find((t) => t.text.includes("rem-server"));
+  assert.ok(!hasScope(toks, "@sec-intro", "markup.other.reference.tmd"), "@sec- was cut: not a reference");
+  const email = toks.find((t) => t.text.includes("fig-server"));
   assert.ok(
     email && !email.scopes.some((s) => s.startsWith("markup.other.reference")),
     "bob@rem-server.com is NOT tokenized as a reference (word-boundary guard)"

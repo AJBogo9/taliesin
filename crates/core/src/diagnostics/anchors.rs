@@ -5,7 +5,7 @@ use crate::render::sourcepos_start_line as start_line;
 use crate::render::{Block, Severity, Warning};
 
 /// Same-page `href="#fragment"` values (without `#`) from MANUAL `<a>` links only.
-/// `@fig-`/`@sec-`/`@tbl-` cross-references (anchors carrying `tali-xref`) are skipped:
+/// `@fig-`/`@tbl-` cross-references (anchors carrying `tali-xref`) are skipped:
 /// they are validated by `validate_xrefs`, resolved cross-page by the site layer, and may
 /// target an id emitted only by code-cell execution (which static `check` does not run).
 /// Cross-page `href="page.html#x"` and empty `href="#"` are also skipped.
@@ -28,7 +28,7 @@ fn same_page_manual_fragments(html: &str) -> Vec<String> {
 /// In-page anchor links (`[text](#anchor)`) whose `#fragment` matches no element id on
 /// the page — a broken jump that silently lands nowhere (or scrolls to the top). The
 /// valid-target set is every `id="..."` the page emits, so it never false-flags a real
-/// anchor. (`@fig-`/`@sec-` cross-references are covered separately by `validate_xrefs`.)
+/// anchor. (`@fig-`/`@tbl-` cross-references are covered separately by `validate_xrefs`.)
 pub fn validate_internal_anchors(blocks: &[Block]) -> Vec<Warning> {
     // Static check never executes cells; a {python} or {js} cell can emit the target id at
     // runtime (e.g. `HTML('<div id="x">')`). Conservatively skip the manual-anchor check for

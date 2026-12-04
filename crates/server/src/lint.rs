@@ -1249,7 +1249,7 @@ mod tests {
                     "index.tmd",
                     "---\ntitle: Home\n---\n\n## A topic {#sec-topic}\n",
                 ),
-                ("other.tmd", "---\ntitle: Other\n---\n\nSee @sec-ghost.\n"),
+                ("other.tmd", "---\ntitle: Other\n---\n\nSee @fig-ghost.\n"),
             ],
         );
         let src = fs::read_to_string(dir.join("other.tmd")).unwrap();
@@ -1257,7 +1257,7 @@ mod tests {
         assert!(
             broken_xrefs(&diags)
                 .iter()
-                .any(|m| m.contains("@sec-ghost")),
+                .any(|m| m.contains("@fig-ghost")),
             "an anchor nothing defines is still broken: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
@@ -1423,7 +1423,7 @@ mod tests {
                      A [missing page](ghost.html), a [bad anchor](other.html#nope), \
                      a [good anchor](other.html#sec-real).\n\n\
                      ![](missing.png)\n\n\
-                     See @sec-ghost.\n",
+                     See @fig-ghost.\n",
                 ),
                 (
                     "other.tmd",

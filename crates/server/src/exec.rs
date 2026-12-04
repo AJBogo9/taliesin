@@ -1604,7 +1604,7 @@ fn output_block(cell: &CellRef, inner: &str) -> Block {
 /// An executed cell's numbered caption (`Figure N: …`, `Table N: …`), ready to sit in a
 /// `<figcaption>`/`<caption>`: core's one caption function ([`render::numbered_caption`],
 /// the label span plus the caption as inline markdown, as every other caption renders),
-/// then with its `@fig-`/`@tbl-`/`@sec-` cross-references linked.
+/// then with its `@fig-`/`@tbl-` cross-references linked.
 ///
 /// The linking cannot happen at render time: this caption only exists once the kernel
 /// has returned, which is after `cite::process` has walked the document. So the refs are

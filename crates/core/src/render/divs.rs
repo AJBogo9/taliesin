@@ -641,13 +641,8 @@ fn build_container(
         if let Some(w) = super::validate::validate_callout_kind(kind, open_line, file.clone()) {
             warnings.push(w);
         }
-        // Callout: use a leading heading, else the kind.
-        // When the title comes from a heading that carried a cross-reference anchor
-        // (`{#sec-x}`), preserve that id on the title element — else the anchor is
-        // stripped with the tags while `@sec-x` still resolves to a number, leaving a
-        // dead link. `id` on the title makes `#sec-x` scroll to the callout. Only
-        // xref-prefixed ids are hoisted (a plain autoslug title stays id-less, as before).
-        let mut title_id_attr = String::new();
+        // Callout: use a leading heading, else the kind. The heading's id goes with its
+        // tags: no reference resolves to a heading since `@sec-` was cut on 2026-12-04.
         // The heading is the AUTHOR's own words; only the kind is the tool speaking, and
         // only the kind is set at the label size; an authored title is the body size, because it
         // stands in for the heading the author often literally wrote. Marked with a class
@@ -658,13 +653,7 @@ fn build_container(
             .first()
             .is_some_and(|b| block_heading_level(&b.html).is_some())
         {
-            let heading = inner.remove(0).html;
-            if let Some(hid) =
-                extract_attr(&heading, "id").filter(|id| crate::cite::is_xref_anchor(id))
-            {
-                title_id_attr = format!(" id=\"{}\"", escape_attr(&hid));
-            }
-            strip_tags(&heading)
+            strip_tags(&inner.remove(0).html)
         } else {
             generated_kind_label = true;
             html_escape(&capitalize(kind))
@@ -682,11 +671,11 @@ fn build_container(
         match attrs.get("collapse") {
             Some("true") => {
                 format!(
-                    "<div class=\"callout callout-{kind} callout-collapse\"{data}><details><summary class=\"{title_class}\"{title_id_attr}>{title}</summary><div class=\"callout-body\">{body}</div></details></div>"
+                    "<div class=\"callout callout-{kind} callout-collapse\"{data}><details><summary class=\"{title_class}\">{title}</summary><div class=\"callout-body\">{body}</div></details></div>"
                 )
             }
             _ => format!(
-                "<div class=\"callout callout-{kind}\"{data}><div class=\"{title_class}\"{title_id_attr}>{title}</div><div class=\"callout-body\">{body}</div></div>"
+                "<div class=\"callout callout-{kind}\"{data}><div class=\"{title_class}\">{title}</div><div class=\"callout-body\">{body}</div></div>"
             ),
         }
     } else {

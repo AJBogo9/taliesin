@@ -1038,8 +1038,8 @@ fn resolve_completion(
             .collect()
     };
     // The cross-reference prefixes an anchor id can start with. `{#` defines any anchor; a
-    // cell's `label:` is offered only the prefixes that number a cell (`sec-`/`eq-` there
-    // make no anchor, and the lint says so).
+    // cell's `label:` is offered only the prefixes that number a cell (`eq-` there makes
+    // no anchor, and the lint says so).
     let anchor_prefixes = |typed: &str, numbered_only: bool| -> Vec<CompletionItem> {
         vocab::xref_prefixes()
             .iter()
@@ -3349,7 +3349,7 @@ mod tests {
         prose.sort();
         assert_eq!(
             prose,
-            ["eq-", "fig-", "lst-", "sec-", "tbl-"],
+            ["eq-", "fig-", "lst-", "tbl-"],
             "prose `{{#`"
         );
         // A key the cell already set is not offered again: render reads the first one.
@@ -3444,7 +3444,7 @@ mod tests {
         handshake(&client);
 
         let uri = Url::parse("file:///tmp/tali-lsp-comp-xref-typed.tmd").unwrap();
-        let text = "![A scree plot](img.png){#fig-scree}\n\n## Intro {#sec-intro}\n\nSee @fig\n"
+        let text = "![A scree plot](img.png){#fig-scree}\n\n$$x = 1$$ {#eq-intro}\n\nSee @fig\n"
             .to_string();
         did_open(&client, &uri, text);
         let _ = recv_publish(&client);
@@ -3457,7 +3457,7 @@ mod tests {
             "a target matching the typed prefix should survive, got {labels:?}"
         );
         assert!(
-            !labels.contains(&"sec-intro"),
+            !labels.contains(&"eq-intro"),
             "a target that does not match the typed prefix should be filtered out, got \
              {labels:?}"
         );

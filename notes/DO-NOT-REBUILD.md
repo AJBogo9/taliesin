@@ -186,8 +186,15 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
 `warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04),
 `{layout-ncol=N}` (cut 2026-12-04), the `number` and `text` inputs (cut 2026-12-04), figure
-`width=`, `height=` and `dark=` (cut 2026-12-04), `code-fold: show` (cut 2026-12-04) and
-`.column-margin` (cut 2026-12-04).
+`width=`, `height=` and `dark=` (cut 2026-12-04), `code-fold: show` (cut 2026-12-04),
+`.column-margin` (cut 2026-12-04) and `@sec-` references (cut 2026-12-04).
+
+- **2026-12-04 `@sec-` references were cut** (owner ruling 2026-12-04: build the smallest
+  product; no blog page cites a section). `sec` is gone from `XREF_LABELS`, so `@sec-x` is
+  literal text that reports nothing, like any unknown prefix, and a heading's `{#sec-x}` is a
+  plain id that a `[text](#sec-x)` link reaches. Gone with it: the flat section numbering, the
+  hoisting of a heading's id onto a callout title, and `sec` in the editor's completion and
+  grammar. **Do not re-add numbered section references.**
 
 - **2026-12-04 `.column-margin` was cut** (owner ruling 2026-12-04: build the smallest
   product; no blog page has one). A footnote is the margin note: it floats into the same

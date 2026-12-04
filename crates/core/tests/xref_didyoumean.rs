@@ -1,5 +1,5 @@
 //! Pins the did-you-mean suggestions on broken references to
-//! `corpus/diagnostics/refs.tmd`: a near-miss `@fig-`/`@sec-` cross-reference and a
+//! `corpus/diagnostics/refs.tmd`: a near-miss `@fig-` cross-reference and a
 //! near-miss `[@key]` citation each name the target the author meant, while a
 //! reference nothing resembles keeps its plain message.
 //!
@@ -24,15 +24,14 @@ fn near_miss_references_suggest_the_intended_target() {
     let xref_msgs = messages(&xrefs);
     for expected in [
         "broken cross-reference: @fig-reslts (did you mean `@fig-results`?)",
-        "broken cross-reference: @sec-summry (did you mean `@sec-summary`?)",
-        "broken cross-reference: @fig-nonexistent (no such figure/section/\u{2026})",
+        "broken cross-reference: @fig-nonexistent (no such figure/table/\u{2026})",
     ] {
         assert!(
             xref_msgs.contains(&expected),
             "missing warning:\n  {expected}\ngot:\n{xref_msgs:#?}"
         );
     }
-    assert_eq!(xrefs.len(), 3, "unexpected xref warnings:\n{xref_msgs:#?}");
+    assert_eq!(xrefs.len(), 2, "unexpected xref warnings:\n{xref_msgs:#?}");
 
     let cite_msgs = messages(&doc.warnings);
     for expected in [

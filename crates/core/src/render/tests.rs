@@ -13,6 +13,17 @@ fn render_html_page(src: &str, fallback_title: &str) -> String {
     built_page(&render_document(src), fallback_title)
 }
 
+/// Read the value of an HTML attribute off a block's LEADING start tag (e.g. `id="..."`).
+///
+/// Bounded to that one tag, and matched as a name, through [`tags`]/[`attrs`]: a bare
+/// `find(" id=\"")` over a whole block would answer with an id from an element nested
+/// inside it, or from a code sample merely showing one — and would miss an author's
+/// single-quoted spelling of the real thing.
+fn extract_attr(html: &str, name: &str) -> Option<String> {
+    let tag = tags(html).next()?;
+    attr_value(&tag, name).map(std::borrow::Cow::into_owned)
+}
+
 #[test]
 fn humanize_date_formats_iso_and_passes_through_everything_else() {
     assert_eq!(humanize_date("2026-04-14"), "14 April 2026"); // day un-padded
@@ -751,7 +762,7 @@ fn text_and_attributes_share_one_escaper_that_escapes_the_quote() {
 
 #[test]
 fn toc_href_matches_an_explicit_heading_id_containing_an_entity() {
-    // The `id` reaches `toc_html` via `extract_attr` over ALREADY-escaped heading HTML,
+    // The `id` reaches `toc_html` via `attr_value` over ALREADY-escaped heading HTML,
     // exactly like the entry text above — so escaping it a second time produced a TOC
     // href of `#r&amp;amp;d-notes` against an anchor of `r&amp;d-notes`: a dead link in
     // the *published build*, not just the preview. Auto-slugs strip `&`, which is why
@@ -1274,7 +1285,7 @@ fn heading_slug_respects_comrak_math_boundaries() {
 #[test]
 fn duplicate_explicit_heading_ids_are_deduped() {
     // Two headings with the SAME explicit `{#dup}` must NOT emit duplicate element
-    // ids (which would silently break in-page anchors + `@sec-` refs): the second
+    // ids (which would silently break in-page anchors): the second
     // gets a `-N` suffix, and a located warning is raised.
     let doc = render_document("# Title {#dup}\n\nText.\n\n# Title {#dup}\n\nMore.\n");
     let headings: Vec<&str> = doc
@@ -1322,18 +1333,20 @@ fn duplicate_explicit_heading_ids_are_deduped() {
     );
 }
 
+/// `@sec-` was cut on 2026-12-04 at zero use. A heading's `{#sec-x}` is a plain id, linked
+/// as `[text](#sec-x)`; `@sec-x` is literal text that reports nothing, like any unknown
+/// prefix (see `XREF_LABELS`).
 #[test]
-fn sec_label_makes_at_sec_resolve_to_a_number() {
+fn a_sec_label_is_a_plain_heading_id_and_at_sec_is_literal_text() {
     let doc = render_document("## Methods {#sec-methods}\n\nSee @sec-methods.\n");
     let body = doc.body_html();
+    assert!(body.contains("id=\"sec-methods\""), "heading id kept: {body}");
     assert!(
-        body.contains("id=\"sec-methods\""),
-        "heading id missing: {body}"
+        body.contains("See @sec-methods.") && !body.contains("tali-xref"),
+        "literal text, no cross-reference link: {body}"
     );
-    assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;1</a>"),
-        "@sec-methods did not resolve to a numbered Section link: {body}"
-    );
+    assert!(!crate::cite::is_xref_anchor("sec-methods"));
+    assert!(crate::cite::validate_xrefs(&doc.blocks, None).is_empty());
 }
 
 #[test]
@@ -2579,39 +2592,40 @@ fn input_shortcode_other_types_emit_their_native_control() {
 
 #[test]
 fn a_duplicate_cross_reference_label_warning_is_located() {
-    // A repeated `{#sec-x}`/`{#fig-x}`/`{#tbl-x}` is a duplicate cross-reference label.
+    // A repeated `{#fig-x}` is a duplicate cross-reference label.
     // The warning must carry the DUPLICATE's source line for click-to-source — like the
     // "duplicate heading id" warning right beside it already does — not the unlocated
     // string that half-reproduces the Quarto flaw D53 critiques (§2 #1).
-    let doc = render_document("## First {#sec-dup}\n\n## Second {#sec-dup}\n\nSee @sec-dup.\n");
+    let doc =
+        render_document("![First](a.png){#fig-dup}\n\n![Second](b.png){#fig-dup}\n\nSee @fig-dup.\n");
     let w = doc
         .warnings
         .iter()
         .find(|w| {
-            w.message.contains("duplicate cross-reference label") && w.message.contains("sec-dup")
+            w.message.contains("duplicate cross-reference label") && w.message.contains("fig-dup")
         })
         .expect("a duplicate cross-reference label warning");
-    // The duplicate (second) heading is on line 3.
+    // The duplicate (second) figure is on line 3.
     assert_eq!(
         w.line,
         Some(3),
         "located at the duplicate's line, got: {w:?}"
     );
     // "First definition wins" is the whole point, not just the warning: the registry keeps the
-    // FIRST section's number (1), and the bare `sec-dup` id stays on that first heading. A silent
+    // FIRST figure's number (1), and the bare `fig-dup` id stays on that first figure. A silent
     // last-wins regression stores the second number (2) while the id still points at the first —
     // the exact "link and number disagree, no diagnostic" flaw D53 critiques (§2 #1). Resolve the
     // reference so a regression here fails, instead of the warning firing over a wrong number.
     assert_eq!(
-        doc.xref_numbers.get("sec-dup").map(String::as_str),
+        doc.xref_numbers.get("fig-dup").map(String::as_str),
         Some("1"),
         "duplicate label must keep the first definition's number, got: {:?}",
         doc.xref_numbers
     );
     assert!(
         doc.body_html()
-            .contains("<a href=\"#sec-dup\" class=\"tali-xref\">Section&nbsp;1</a>"),
-        "@sec-dup must resolve to the first Section 1: {}",
+            .contains("<a href=\"#fig-dup\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        "@fig-dup must resolve to the first Figure 1: {}",
         doc.body_html()
     );
 }
@@ -4446,40 +4460,7 @@ fn unterminated_fence_warns_located() {
     );
 }
 
-#[test]
-fn heading_consumed_as_callout_title_keeps_its_anchor_id() {
-    // Batch 4: a `{#sec-x}` heading used as a callout title had its id stripped with
-    // its tags, so `@sec-x` resolved to a number but linked to a missing anchor. The
-    // id must survive on the callout title element.
-    let doc = render_document(
-        "See @sec-note.\n\n::: {.callout-note}\n## Important {#sec-note}\n\nBody.\n:::\n",
-    );
-    let body = doc.body_html();
-    assert!(
-        body.contains("class=\"callout-title\" id=\"sec-note\"")
-            || body.contains("id=\"sec-note\" class=\"callout-title\""),
-        "callout title must keep the consumed heading's #id, got: {body}"
-    );
-    // And the ref resolves (it was registered) — not a dangling data-tali-xref marker.
-    assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;1</a>"),
-        "the @sec-note ref should resolve to Section 1, got: {body}"
-    );
-}
 
-#[test]
-fn same_page_sec_refs_number_flat() {
-    // A same-page `@sec-` reads the flat sequential number of its labelled heading.
-    use std::path::Path;
-    let src = "See @sec-a and @sec-b.\n\n## One {#sec-a}\n\n## Two {#sec-b}\n";
-    let doc = render_document_scoped_with_site(src, Path::new("."), None);
-    let body = doc.body_html();
-    assert!(
-        body.contains("class=\"tali-xref\">Section&nbsp;1</a>")
-            && body.contains("class=\"tali-xref\">Section&nbsp;2</a>"),
-        "same-page @sec- refs number flat 1,2, got: {body}"
-    );
-}
 
 /// A front-matter-less document starting with an `# H1` used to render `<title>` as the
 /// file stem (standalone) or as nothing at all (site path, where `og:title` then quietly
@@ -4676,7 +4657,7 @@ fn demotion_preserves_anchor_id_and_source_keyed_block_id() {
     let titled = render_document("---\ntitle: T\n---\n\n# Methods\n");
     let demoted = &titled.blocks[1]; // the body heading, demoted h1 -> h2
     assert!(demoted.html.starts_with("<h2 "), "got: {}", demoted.html);
-    // The anchor slug is text-derived, so it survives demotion (#anchors + @sec- refs hold).
+    // The anchor slug is text-derived, so it survives demotion (#anchors hold).
     assert!(
         demoted.html.contains("id=\"methods\""),
         "anchor id unchanged: {}",
@@ -6978,8 +6959,7 @@ fn a_heading_slug_reads_character_references_as_the_characters_they_name() {
 /// The slug is built from the heading's markdown line, and `slugify` keeps every
 /// alphanumeric run it finds — a URL is nothing but those. `## See [the guide](using/
 /// writing.html) for more` slugged as `see-the-guide-using-writing-html-for-more`, and that
-/// id is what the on-page TOC links to, what a `@sec-` reference resolves to, and what a
-/// reader copies out of the address bar. `strip_math_for_slug` is the same patch for the
+/// id is what the on-page TOC links to and what a reader copies out of the address bar. `strip_math_for_slug` is the same patch for the
 /// same leak one construct along.
 #[test]
 fn a_link_in_a_heading_does_not_leak_its_url_into_the_anchor() {
@@ -7022,7 +7002,7 @@ fn a_link_in_a_heading_does_not_leak_its_url_into_the_anchor() {
 /// One context per input class of the 2026-09-24 audit's "scanner x input class" table
 /// (scanners.md, B2): a probe placed where comrak reads CODE or RAW HTML (`inert`) or
 /// PROSE, as `(name, inert, lines)`. The probe is every construct a line-reading pass acts
-/// on: a `:::` div, an `{{< input >}}`, an `{{< include >}}` and a `{#sec-}` heading.
+/// on: a `:::` div, an `{{< input >}}`, an `{{< include >}}` and a `{#fig-}` figure.
 fn line_pass_contexts() -> Vec<(&'static str, bool, Vec<String>)> {
     const PROBE: [&str; 5] = [
         "::: {.probe-div}",
@@ -7034,7 +7014,7 @@ fn line_pass_contexts() -> Vec<(&'static str, bool, Vec<String>)> {
     let probe = |prefix: &str| -> Vec<String> {
         PROBE
             .iter()
-            .chain(["# Probe heading {#sec-probe}"].iter())
+            .chain(["![Probe](probe.png){#fig-probe}"].iter())
             .map(|l| format!("{prefix}{l}"))
             .collect()
     };
@@ -7169,7 +7149,7 @@ fn line_pass_contexts() -> Vec<(&'static str, bool, Vec<String>)> {
 #[test]
 fn every_line_pass_agrees_with_comrak_about_what_is_code() {
     const AFTER: &str = "\nAfter paragraph.\n\n::: {.after-div}\nAfter div body.\n:::\n\n\
-{{< input name=\"after\" >}}\n\n{{< include _after.md >}}\n\n# After heading {#sec-after}\n";
+{{< input name=\"after\" >}}\n\n{{< include _after.md >}}\n\n![After](after.png){#fig-after}\n";
     let d = source_map_tmpdir("line-contexts");
     std::fs::write(d.join("_probe.md"), "PROBE-PARTIAL\n").unwrap();
     std::fs::write(d.join("_after.md"), "AFTER-PARTIAL\n").unwrap();
@@ -7193,7 +7173,7 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
         .collect();
     for (head, name) in &heads[1..] {
         let probe = "::: {.probe-div}\nprobe body\n:::\n{{< input name=\"probe\" >}}\n\
-{{< include _probe.md >}}\n# Probe heading {#sec-probe}\n";
+{{< include _probe.md >}}\n![Probe](probe.png){#fig-probe}\n";
         cases.push((name.to_string(), false, format!("{head}{probe}")));
     }
     let mut failures = Vec::new();
@@ -7213,7 +7193,7 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
             ("probe include", html.contains("PROBE-PARTIAL"), live),
             (
                 "probe anchor",
-                anchors.iter().any(|a| a == "sec-probe"),
+                anchors.iter().any(|a| a == "fig-probe"),
                 live,
             ),
             ("after div", html.contains("class=\"after-div\""), true),
@@ -7221,7 +7201,7 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
             ("after include", html.contains("AFTER-PARTIAL"), true),
             (
                 "after anchor",
-                anchors.iter().any(|a| a == "sec-after"),
+                anchors.iter().any(|a| a == "fig-after"),
                 true,
             ),
         ];

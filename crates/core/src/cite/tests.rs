@@ -286,7 +286,7 @@ fn a_citation_with_no_near_key_keeps_the_plain_message() {
 fn broken_xref_suggests_the_nearest_anchor_of_the_same_kind() {
     let blocks = vec![
         block("<figure id=\"fig-results\"><img src=\"x.png\"></figure>"),
-        block("<h2 id=\"sec-summary\">Summary</h2>"),
+        block("<table id=\"tbl-summary\"></table>"),
         block("<p>see <a href=\"#fig-reslts\" data-tali-xref=\"fig-reslts\">Figure</a></p>"),
     ];
     let w = validate_xrefs(&blocks, None);
@@ -300,9 +300,9 @@ fn broken_xref_suggests_the_nearest_anchor_of_the_same_kind() {
 
 #[test]
 fn a_broken_xref_never_suggests_an_anchor_of_a_different_kind() {
-    // `sec-results` is one edit from `fig-reslts`'s stem, but a Figure is not a Section.
+    // `tbl-results` is one edit from `fig-reslts`'s stem, but a Figure is not a Table.
     let blocks = vec![
-        block("<h2 id=\"sec-results\">Results</h2>"),
+        block("<table id=\"tbl-results\"></table>"),
         block("<p>see <a href=\"#fig-reslts\" data-tali-xref=\"fig-reslts\">Figure</a></p>"),
     ];
     let w = validate_xrefs(&blocks, None);

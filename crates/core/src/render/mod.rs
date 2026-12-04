@@ -611,7 +611,7 @@ fn render_internal_impl(
         .collect();
     let mut id_counts: HashMap<String, u32> = HashMap::new();
     // Heading anchor slugs (deduped) and the cross-reference number registry
-    // (figures + equations), both used for `@sec-x`/`@fig-x`/`@eq-x` and the TOC.
+    // (figures + equations), used for `@fig-x`/`@eq-x` and the TOC.
     let mut heading_slugs: HashMap<String, u32> = HashMap::new();
     let mut fig_count: usize = 0;
     let mut eq_count: usize = 0;
@@ -619,7 +619,6 @@ fn render_internal_impl(
     // on the page, so the annotator is threaded across the whole walk.
     let mut image_annotator = ImageAnnotator::new();
     let mut lst_count: usize = 0;
-    let mut sec_count: usize = 0;
     let top_heading_levels: Vec<usize> = root
         .children()
         .filter_map(|n| match &n.data.borrow().value {
@@ -811,28 +810,13 @@ fn render_internal_impl(
         // an explicit `#id` as the anchor (else a slug of the cleaned text), and
         // strip the attribute from the rendered heading below.
         let h_attr = heading_level.and_then(|_| parse_heading_attr(&block_src));
-        // A heading labelled `{#sec-x}` is numbered so a same-page `@sec-x` resolves to
-        // "Section N": a flat sequential number.
-        if let Some((_, Some(id))) = &h_attr
-            && id.starts_with("sec-")
-        {
-            sec_count += 1;
-            register_xref(
-                &mut xref_registry,
-                &mut warnings,
-                id,
-                sec_count.to_string(),
-                source_file.as_deref(),
-                src_line as u32,
-            );
-        }
         let id_attr = match heading_level {
             Some(_) => {
                 let id = match &h_attr {
                     // An explicit `{#id}` must be deduped too: two same explicit ids
                     // (or an explicit id colliding with an autoslug) would otherwise
-                    // emit DUPLICATE element ids, silently breaking in-page anchors
-                    // and `@sec-` refs. Route it through the SAME `heading_slugs` map
+                    // emit DUPLICATE element ids, silently breaking in-page anchors.
+                    // Route it through the SAME `heading_slugs` map
                     // the autoslug path uses (so explicit-vs-autoslug collisions are
                     // caught), and warn on the duplicate.
                     Some((_, Some(id))) => {
@@ -1088,8 +1072,7 @@ fn render_internal_impl(
         // One <h1> per page: when this render emits a visible title block, shift every body
         // heading so its sections nest directly beneath the title. `emits_title_block` is
         // the title-block insertion condition (not hidden, titled), computed once before
-        // the walk and shared with the section numbering above, so a shifted heading and
-        // its `@sec-` number can never disagree.
+        // the walk.
         if let Some(level) = heading_level
             && let Some(shift) = heading_shift
         {
@@ -2005,8 +1988,8 @@ fn math_close(chars: &[char], start: usize, display: bool) -> Option<usize> {
 ///
 /// `slugify` runs on the heading's markdown line and keeps every alphanumeric run it finds,
 /// which a URL is full of: `## See [the guide](using/writing.html) for more` slugged as
-/// `see-the-guide-using-writing-html-for-more`. That id is what the on-page TOC links, what
-/// `@sec-` resolves to and what a reader copies out of the address bar, and none of them
+/// `see-the-guide-using-writing-html-for-more`. That id is what the on-page TOC links and
+/// what a reader copies out of the address bar, and neither of them
 /// should carry a path. Same shape as [`strip_math_for_slug`], and for the same reason:
 /// the slug is built from source, so anything that is markup rather than visible text has
 /// to come out first.
@@ -2209,7 +2192,7 @@ fn strip_trailing_hardbreak(html: &str) -> String {
 }
 
 /// Register a cross-reference anchor → number, keeping the **first** definition and
-/// warning on a duplicate label. Otherwise a repeated `{#fig-x}`/`{#sec-x}` silently
+/// warning on a duplicate label. Otherwise a repeated `{#fig-x}` silently
 /// took the *last* number while the `#fig-x` anchor pointed at the *first* element —
 /// so `@fig-x` and the link target disagreed, with no diagnostic.
 fn register_xref(
@@ -2541,7 +2524,7 @@ fn toc_html(blocks: &[Block]) -> String {
         out.push_str(&format!(
             // `text` is `strip_tags` output, read back out of already-escaped heading HTML,
             // so it is NOT escaped again: a second pass turns `&amp;` into a visible
-            // `&amp;amp;`. `id` is `extract_attr` output, which the walker DECODES, so it is
+            // `&amp;amp;`. `id` is `attr_value` output, which the walker DECODES, so it is
             // escaped exactly once here; leaving it encoded twice was a dead TOC link in the
             // published build (`## R&D notes {#r&d-notes}` -> href `#r&amp;amp;d-notes`).
             "<li><a href=\"#{}\">{text}</a>",
@@ -2558,17 +2541,6 @@ fn toc_html(blocks: &[Block]) -> String {
     }
     out.push_str("</ul></nav>");
     out
-}
-
-/// Read the value of an HTML attribute off a block's LEADING start tag (e.g. `id="..."`).
-///
-/// Bounded to that one tag, and matched as a name, through [`tags`]/[`attrs`]: a bare
-/// `find(" id=\"")` over a whole block would answer with an id from an element nested
-/// inside it, or from a code sample merely showing one — and would miss an author's
-/// single-quoted spelling of the real thing.
-fn extract_attr(html: &str, name: &str) -> Option<String> {
-    let tag = tags(html).next()?;
-    attr_value(&tag, name).map(std::borrow::Cow::into_owned)
 }
 
 // --- emitter -------------------------------------------------------------

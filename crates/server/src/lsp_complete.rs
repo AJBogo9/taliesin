@@ -1605,10 +1605,10 @@ mod tests {
     /// scanners #6): a cell's label too, and never one shown in a code sample.
     #[test]
     fn harvest_anchor_ids_offers_what_the_page_defines() {
-        let text = "# A {#sec-a}\n\n```markdown\n## S {#sec-sample}\n```\n\n\
+        let text = "![a](a.png){#fig-a}\n\n```markdown\n![s](s.png){#fig-sample}\n```\n\n\
                     ```{python}\n#| label: fig-cell\nx = 1\n```\n\n![x](i.png){#fig-1}\n\n\
-                    ## Again {#sec-a}\n";
-        assert_eq!(harvest_anchor_ids(text), ["fig-1", "fig-cell", "sec-a"]);
+                    ![again](a.png){#fig-a}\n";
+        assert_eq!(harvest_anchor_ids(text), ["fig-1", "fig-a", "fig-cell"]);
     }
 
     /// Every trigger in `detect_context` is decided from the *end* of the line prefix, so its

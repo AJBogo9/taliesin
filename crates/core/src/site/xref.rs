@@ -1,4 +1,4 @@
-//! The cross-reference anchors one page's source defines (`{#sec-}`/`{#fig-}`/…), read
+//! The cross-reference anchors one page's source defines (`{#fig-}`/…), read
 //! without a render. The editor uses it to find the line an anchor is written on.
 
 use super::*;
@@ -154,16 +154,16 @@ mod tests {
 
     /// An anchor is a target only where the render gives it an id. A heading, figure or
     /// equation inside a block quote, a list item or a footnote keeps its `{#…}` as text and
-    /// gets no id, yet the scan registered it, so a cross-page `@sec-q` linked to a missing
+    /// gets no id, yet the scan registered it, so a cross-page `@fig-q` linked to a missing
     /// anchor and a same-page one read as resolved (audit 2026-09-24, WP13 leftover). The scan
     /// and the render must name the same anchors.
     #[test]
     fn the_scan_finds_exactly_the_anchors_the_render_gives_an_id() {
-        let src = "# P\n\n> ## Quoted {#sec-q}\n>\n> ![q](a.png){#fig-q}\n\n\
-                   - ## Listed {#sec-l}\n\n- ![l](a.png){#fig-l}\n\n\
-                   Ref[^n].\n\n[^n]: A note {#sec-n}\n\n\
-                   ## Top {#sec-top}\n\n![t](a.png){#fig-top}\n\n\
-                   ::: {.column-page}\n## In a div {#sec-div}\n:::\n";
+        let src = "# P\n\n> ![q](a.png){#fig-q}\n\n\
+                   - ![l](a.png){#fig-l}\n\n\
+                   Ref[^n].\n\n[^n]: A note {#fig-n}\n\n\
+                   ![t](a.png){#fig-top}\n\n\
+                   ::: {.column-page}\n![d](a.png){#fig-div}\n:::\n";
         let scanned: Vec<String> = scan_page_anchors(src).into_iter().map(|a| a.id).collect();
         let rendered: Vec<String> = crate::render_document(src)
             .blocks
@@ -177,7 +177,7 @@ mod tests {
             .collect();
         assert_eq!(
             rendered,
-            ["sec-top", "fig-top", "sec-div"],
+            ["fig-top", "fig-div"],
             "the render's ids"
         );
         assert_eq!(scanned, rendered);
