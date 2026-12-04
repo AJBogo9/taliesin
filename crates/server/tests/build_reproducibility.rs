@@ -45,11 +45,11 @@ fn tmp_dir(name: &str) -> PathBuf {
 /// Write a feature-rich, **kernel-free** multi-page website that populates every
 /// aggregate output path at once:
 /// - a `listing:` index over `posts/` → listing cards + the Atom feed (`index.xml`);
-/// - two content pages defining eight figure/table xref targets, cross-page `@fig-…`/`@tbl-…`
-///   references → the xref registry resolved (and NUMBERED, via the render-harvest) into each
-///   linking page. These were `.theorem`/`.definition` divs and `@thm-`/`@def-` refs until
-///   2026-08-18; both constructs were cut, and because the refs then resolved to nothing while
-///   the build stayed byte-identical, this fixture went on passing with zero xref coverage.
+/// - two content pages defining eight figure/table xref targets, `theory` referencing its
+///   own → numbered same-page links. These were `.theorem`/`.definition` divs and
+///   `@thm-`/`@def-` refs until 2026-08-18; both constructs were cut, and because the refs
+///   then resolved to nothing while the build stayed byte-identical, this fixture went on
+///   passing with zero xref coverage.
 /// - a site `url:` → `sitemap.xml` + `robots.txt`.
 fn write_repro_site(root: &Path) {
     fs::create_dir_all(root.join("posts")).unwrap();
@@ -72,8 +72,7 @@ fn write_repro_site(root: &Path) {
     )
     .unwrap();
 
-    // Two content pages, four xref targets each (figures + tables), referenced cross-page
-    // below so the xref registry resolves and numbers all eight into the linking page.
+    // Two content pages, four xref targets each (figures + tables); `theory` cites its own.
     fs::write(
         root.join("concepts.tmd"),
         "---\ntitle: Concepts\ndescription: \"Core definitions and theorems for reproducible builds.\"\n---\n\n\
@@ -91,19 +90,18 @@ fn write_repro_site(root: &Path) {
         root.join("theory.tmd"),
         "---\ntitle: Theory\ndescription: \"Theory page referencing the concepts across pages.\"\n---\n\n\
          # Theory {#sec-theory}\n\n\
-         By @fig-alpha and @tbl-beta the build is reproducible; see also @fig-gamma.\n\n\
+         By @fig-epsilon and @tbl-zeta the build is reproducible; see also @fig-eta.\n\n\
          ![Epsilon bounds the divergence between two builds at zero.](epsilon.png){#fig-epsilon}\n\n\
          | Zeta | Outputs |\n|---|---|\n| byte-identical | all |\n\n: Zeta {#tbl-zeta}\n\n\
          ## Consequences {#sec-consequences}\n\n\
-         Prose about consequences referencing @tbl-delta and @fig-epsilon for cross links.\n\n\
+         Prose about consequences referencing @tbl-theta and @fig-epsilon.\n\n\
          ![Eta generalizes epsilon to N concurrent builders.](eta.png){#fig-eta}\n\n\
          | Theta | Fixed point |\n|---|---|\n| of the operator | yes |\n\n: Theta {#tbl-theta}\n",
     )
     .unwrap();
 
     // Sibling posts: ascending dates → the listing (date desc) shows them newest first.
-    // Each carries a category shared with the others and a unique one, plus cross-page
-    // references so the xref registry is exercised.
+    // Each carries a category shared with the others and a unique one.
     for i in 0..5 {
         let dir = root.join(format!("posts/post-{i}"));
         fs::create_dir_all(&dir).unwrap();
@@ -114,7 +112,7 @@ fn write_repro_site(root: &Path) {
                  description: \"Summary of post {i}, which references a figure.\"\n\
                  categories: [cat{i}, shared]\n---\n\n\
                  # Post Number {i}\n\n\
-                 Body of post {i}. It relies on @fig-alpha and mentions @tbl-zeta for good measure.\n",
+                 Body of post {i}.\n",
                 day = i + 1,
             ),
         )
@@ -271,19 +269,18 @@ fn the_repro_site_populates_every_guarded_aggregate() {
         "sitemap.xml / robots.txt missing — the SEO aggregate path is not exercised"
     );
 
-    // The xref registry, asserted rather than assumed. The fixture's doc comment claimed this
-    // path was covered while the refs quietly resolved to nothing for the whole time the
+    // The refs, asserted rather than assumed. The fixture's doc comment claimed this path
+    // was covered while the refs quietly resolved to nothing for the whole time the
     // `.theorem`/`@thm-` constructs were being retired out from under it — the build stayed
     // byte-identical, so nothing failed. A ref that stops resolving now fails here.
     let theory = text("theory.html");
     assert!(
-        theory.contains("concepts.html#fig-alpha") && theory.contains("concepts.html#tbl-beta"),
-        "cross-page @fig-/@tbl- refs did not resolve to their defining page: {theory}"
+        theory.contains("href=\"#fig-epsilon\"") && theory.contains("href=\"#tbl-zeta\""),
+        "the @fig-/@tbl- refs did not resolve on their page: {theory}"
     );
     assert!(
         theory.contains("Figure&nbsp;1") && theory.contains("Table&nbsp;1"),
-        "the render-harvest did not number the cross-page targets (a bare kind word means \
-         `harvest_xref_numbers` found nothing): {theory}"
+        "the refs were not numbered: {theory}"
     );
 
     let _ = fs::remove_dir_all(&base);

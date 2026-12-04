@@ -219,14 +219,8 @@ fn main_loop(
     let mut docs: std::collections::HashMap<lsp_types::Url, String> =
         std::collections::HashMap::new();
     let mut pending = PendingPublishes::default();
-    // Shared by every request that reaches past the open buffer (cross-file definition and
-    // hover, workspace symbols, the sidebar's two views). A stat-validated walk, not an index:
-    // all of those fire on a user gesture, so re-validating with one `stat` per page is
-    // cheaper than the file watching an index would need. See `lsp_project`.
-    let mut project = crate::lsp_project::ProjectCache::new();
-    // The page registry for the buffer lint, so a document inside a site is linted as one.
-    // Separate from `project` above because it is the one memo on the per-keystroke path:
-    // see `lsp_project::SiteCache` for the measurement that makes it mandatory.
+    // The page registry for the buffer lint and `siteMap`, so a document inside a site is
+    // linted as one. A stat-validated memo: see `lsp_project`.
     let mut sites = crate::lsp_project::SiteCache::new();
     // Which FOREIGN URIs (include partials) each open buffer's last publish reached, so a
     // re-publish can retract the ones that no longer carry diagnostics: nothing else ever
@@ -340,7 +334,7 @@ fn main_loop(
                 // it should.
                 let (id, method) = (req.id.clone(), req.method.clone());
                 let failure = match crate::serve::guarded(|| {
-                    handle_request(connection, &docs, &mut project, &mut sites, req)
+                    handle_request(connection, &docs, &mut sites, req)
                 }) {
                     Ok(Ok(())) => None,
                     // JSON-RPC InvalidParams.
@@ -632,7 +626,6 @@ fn retract_foreign(
 fn handle_request(
     connection: &Connection,
     docs: &std::collections::HashMap<lsp_types::Url, String>,
-    project: &mut crate::lsp_project::ProjectCache,
     sites: &mut crate::lsp_project::SiteCache,
     req: lsp_server::Request,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -657,9 +650,7 @@ fn handle_request(
         let params: lsp_types::GotoDefinitionParams = serde_json::from_value(req.params)?;
         lsp_server::Response {
             id: req.id,
-            result: Some(serde_json::to_value(resolve_definition(
-                docs, project, &params,
-            ))?),
+            result: Some(serde_json::to_value(resolve_definition(docs, &params))?),
             error: None,
         }
     } else if req.method == Completion::METHOD {
@@ -680,7 +671,7 @@ fn handle_request(
         let params: lsp_types::HoverParams = serde_json::from_value(req.params)?;
         lsp_server::Response {
             id: req.id,
-            result: Some(serde_json::to_value(resolve_hover(docs, project, &params))?),
+            result: Some(serde_json::to_value(resolve_hover(docs, &params))?),
             error: None,
         }
     } else if req.method == DocumentSymbolRequest::METHOD {
@@ -747,10 +738,9 @@ fn handle_request(
 }
 
 /// Resolve go-to-definition for the token under the cursor, or `None` when it points
-/// nowhere resolvable (an undefined xref, a cross-file ref, a missing include/bib).
+/// nowhere resolvable (an undefined xref, a missing include/bib).
 fn resolve_definition(
     docs: &std::collections::HashMap<lsp_types::Url, String>,
-    project: &mut crate::lsp_project::ProjectCache,
     params: &lsp_types::GotoDefinitionParams,
 ) -> Option<lsp_types::GotoDefinitionResponse> {
     use crate::lsp_nav::Target;
@@ -783,10 +773,8 @@ fn resolve_definition(
             }
             Location::new(Url::from_file_path(&abs).ok()?, point("", 0, 0, 0))
         }
-        // `@fig-x` → its definition. The open buffer wins: it is ahead of the on-disk copy,
-        // and an unsaved anchor must not send the author to yesterday's file. Only when the
-        // buffer does not define it does the project walk answer, which is what closes the
-        // cross-file half of the gap this function's doc comment names.
+        // `@fig-x` → its definition: in the buffer itself, or else in a partial the buffer
+        // includes, at the partial's own line.
         Target::Xref { id, .. } => match crate::lsp_nav::definition_site(text, &id) {
             Some((line, col)) => Location::new(
                 uri.clone(),
@@ -794,7 +782,9 @@ fn resolve_definition(
             ),
             None => {
                 let here = uri.to_file_path().ok()?;
-                let anchor = project.get(&here)?.anchors.iter().find(|a| a.id == id)?;
+                let anchor = crate::lsp_project::page_anchors(&here, text)
+                    .into_iter()
+                    .find(|a| a.id == id)?;
                 // The target's own text, so the outgoing range is built against the file the
                 // author lands in rather than the one they came from.
                 let body = std::fs::read_to_string(&anchor.path).ok()?;
@@ -843,7 +833,6 @@ pub(crate) const SITE_MAP_METHOD: &str = "taliesin/siteMap";
 /// message in the same hover box.
 fn resolve_hover(
     docs: &std::collections::HashMap<lsp_types::Url, String>,
-    project: &mut crate::lsp_project::ProjectCache,
     params: &lsp_types::HoverParams,
 ) -> Option<lsp_types::Hover> {
     use crate::lsp_nav::Target;
@@ -880,27 +869,8 @@ fn resolve_hover(
         // anchor whose prefix names no cross-reference kind gets no hover.
         Target::Xref { id, start, end } => {
             let label = xref_label(&id)?;
-            match xref_number(uri, text, &id) {
-                Some(number) => markup(format!("**{label} {number}** — `@{id}`"), start, end),
-                // Defined on another page. The *number* belongs to that page's render, which
-                // this kernel-free path does not have, so name the page instead of answering
-                // nothing: "which page is this on" is the question a cross-page hover is
-                // actually asked.
-                None => {
-                    let here = uri.to_file_path().ok()?;
-                    let anchor = project.get(&here)?.anchors.iter().find(|a| a.id == id)?;
-                    let page = anchor
-                        .path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    markup(
-                        format!("**{label}** `@{id}`\n\nDefined in `{page}`"),
-                        start,
-                        end,
-                    )
-                }
-            }
+            let number = xref_number(uri, text, &id)?;
+            markup(format!("**{label} {number}** — `@{id}`"), start, end)
         }
         // A front-matter key → its one-line docs, scoped to a nested parent when there is one.
         Target::FrontmatterKey {
@@ -1791,10 +1761,7 @@ mod tests {
     }
 
     /// A two-page project on disk plus the open-buffer map the resolvers read, for the
-    /// cross-file tests below. `here_text` is what the editor holds for `one.tmd`, which is
-    /// deliberately allowed to differ from what is written to disk: an unsaved buffer being
-    /// ahead of its file is the case `a_local_definition_still_wins_over_the_project_walk`
-    /// exists for.
+    /// definition tests below. `here_text` is what the editor holds for `one.tmd`.
     fn cross_page_fixture(
         name: &str,
         other: &str,
@@ -1836,69 +1803,32 @@ mod tests {
     }
 
     #[test]
-    fn go_to_definition_resolves_an_xref_defined_on_another_page() {
-        // The gap `resolve_definition` documented for a year: "cross-file refs get nothing".
-        let (root, uri, docs) =
-            cross_page_fixture("goto", "# Two {#sec-two}\n", "# One\n\nSee @sec-two.\n");
-        let mut project = crate::lsp_project::ProjectCache::new();
+    fn go_to_definition_resolves_an_xref_defined_in_an_included_partial() {
+        let (root, uri, docs) = cross_page_fixture(
+            "goto",
+            "# Two\n",
+            "# One\n\n{{< include _part.tmd >}}\n\nSee @fig-part.\n",
+        );
+        std::fs::write(root.join("_part.tmd"), "![p](p.png){#fig-part}\n").unwrap();
 
-        let found = resolve_definition(&docs, &mut project, &goto_params(&uri, 2, 6))
-            .expect("a cross-page xref must resolve");
+        let found = resolve_definition(&docs, &goto_params(&uri, 4, 6))
+            .expect("an xref the page's partial defines must resolve");
         let lsp_types::GotoDefinitionResponse::Scalar(loc) = found else {
             panic!("expected a single location");
         };
-        assert!(loc.uri.to_file_path().unwrap().ends_with("two.tmd"));
+        assert!(loc.uri.to_file_path().unwrap().ends_with("_part.tmd"));
         assert_eq!(loc.range.start.line, 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// A reference resolves only on its own page, so an anchor another page defines is no
+    /// definition of it.
     #[test]
-    fn a_local_definition_still_wins_over_the_project_walk() {
-        // The project scan reads DISK; the buffer is ahead of it. Jumping to the on-disk copy
-        // of the page you are typing in is worse than useless, so the buffer must win. The
-        // fixture makes the two disagree on purpose: `one.tmd` on disk has no anchor at all,
-        // while the open buffer defines `sec-x`, and `two.tmd` also defines it.
-        let (root, uri, docs) = cross_page_fixture(
-            "local",
-            "# Other {#sec-x}\n",
-            "# Local {#sec-x}\n\nSee @sec-x.\n",
-        );
-        std::fs::write(root.join("one.tmd"), "# Local\n\nSee @sec-x.\n").unwrap();
-        let mut project = crate::lsp_project::ProjectCache::new();
-
-        let lsp_types::GotoDefinitionResponse::Scalar(loc) =
-            resolve_definition(&docs, &mut project, &goto_params(&uri, 2, 6)).unwrap()
-        else {
-            panic!("expected a single location");
-        };
-        assert_eq!(loc.uri, uri, "the buffer's own definition must win");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn an_xref_defined_nowhere_still_resolves_to_nothing() {
-        let (root, uri, docs) = cross_page_fixture("nowhere", "# Two\n", "See @sec-nowhere.\n");
-        let mut project = crate::lsp_project::ProjectCache::new();
-        assert!(resolve_definition(&docs, &mut project, &goto_params(&uri, 0, 6)).is_none());
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn hover_on_a_cross_page_xref_names_the_page_that_defines_it() {
+    fn an_xref_another_page_defines_resolves_to_nothing() {
         let (root, uri, docs) =
-            cross_page_fixture("hover", "# Two {#sec-two}\n", "See @sec-two.\n");
-        let mut project = crate::lsp_project::ProjectCache::new();
-
-        let hover = resolve_hover(&docs, &mut project, &hover_params(&uri, 0, 6))
-            .expect("a cross-page xref must hover");
-        let lsp_types::HoverContents::Markup(m) = hover.contents else {
-            panic!("expected markup");
-        };
-        assert!(
-            m.value.contains("two.tmd"),
-            "the hover must name the page, since the number lives in that page's render: {:?}",
-            m.value
-        );
+            cross_page_fixture("other", "![t](t.png){#fig-two}\n", "See @fig-two.\n");
+        assert!(resolve_definition(&docs, &goto_params(&uri, 0, 6)).is_none());
+        assert!(resolve_hover(&docs, &hover_params(&uri, 0, 6)).is_none());
         let _ = std::fs::remove_dir_all(&root);
     }
 

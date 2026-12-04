@@ -69,8 +69,7 @@ fn an_include_false_figure_cell_registers_no_phantom_anchor() {
     // The bug's signature was a CONFIDENT ref: `@fig-hidden` resolved to "Figure 1"
     // from the registry while no element carried `id="fig-hidden"`. Unregistered, the
     // ref must instead stay unresolved — no number, and `cite`'s `data-tali-xref` marker
-    // still on it (the site layer consumes that for genuine cross-page refs, and
-    // `validate_xrefs` reports it when nothing does).
+    // still on it, which `validate_xrefs` reports.
     let body = doc(hidden_then_shown_figures()).body_html();
     assert_eq!(
         xref_link_text(&body, "fig-hidden").as_deref(),

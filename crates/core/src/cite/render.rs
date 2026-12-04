@@ -299,12 +299,12 @@ fn is_manual_references_heading(html: &str) -> bool {
     text == "references" || text == "bibliography"
 }
 
-/// Link the bare `@fig-…`/`@tbl-…`/`@sec-…` cross-references in an HTML fragment that
-/// is produced *after* [`process`] has already walked the document's blocks — an
-/// executed cell's caption, which the server builds only once the kernel returns.
-/// Unknown anchors (all of them here, since no local registry is passed) become
-/// `data-tali-xref` markers, which the site's `resolve_cross_refs` then turns into the
-/// numbered link, so a caption reference reads exactly like the same reference in prose.
+/// Link the bare `@fig-…`/`@tbl-…` cross-references in an HTML fragment that is produced
+/// *after* [`process`] has already walked the document's blocks: an executed cell's
+/// caption, which the server builds only once the kernel returns. Every anchor becomes a
+/// `data-tali-xref` marker (no registry is passed), which [`resolve_xref_markers`] then
+/// turns into the numbered link, so a caption reference reads exactly like the same
+/// reference in prose.
 ///
 /// Citations are deliberately left alone: numbering one now would have to append to a
 /// References list that was built before this fragment existed, so `[@key]` in a caption
@@ -312,6 +312,49 @@ fn is_manual_references_heading(html: &str) -> bool {
 pub fn link_xrefs_in_fragment(html: &str) -> String {
     let empty = HashMap::new();
     transform_html(html, &mut |_| 0, &mut |_| false, &empty, CiteMode::Skip)
+}
+
+/// Resolve the `data-tali-xref` markers in `blocks` against the page's own registry
+/// (`RenderedDoc::xref_numbers`): each marker whose anchor the page defines becomes the link
+/// `cite` would have written in prose ("Table&nbsp;2"). A marker the page does not define is
+/// left for [`super::validate_xrefs`] to report. Run after the cells, whose captions are
+/// built once the kernel returns ([`link_xrefs_in_fragment`]).
+///
+/// A marker is an `<a>` ELEMENT carrying the attribute, found through the one tag walker,
+/// and its span ends at its own `</a>` (the label inside is plain text).
+pub fn resolve_xref_markers(blocks: &mut [Block], xrefs: &HashMap<String, String>) {
+    for b in blocks.iter_mut() {
+        if !b.html.contains("data-tali-xref=\"") {
+            continue;
+        }
+        let html = &b.html;
+        let mut out = String::with_capacity(html.len());
+        let mut pos = 0;
+        for tag in crate::render::tags(html) {
+            if tag.at < pos || !tag.name.eq_ignore_ascii_case("a") {
+                continue;
+            }
+            let Some(anchor) = crate::render::attr_value(&tag, "data-tali-xref") else {
+                continue;
+            };
+            if !xrefs.contains_key(anchor.as_ref()) {
+                continue;
+            }
+            let open_end = tag.at + tag.text.len();
+            let Some(close) = html[open_end..].find("</a>") else {
+                break;
+            };
+            out.push_str(&html[pos..tag.at]);
+            out.push_str(&xref_anchor_link(
+                &anchor,
+                &html[open_end..open_end + close],
+                xrefs,
+            ));
+            pos = open_end + close + "</a>".len();
+        }
+        out.push_str(&html[pos..]);
+        b.html = out;
+    }
 }
 
 /// Whether [`transform_html`] may rewrite `[@key]` citation groups. A fragment
@@ -519,9 +562,8 @@ fn rewrite_text(
         } else if chars[i] == '@' && at_word_boundary(&chars, i) {
             if let Some((label, anchor, len)) = parse_xref(&chars[i..]) {
                 // A locally-resolved number renders "Figure&nbsp;3". An anchor not in
-                // this document's registry may live on another page: emit it with a
-                // `data-tali-xref` marker so a site can resolve it to that page (and its
-                // number); if nothing resolves it, it degrades to a bare-label link.
+                // this document's registry gets a `data-tali-xref` marker, which the
+                // validator reports, and degrades to a bare-label link.
                 out.push_str(&xref_anchor_link(&anchor, label, xrefs));
                 i += len;
                 continue;
@@ -580,7 +622,7 @@ pub fn citation_key_at(line: &str, col: usize) -> Option<(String, std::ops::Rang
 
 /// A cross-reference link to `anchor`, labelled by kind. A locally-resolved number
 /// renders "Figure&nbsp;3"; an anchor unknown to this document's registry emits a
-/// `data-tali-xref` marker (so a site can resolve it cross-page) and degrades to a
+/// `data-tali-xref` marker (which [`super::validate_xrefs`] reports) and degrades to a
 /// bare-label link. Shared by the bracketed (`[@fig-x]`) and bare (`@fig-x`) paths.
 fn xref_anchor_link(anchor: &str, label: &str, xrefs: &HashMap<String, String>) -> String {
     let (text, marker) = match xrefs.get(anchor) {

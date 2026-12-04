@@ -33,7 +33,7 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
 231. **Split the files that hold two or three jobs**:
      `render/mod.rs` (orchestrator; bundled assets; HTML string toolkit), `kernel.rs` (transport;
      output buffering and HTML), `build.rs` (args; orchestration; output tree), `site/mod.rs` (link
-     checks; xref refresh into `xref.rs`; listings and hero), `serve/mod.rs` (server plumbing; CLI
+     checks; listings and hero), `serve/mod.rs` (server plumbing; CLI
      helpers), `includes.rs` (expansion; the publication rule). Moves only, so lower priority.
 
 ## Code cells: kept by review, not built yet

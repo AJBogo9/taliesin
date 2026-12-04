@@ -1672,3 +1672,32 @@ fn entry_spans_are_the_entries_the_bibliography_stores() {
         ]
     );
 }
+
+/// An executed cell's caption is linked after the render's cite pass, so its `@tbl-x` is
+/// a marker until the page pass resolves it against the page's own numbers: a same-page
+/// fragment with the number, the marker gone. An anchor the page does not define stays a
+/// marker, for `validate_xrefs` to report.
+#[test]
+fn a_caption_marker_resolves_against_the_pages_own_numbers() {
+    let caption = link_xrefs_in_fragment("Bounds from @tbl-slo; see @fig-ghost.");
+    let mut blocks = vec![Block {
+        id: "c".into(),
+        sourcepos: "1:1-1:1".into(),
+        source_file: None,
+        html: format!("<figcaption>{caption}</figcaption>"),
+        cell: None,
+        nested: Vec::new(),
+    }];
+    let numbers = HashMap::from([("tbl-slo".to_string(), "2".to_string())]);
+    resolve_xref_markers(&mut blocks, &numbers);
+    let html = &blocks[0].html;
+    assert!(
+        html.contains("<a href=\"#tbl-slo\" class=\"tali-xref\">Table&nbsp;2</a>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("data-tali-xref=\"fig-ghost\""),
+        "an anchor the page does not define stays a marker: {html}"
+    );
+    assert_eq!(validate_xrefs(&blocks, None).len(), 1, "{html}");
+}

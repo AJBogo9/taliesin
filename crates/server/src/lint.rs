@@ -550,6 +550,9 @@ impl PagePass {
     pub(crate) async fn execute(&mut self, exec: &mut crate::exec::Executor) {
         let written = self.doc.blocks.clone();
         self.doc.blocks = exec.run(std::mem::take(&mut self.doc.blocks)).await;
+        // An executed caption's `@tbl-`/`@fig-` was linked after the render's cite pass, so it
+        // resolves here, against this page's own numbers.
+        taliesin_core::cite::resolve_xref_markers(&mut self.doc.blocks, &self.doc.xref_numbers);
         self.kernel_failure = exec.kernel_failure_report();
         let label = &self.label;
         self.diags
@@ -696,11 +699,8 @@ pub(crate) fn buffer_diagnostics_in_site(
 }
 
 /// The editor's lint for a file that is no page of a project: rendered as a document of its
-/// own, with the standalone link rule, and with its cross-references resolved against every
-/// anchor the project's published pages define, `site`'s `xref_targets` (an include
-/// partial's references resolve in the page that includes it, so calling them broken would
-/// be a squiggle the project gate never reports). Drafts are not in that registry, so an
-/// anchor only a draft defines does not resolve, as in `build --check-only`.
+/// own, with the standalone link rule. An include partial's cross-references are not judged
+/// here: they resolve in the page that includes it, where the project gate checks them.
 fn buffer_diagnostics_standalone(
     path: &Path,
     src: &str,
@@ -711,14 +711,10 @@ fn buffer_diagnostics_standalone(
     let src = src.as_ref();
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let doc = taliesin_core::render_single_doc(src, base);
-    let elsewhere: std::collections::BTreeSet<String> = site
-        .map(|s| s.xref_targets.keys().cloned().collect())
-        .unwrap_or_default();
     // `src` so a broken `@ref` is squiggled under the token and not across the line, and
     // so the did-you-mean it already computes can become a one-click fix (`to_lsp`
     // attaches that payload only for a precisely-columned diagnostic).
-    let xref =
-        taliesin_core::cite::validate_xrefs_known_elsewhere(&doc.blocks, &elsewhere, Some(src));
+    let mut xref = taliesin_core::cite::validate_xrefs(&doc.blocks, Some(src));
     let mut statics = page_static_diagnostics(src, &doc.blocks, base, Scope::Standalone);
     // An underscore-prefixed path COMPONENT marks an include partial (`Site::discover`
     // skips underscore files and directories alike, so `_includes/refs.tmd` is as much a
@@ -746,6 +742,7 @@ fn buffer_diagnostics_standalone(
                 .is_some_and(|n| n.starts_with('_'))
         });
     if is_partial {
+        xref.clear();
         statics.retain(|w| {
             !w.message
                 .starts_with("citations are present but no `bibliography:`")
@@ -1221,41 +1218,34 @@ mod tests {
             .collect()
     }
 
-    /// AN-6: the per-document path is what the editor's language server runs on every
-    /// keystroke, and it has no page registry — so it reported every *valid* cross-page
-    /// reference as a broken one while `check <dir>` on the same tree was clean. Both
-    /// definition shapes have to be seen: a `{#sec-}` heading anchor (source-visible)
-    /// and a `#| label:` cell anchor (inside a fence, which the anchor scan skips).
+    /// A reference resolves only on its own page: an anchor another page of the project
+    /// defines is a broken reference here, as on the built page.
     #[test]
-    fn a_valid_cross_page_reference_is_not_reported_as_broken() {
+    fn a_reference_to_another_pages_anchor_is_broken() {
         let dir = tmp_project(
-            "xpage-ok",
+            "xpage-other",
             &[
                 ("_site.yml", "title: Project\n"),
                 (
                     "index.tmd",
-                    "---\ntitle: Home\n---\n\n## A topic {#sec-topic}\n\n\
-                     ```{python}\n#| label: fig-plot\n#| fig-cap: A plot\nplot()\n```\n",
+                    "---\ntitle: Home\n---\n\n```{python}\n#| label: fig-plot\n\
+                     #| fig-cap: A plot\nplot()\n```\n",
                 ),
-                (
-                    "other.tmd",
-                    "---\ntitle: Other\n---\n\nSee @sec-topic and @fig-plot.\n",
-                ),
+                ("other.tmd", "---\ntitle: Other\n---\n\nSee @fig-plot.\n"),
             ],
         );
         let src = fs::read_to_string(dir.join("other.tmd")).unwrap();
         let diags = buffer_diagnostics(&dir.join("other.tmd"), &src);
         assert!(
-            broken_xrefs(&diags).is_empty(),
-            "a reference the project resolves must not be reported broken: {:?}",
-            broken_xrefs(&diags)
+            broken_xrefs(&diags).iter().any(|m| m.contains("@fig-plot")),
+            "another page's anchor does not resolve here: {:?}",
+            diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// The other half, and the reason this is a scope fix rather than a severity
-    /// downgrade: an anchor no page in the project defines is still an error, reported
-    /// where the author can act on it.
+    /// An anchor no page in the project defines is an error, reported where the author can
+    /// act on it.
     #[test]
     fn a_reference_no_page_defines_is_still_reported_as_broken() {
         let dir = tmp_project(
@@ -1281,45 +1271,29 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// A file that is no page (here an include partial) is linted standalone, and its
-    /// cross-references resolve against the anchors of the project's published pages, the
-    /// registry `build --check-only` resolves the including page against. So an anchor a
-    /// page defines resolves, and one that only a draft or nothing defines is reported.
+    /// A partial's references resolve in the page that includes it, so the partial opened
+    /// on its own reports none of them: the project gate judges them in the including page.
     #[test]
-    fn a_partials_cross_references_resolve_against_the_published_pages() {
+    fn a_partials_cross_references_are_judged_in_the_including_page() {
         let dir = tmp_project(
             "xpage-partial",
             &[
                 ("_site.yml", "title: Project\n"),
                 (
                     "index.tmd",
-                    "---\ntitle: Home\n---\n\n## A topic {#sec-topic}\n",
+                    "---\ntitle: Home\n---\n\n![A plot](p.png){#fig-plot}\n\n\
+                     {{< include _includes/note.tmd >}}\n",
                 ),
-                (
-                    "wip.tmd",
-                    "---\ntitle: WIP\ndraft: true\n---\n\n## Unfinished {#sec-wip}\n",
-                ),
-                (
-                    "_includes/note.tmd",
-                    "See @sec-topic, @sec-wip and @sec-ghost.\n",
-                ),
+                ("_includes/note.tmd", "See @fig-plot.\n"),
             ],
         );
         let path = dir.join("_includes/note.tmd");
         let src = fs::read_to_string(&path).unwrap();
         let diags = buffer_diagnostics(&path, &src);
-        let broken = broken_xrefs(&diags);
         assert!(
-            !broken.iter().any(|m| m.contains("@sec-topic")),
-            "an anchor a published page defines resolves: {broken:?}"
-        );
-        assert!(
-            broken.iter().any(|m| m.contains("@sec-wip")),
-            "a draft is not published, so its anchor does not resolve: {broken:?}"
-        );
-        assert!(
-            broken.iter().any(|m| m.contains("@sec-ghost")),
-            "an anchor nothing defines is broken: {broken:?}"
+            broken_xrefs(&diags).is_empty(),
+            "a partial's references are not judged on their own: {:?}",
+            broken_xrefs(&diags)
         );
         let _ = fs::remove_dir_all(&dir);
     }

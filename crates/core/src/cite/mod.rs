@@ -38,10 +38,10 @@ pub use render::citation_key_at;
 /// Public so `taliesin symbols` can offer only anchors an author can actually write
 /// after `@`, instead of reimplementing the prefix list outside `taliesin-core`.
 pub use render::is_xref_anchor;
-pub use render::link_xrefs_in_fragment;
 pub use render::process;
+pub use render::{link_xrefs_in_fragment, resolve_xref_markers};
 
-pub use validate::{validate_xrefs, validate_xrefs_known_elsewhere};
+pub use validate::validate_xrefs;
 
 /// A parsed BibTeX database.
 ///

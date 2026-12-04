@@ -134,7 +134,6 @@ pub fn render_document(src: &str) -> RenderedDoc {
         None,
         None,
         None,
-        false,
     )
 }
 
@@ -196,27 +195,7 @@ pub fn render_document_scoped_with_site(
     base_dir: &Path,
     site: Option<&SiteDefaults>,
 ) -> RenderedDoc {
-    render_doc_with_includes_impl(src, base_dir, None, site, false)
-}
-
-/// [`render_document_scoped_with_site`] for a caller that keeps only the page's cross-reference
-/// numbers ([`RenderedDoc::xref_numbers`]) and the text of its headings: the project's
-/// cross-reference harvest, which renders every page on every save.
-///
-/// Every number comes from the same walk, so it is the number the served page shows. What is
-/// skipped is what the harvest threw away: math outside a heading is left untypeset (a heading
-/// keeps its math, because its text names a cross-page `@sec-` link), code is not highlighted,
-/// and images are not measured. Typesetting and highlighting were most of a harvest render,
-/// directly and through every later pass that walks the HTML, and past a memo's capacity each
-/// save redid the whole project's: 10.7 s per save at 9,693 math expressions, 0.9 s for 200
-/// pages of highlighted code (audit 2026-09-24, F1). So the blocks are not the page: never
-/// serve them.
-pub(crate) fn render_numbers_scoped_with_site(
-    src: &str,
-    base_dir: &Path,
-    site: Option<&SiteDefaults>,
-) -> RenderedDoc {
-    render_doc_with_includes_impl(src, base_dir, None, site, true)
+    render_doc_with_includes_impl(src, base_dir, None, site)
 }
 
 /// Render one **invoked** document: `build`, `preview` or the LSP
@@ -239,7 +218,7 @@ pub fn render_single_doc(src: &str, base_dir: &Path) -> RenderedDoc {
         bibliography: crate::site::shared_for_single_doc(&root),
         authors: crate::site::authors_for_single_doc(&root),
     };
-    render_doc_with_includes_impl(src, base_dir, Some(&root), Some(&site), false)
+    render_doc_with_includes_impl(src, base_dir, Some(&root), Some(&site))
 }
 
 fn render_doc_with_includes_impl(
@@ -247,7 +226,6 @@ fn render_doc_with_includes_impl(
     base_dir: &Path,
     root: Option<&Path>,
     site: Option<&SiteDefaults>,
-    numbers_only: bool,
 ) -> RenderedDoc {
     let (expanded, origins, include_warnings) =
         crate::includes::resolve_warned_in(src, base_dir, root);
@@ -283,7 +261,6 @@ fn render_doc_with_includes_impl(
         Some(base_dir.to_path_buf()),
         root.map(Path::to_path_buf),
         site.cloned(),
-        numbers_only,
     );
     // An include that couldn't be expanded (unsafe path, cycle, unreadable) leaves
     // its `{{< include … >}}` directive literal in the output; surface it as a
@@ -379,7 +356,7 @@ fn render_budget() -> Option<std::time::Duration> {
 /// channel as a broken ref, so the preview shows it, `check` exits non-zero, and a site
 /// build loses one page instead of the whole run.
 fn refused_render(warning: Warning) -> RenderedDoc {
-    let mut doc = render_internal_impl("", None, None, None, None, false);
+    let mut doc = render_internal_impl("", None, None, None, None);
     doc.warnings.push(warning);
     doc
 }
@@ -416,7 +393,6 @@ fn render_internal(
     base_dir: Option<PathBuf>,
     include_root: Option<PathBuf>,
     site: Option<SiteDefaults>,
-    numbers_only: bool,
 ) -> RenderedDoc {
     // Behind an `Arc` so the worker and the no-worker fallback can both reach it: a job the
     // pool could not place is dropped unrun, so the inputs cannot simply be moved in.
@@ -426,7 +402,6 @@ fn render_internal(
         base_dir,
         include_root,
         site,
-        numbers_only,
         reads: crate::reads::current(),
     });
     // `sync_channel(1)` so an abandoned worker never blocks forever on its send.
@@ -475,7 +450,6 @@ struct RenderInput {
     base_dir: Option<PathBuf>,
     include_root: Option<PathBuf>,
     site: Option<SiteDefaults>,
-    numbers_only: bool,
     /// The caller's recording of the files the render reads ([`crate::reads`]), carried to
     /// the worker thread the render runs on.
     reads: Option<crate::reads::Recording>,
@@ -490,7 +464,6 @@ impl RenderInput {
                 self.base_dir.as_deref(),
                 self.include_root.as_deref(),
                 self.site.as_ref(),
-                self.numbers_only,
             )
         })
     }
@@ -502,7 +475,6 @@ fn render_internal_impl(
     base_dir: Option<&Path>,
     include_root: Option<&Path>,
     site: Option<&SiteDefaults>,
-    numbers_only: bool,
 ) -> RenderedDoc {
     // Bound nesting BEFORE the parse. Past the measured cliff the recursive descent
     // overflows even this thread's 256 MB stack and *aborts the process* — uncatchable, and
@@ -512,7 +484,7 @@ fn render_internal_impl(
     // supplies a well-formed doc to hang the warning on (`""` cannot recurse: no nesting).
     if let Some((line, depth)) = overlong_nesting(src) {
         let (file, mapped) = map_origin(origins, line);
-        let mut doc = render_internal_impl("", None, base_dir, include_root, site, false);
+        let mut doc = render_internal_impl("", None, base_dir, include_root, site);
         doc.warnings.push(
             Warning::new(format!(
                 "document nests {depth} levels deep at this line, over the {MAX_NESTING_DEPTH}-level limit; \
@@ -677,24 +649,7 @@ fn render_internal_impl(
         .flatten();
     let mut xref_registry: HashMap<String, String> = HashMap::new();
 
-    // A numbers-only render shows a heading's math and nothing else a block shows (see
-    // `render_numbers_scoped_with_site`): none of it is a number.
-    let shown = |text: &str| {
-        if numbers_only {
-            String::new()
-        } else {
-            text.to_string()
-        }
-    };
-    // Nor does it typeset a block's display math, not even as the empty string: that is still
-    // a request of the one KaTeX thread, which in a fresh process waits out its boot.
-    let typeset = |latex: &str| {
-        if numbers_only {
-            String::new()
-        } else {
-            crate::math::render(latex, true)
-        }
-    };
+    let typeset = |latex: &str| crate::math::render(latex, true);
     for node in root.children() {
         // A definition renders at its reference, never in place (the pre-pass above
         // already holds it). comrak has moved them all to the document end.
@@ -848,21 +803,6 @@ fn render_internal_impl(
                 cell_role,
             )
         };
-        // Emptied only now: every cell option this walk numbers by was read just above.
-        if numbers_only {
-            for d in node.descendants() {
-                let mut data = d.data.borrow_mut();
-                match &mut data.value {
-                    // Dropped rather than emptied: an empty expression is still typeset.
-                    NodeValue::Math(_) if heading_level.is_none() => {
-                        data.value = NodeValue::Text("".into())
-                    }
-                    NodeValue::CodeBlock(cb) => cb.literal.clear(),
-                    _ => {}
-                }
-            }
-        }
-
         // A block id is hashed from the block's SOURCE, and a note's source lives
         // somewhere else entirely (`[^a]: …`, anywhere in the document) while its text
         // renders inside THIS block. Fold the definitions this block displays into the
@@ -980,7 +920,7 @@ fn render_internal_impl(
         } else if let Some(role) = &cell_role {
             // A labelled/captioned code cell -> a numbered, anchored figure/listing.
             let lang = cell.as_ref().map(|c| c.lang.clone()).unwrap_or_default();
-            let code = cell.as_ref().map(|c| shown(&c.code)).unwrap_or_default();
+            let code = cell.as_ref().map(|c| c.code.clone()).unwrap_or_default();
             match role {
                 CellRole::Figure { anchor, caption } => {
                     // Register from what will EXIST, like the `Listing` arm below — not
@@ -1222,7 +1162,7 @@ fn render_internal_impl(
         // not shove the text below it down the page. Relative to `base_dir` like every other
         // asset reference the build resolves (`copy_local_assets`), which is also what an
         // `{{< include >}}`d block's paths already resolve against.
-        if let Some(base) = base_dir.filter(|_| !numbers_only) {
+        if let Some(base) = base_dir {
             html = image_annotator.annotate(&html, base);
         }
         // Splice each note in immediately after its own `<sup>`. Last, so the note's
@@ -3875,8 +3815,7 @@ fn escape_html(s: &str, out: &mut String) {
 /// [`html_escape`], under the name attribute call sites read best with. The same function.
 pub use html_escape as escape_attr;
 
-/// Multi-page site chrome: a sticky theme-aware navbar, a slim footer, and post
-/// prev/next nav. Only shipped when a page renders inside a site (see
+/// Multi-page site chrome: a sticky theme-aware navbar and a slim footer. Only shipped when a page renders inside a site (see
 /// [`render_doc_to_page`]); all of it is driven by `--tali-*` vars so a
 /// theme extension restyles it for free. Deliberately leaner than a full
 /// Bootstrap chrome (no banner, no search bar, no feed).

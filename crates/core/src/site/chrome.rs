@@ -591,8 +591,7 @@ mod tests {
                 (
                     "blog\"&.tmd",
                     "---\ntitle: Blog\nlisting:\n  contents: posts\nhero:\n  headline: Hi\n  \
-                     actions:\n    - text: Go\n      href: \"javascript:alert(4)\"\n---\n\n\
-                     See @sec-one.\n",
+                     actions:\n    - text: Go\n      href: \"javascript:alert(4)\"\n---\n\nx\n",
                 ),
                 (
                     "posts/a\"b&c.tmd",
@@ -618,7 +617,6 @@ mod tests {
             "q\"onmouseover=\"alert(2).html", // the nav item, as a (broken) path
             "f\"onfocus=\"alert(3).html",     // the footer item
             "posts/a%22b&c.html",             // the listing card
-            "posts/a%22b&c.html#sec-one",     // the cross-page reference
             "fav\"x.svg",                     // the favicon
         ] {
             assert!(links.iter().any(|l| l == want), "{want} missing: {links:?}");
@@ -643,7 +641,7 @@ mod tests {
     /// A page's href is built from its file name, which can hold URL syntax: `#` starts a
     /// fragment, `?` a query, `%` an escape and a space ends nothing but is no URL byte. So
     /// each is percent-encoded wherever a link is built from a file name (the brand, a
-    /// listing card, the back link, a cross-page reference), or
+    /// listing card, the back link), or
     /// `posts/p#1.html` links to `posts/p` with a
     /// fragment `1.html` and the reader gets a 404.
     #[test]
@@ -657,7 +655,7 @@ mod tests {
                 ),
                 (
                     "the blog.tmd",
-                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nSee @sec-one.\n",
+                    "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n\nx\n",
                 ),
                 (
                     "posts/p#1.tmd",
@@ -675,7 +673,6 @@ mod tests {
         for want in [
             "posts/p%231.html",          // a listing card
             "posts/q%3Fx%20100%25.html", // another
-            "posts/p%231.html#sec-one",  // the cross-page reference
         ] {
             assert!(links.iter().any(|l| l == want), "{want} missing: {links:?}");
         }

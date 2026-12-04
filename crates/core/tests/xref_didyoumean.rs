@@ -6,7 +6,7 @@
 //! The two halves reach the author by different routes, which is why both are asserted
 //! here: a broken citation is warned by `render` (it lands in `doc.warnings`), whereas a
 //! broken cross-reference is warned by `cite::validate_xrefs`, which the servers call
-//! separately once cross-page resolution has had its chance.
+//! separately, after the cells have run.
 mod common;
 use common::corpus_dir;
 

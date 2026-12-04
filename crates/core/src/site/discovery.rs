@@ -24,8 +24,8 @@ pub(super) fn website_pages(
             let page = website_page(root, input, warnings);
             // `draft: true`: dropped from the published set (Exclude) — recorded so the
             // build can report it — or kept and tagged for the preview view (Include).
-            // (Listings + prev/next nav derive from `self.pages`, so an Include draft
-            // naturally appears in them, badged.)
+            // (Listings derive from `self.pages`, so an Include draft appears in them,
+            // badged.)
             //
             // **This also decides that `check` and `build --strict` do not lint drafts,
             // and that is deliberate** (ruled 2026-07-28, backlog item 110). Both walk the
@@ -130,14 +130,12 @@ pub fn discovery_digest(src: &str) -> u64 {
 }
 
 /// The [`discovery_digest`] of the source at each of `paths`, read as discovery reads it (an
-/// unreadable file digests as an empty one), across cores and in order. The preview records
-/// every page's before it answers its first request, and each digest parses its page to
-/// find the H1: one page after another, that was 4 ms of `docs/guide`'s time to ready
-/// (audit 2026-09-24, WP20).
+/// unreadable file digests as an empty one), in order.
 pub fn discovery_digests(paths: &[PathBuf]) -> Vec<u64> {
-    super::fanout::map_ordered(paths, |path| {
-        discovery_digest(&crate::includes::read_source(path).unwrap_or_default())
-    })
+    paths
+        .iter()
+        .map(|path| discovery_digest(&crate::includes::read_source(path).unwrap_or_default()))
+        .collect()
 }
 
 /// A page's front-matter `image:`, stored site-root-relative so a listing card on another

@@ -100,7 +100,7 @@ pub struct PageParts<'a> {
     pub title: &'a str,
     /// A pre-built `<link rel="icon" …>` (inlined data URI, a path, or a route).
     pub favicon: &'a str,
-    /// Also ship the multi-page site chrome CSS (navbar / footer / prev-next).
+    /// Also ship the multi-page site chrome CSS (navbar / footer).
     pub with_site_css: bool,
     /// Ship the KaTeX stylesheet. The static build sets this only when the page
     /// has math; a live preview always sets it (a doc can gain math any edit).
@@ -167,7 +167,7 @@ static INLINE_APP_CSS: LazyLock<String> = LazyLock::new(|| {
         "{FONTS_CSS}{TOKENS_CSS}{TOKENS_DARK_CSS}{BASE_CSS}{DARK_CSS}"
     ))
 });
-/// The multi-page site chrome (navbar / footer / prev-next), appended when `with_site_css`.
+/// The multi-page site chrome (navbar / footer), appended when `with_site_css`.
 static INLINE_SITE_CSS: LazyLock<String> = LazyLock::new(|| crate::minify_css(SITE_CSS));
 
 /// Whether this page must carry the vendored `{js}` libraries (d3 + Observable Plot).

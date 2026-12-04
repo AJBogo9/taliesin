@@ -38,21 +38,6 @@ session to rediscover.
   did-you-mean misfires too (`thm` is exactly edit distance 2 from `tbl`). This was the open
   question under FA31; the seven theorem prefixes that used to paper over it for seven names went
   with it. Do not re-file "an unknown `@ref` should be diagnosed".
-- **The site-preview save is O(pages) and that is accepted, with an instrument (FA23, 2026-08-18;
-  re-measured 2026-09-24).** `refresh_xrefs` renders every page (numbers only: no math, no
-  highlighting) on every save that does not re-discover the project (a save is classified by
-  `site::discovery_digest`, what discovery reads of a page, not by its event kind): 3.0 ms for
-  `docs/guide` (16 pages) and 24 ms for the bench's synthetic 500-page book, wall clock across
-  cores. The remaining O(pages) term was costed again on 2026-08-27 and **cut a second
-  time**: content-hashing each page's harvest would make it flat, and is worth ~3 ms on the
-  largest project here against a cache field on `Site` whose key must cover source, includes,
-  chapter number and site defaults or it silently serves stale float numbers. Do not re-file it
-  without a project big enough to feel it.
-  `tools/live-edit-bench` carries the per-project row so the number cannot rot in prose,
-  and `docs/guide/using/choosing.tmd` states the scaling next to the one-document warm-edit
-  figure. NOT gated: a wall clock measures the machine, so it carries a date. The proposed
-  registry-diff gate was declined at current scale — the comment above `refresh_xrefs` records
-  two past bugs from gating that pass on the wrong signal.
 - **No backwards compatibility, ever — the author's standing ruling of 2026-08-17.** *"I have
   no previous users. I want to completely commit to all design decisions that I make with
   taliesin and then rewrite every single document to fit those decisions."* **Design every
@@ -194,7 +179,19 @@ was overruled; Atom shipped with autodiscovery).
 them:** `lsp_refs.rs` and `lsp_select.rs` (cut wave 10, 2026-08-09), the MCP server with its
 resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `features_cli.rs` (cut
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
-2026-08-08), `taliesin new` (cut 2026-08-17) and books (cut 2026-12-04).
+2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04) and cross-page references
+(cut 2026-12-04).
+
+- **2026-12-04 cross-page references were cut** (owner ruling 2026-12-04: build the smallest
+  product, and no reference in any blog branch crosses a page). An `@fig-`/`@tbl-`/`@eq-`/`@lst-`
+  resolves only on its own page (its includes count as the page); another page's anchor is a
+  broken reference. To point at another page's figure, write a link,
+  `[Figure 2](other.tmd#fig-x)`, which the cross-page link check validates. Gone with it: the
+  project-wide registry (`Site::xref_targets`), its source scan and numbers-only render harvest,
+  `refresh_xrefs` on every preview save, the moved-anchor rebuild, `discover_registry`,
+  `site/fanout.rs`, and the LSP's project anchor walk (go-to-definition and hover now reach the
+  page and its partials only). An executed caption's `@ref` resolves against the page's own
+  numbers (`cite::resolve_xref_markers`). **Do not re-add a project-wide reference registry.**
 
 - **2026-12-04 books were cut** (owner ruling 2026-11-27: only the blog, a website, is real).
   `chapters:` is an unknown `_site.yml` key, every project is a website that builds to `_site/`,

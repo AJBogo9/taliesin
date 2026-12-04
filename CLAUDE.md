@@ -1,7 +1,7 @@
 # Taliesin
 
 A single-purpose Rust dev server that renders `.tmd` files to **HTML only** (blog
-posts, papers, books, multi-page sites) for one author's workflow, built around
+posts, papers, multi-page sites) for one author's workflow, built around
 three load-bearing goals: click-to-source, block-level incremental updates, and no
 per-edit startup cost (warm server + Jupyter kernel). It is **not** a general document
 compiler: HTML is the only output target (no LaTeX/Typst/Word/ePub; a future print/PDF
@@ -93,15 +93,10 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
                    heading skips) and bibliography. **The keep test is "a defect the author
                    cannot see in the rendered page"**
   src/cite/        citations ([@key]) + cross-references (@fig-, @sec-): a module dir
-  src/site/        multi-page projects and books (its own CLAUDE.md maps it).
-                   `Site::discover` is the project, `discover_document` a named document's
-                   project scoped to it, `discover_registry` (the LSP's) renders nothing.
-                   The whole-project render pass (`harvest_xref_numbers`, numbers and
-                   heading text only) fans out via
-                   `fanout::map_ordered`: results in PAGE order (duplicate labels are
-                   "first definition wins", so completion order would make a build depend
-                   on scheduling), and a panic propagates (`refresh_xrefs`'s all-or-nothing
-                   `catch_unwind` needs it). ONE project per build
+  src/site/        websites (its own CLAUDE.md maps it). `Site::discover` is the project,
+                   `discover_document` a named document's project scoped to it. Discovery
+                   renders nothing: a reference resolves only on its own page, so no pass
+                   spans the project. ONE project per build
   assets/          bundled offline: css/, js/ (code-enhance/ fragments, mermaid.js,
                    tali-js.js + vendored plot/d3 for `{js}` cells), katex/
 crates/server    taliesin-server, bin `taliesin`: CLI + websocket dev server
