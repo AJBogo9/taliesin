@@ -89,11 +89,12 @@ pub(crate) const CALLOUT_KINDS: Vocab = Vocab(&[Term::new("note", "Informational
 /// `.class` dispatch in `render/divs.rs`; a `vocab.rs` test pins `vocab::div_classes()`'s names
 /// as a subset.
 ///
-/// Two width escapes, and that is the whole set. The narrative widgets
+/// One width escape, and that is the whole set. `column-margin` went on 2026-12-04 at zero
+/// use (a footnote is the margin note), so a leftover one is a custom class. The narrative widgets
 /// (`panel-tabset`/`code-walkthrough`/`scrolly`/`step`) and the five theorem kinds were
 /// withdrawn on 2026-08-08; a leftover fence carrying one is a custom class like any
 /// other, styled by whatever CSS the author brings.
-pub(crate) const DIV_FEATURE_CLASSES: &[&str] = &["column-margin", "column-page"];
+pub(crate) const DIV_FEATURE_CLASSES: &[&str] = &["column-page"];
 
 /// Input control types `.input type=` recognizes.
 ///
@@ -604,15 +605,15 @@ mod tests {
     fn validate_div_class_suggests_near_miss_only() {
         let s = |c: &str| vec![c.to_string()];
         // A near-miss of a feature class → located "did you mean".
-        let w = validate_div_class(&s("column-margn"), 3, None).expect("a near-miss warning");
+        let w = validate_div_class(&s("column-pag"), 3, None).expect("a near-miss warning");
         assert_eq!(
             w.message,
-            "unknown div class `column-margn` (did you mean `column-margin`?)"
+            "unknown div class `column-pag` (did you mean `column-page`?)"
         );
         assert_eq!(w.line, Some(3));
         // An exactly-known class is legit → silent.
         assert!(
-            validate_div_class(&s("column-margin"), 3, None).is_none(),
+            validate_div_class(&s("column-page"), 3, None).is_none(),
             "known class is silent"
         );
         // A genuine custom class (far from every known name) → silent (open vocabulary).
@@ -623,7 +624,7 @@ mod tests {
         // Only the first offending class warns (no pile-up).
         assert_eq!(
             validate_div_class(
-                &["column-margn".to_string(), "column-pag".to_string()],
+                &["column-pag".to_string(), "colum-page".to_string()],
                 3,
                 None
             )
@@ -636,11 +637,11 @@ mod tests {
     /// Is `name` used as a class SELECTOR anywhere in `css`?
     ///
     /// A plain `css.contains(".column")` is the obvious spelling and it is wrong: it also
-    /// matches `.column-margin`, the surviving class, so a register entry named `column`
+    /// matches `.column-page`, the surviving class, so a register entry named `column`
     /// would report its own successor as a leftover. Measured on 2026-08-08 — that is one
     /// false positive out of the eight entries, i.e. the naive derivation fails today, not
     /// hypothetically. Requiring a non-identifier character after the name is what makes
-    /// `.column` and `.column-margin` different selectors.
+    /// `.column` and `.column-page` different selectors.
     fn css_has_class_selector(css: &str, name: &str) -> bool {
         let needle = format!(".{name}");
         css.match_indices(&needle).any(|(at, _)| {
@@ -669,18 +670,22 @@ mod tests {
         // Vacuity control: the helper must find a selector that IS there, and must not
         // confuse a prefix for the whole name (the case the naive `contains` gets wrong).
         assert!(
-            css_has_class_selector(base, "column-margin"),
+            css_has_class_selector(base, "column-page"),
             "the CSS selector check finds nothing, so every assertion below is vacuous"
         );
         assert!(
             !css_has_class_selector(base, "column"),
-            "`.column` must not match `.column-margin` — the derivation is too loose"
+            "`.column` must not match `.column-page` — the derivation is too loose"
+        );
+        assert!(
+            !css_has_class_selector(base, "column-margin"),
+            "`.column-margin` was cut on 2026-12-04; no rule styles it"
         );
 
         assert_eq!(
             DIV_FEATURE_CLASSES,
-            &["column-margin", "column-page"],
-            "the live div-class vocabulary should be exactly the two width escapes"
+            &["column-page"],
+            "the live div-class vocabulary should be exactly the one width escape"
         );
         assert_eq!(
             CALLOUT_KINDS.names(),
@@ -703,7 +708,7 @@ mod tests {
         );
         assert_eq!(w.line, Some(4));
         // Other feature classes warn generically (callout/width escape), no shortcode hint.
-        for c in ["callout-note", "column-page", "column-margin"] {
+        for c in ["callout-note", "column-page"] {
             let w = validate_empty_feature_div(&div(&[c]), 1, None)
                 .unwrap_or_else(|| panic!("empty .{c} should warn"));
             assert!(

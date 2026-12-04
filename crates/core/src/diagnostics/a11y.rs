@@ -33,7 +33,7 @@ pub fn validate_a11y(blocks: &[Block]) -> Vec<Warning> {
 
     // (1) Heading-level skips, over every heading element through the walker. A container
     // block's html carries its children, and asking only about a block's ROOT element
-    // missed a skip inside `::: {.foo}` and, worse, took the h3 in a `.column-margin` for
+    // missed a skip inside `::: {.foo}` and, worse, took an h3 inside a container for
     // absent, so the h4 after it was a false skip.
     {
         let mut prev = 0u8;

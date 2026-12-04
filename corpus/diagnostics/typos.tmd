@@ -23,7 +23,7 @@ with it: nothing below `theorems:` is validated, because the block itself names 
 This callout names a kind Taliesin does not define.
 :::
 
-::: {.column-margn}
+::: {.column-pag}
 This div names a feature class Taliesin does not define; it silently degraded before DX5.
 :::
 

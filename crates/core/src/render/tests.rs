@@ -2427,22 +2427,19 @@ fn a_footnote_definition_with_block_content_is_flattened_and_warns() {
     );
 }
 
+/// `.column-margin` was cut on 2026-12-04 at zero use: a footnote is the margin note. A
+/// leftover one is a custom-class div like any other, with no diagnostic (it is not within
+/// edit distance 2 of `column-page`) and no stylesheet rule.
 #[test]
-fn column_margin_div_renders_with_class() {
-    // `::: {.column-margin}` is a margin note (styled via base.css float); it just needs
-    // to emit a `.column-margin` block carrying the usual data-block-id (click-to-source).
-    // `.sidenote`/`.marginnote`/`.aside` were retired aliases of this same block (visual
-    // minimalism pass, task 13, 2026-08-03); `retired_names.rs` pins that a leftover one
-    // still renders (unstyled) and warns with a removal note, through the full pipeline.
-    let page = render_html_page(
-        "---\ntitle: T\n---\n\n::: {.column-margin}\nA margin note.\n:::\n",
-        "fb",
-    );
+fn a_column_margin_div_is_a_plain_custom_class_div() {
+    let doc = render_document("::: {.column-margin}\nA note.\n:::\n");
     assert!(
-        page.contains("class=\"column-margin\""),
-        "column-margin div: {page}"
+        doc.blocks[0].html.contains("class=\"column-margin\""),
+        "{}",
+        doc.blocks[0].html
     );
-    assert!(page.contains("A margin note"), "margin note content");
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    assert!(!BASE_CSS.contains(".column-margin"), "no margin-note rule ships");
 }
 
 #[test]

@@ -15,7 +15,7 @@
 //! left it answered `Null` in silence twice (`theoremKinds`, `frontmatterValues`).
 //!
 //! The offer is the accepted set except where a vocabulary is open or narrowed on purpose:
-//! div classes (an open vocabulary), div attributes (`width` is not offered), cell languages
+//! div classes (an open vocabulary), div attributes, cell languages
 //! and math commands.
 
 use crate::frontmatter::{KNOWN_KEYS, LISTING_KEYS};
@@ -81,7 +81,6 @@ impl Vocab {
 /// `div_classes_are_a_subset_of_the_validator_vocab` test pins that so the two can't drift.
 /// Keep in sync with the `.class` dispatch in `render/divs.rs`.
 const DIV_CLASS_NAMES: Vocab = Vocab(&[
-    Term::new("column-margin", "Place content in the margin."),
     Term::new(
         "column-page",
         "Widen content past the text column, up to the page width.",

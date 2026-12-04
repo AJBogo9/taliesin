@@ -4,20 +4,13 @@ title: "Layout: escaping the text column"
 
 The reading measure is deliberately narrow, around 70 characters, because that is what
 long-form prose wants. Some content does not: a wide table, a multi-panel plot, a
-diagram whose labels only fit at size. `.column-margin` already sends a note *out* to
-the gutter; `.column-page` sends a block *wider* instead, and they are the same axis.
+diagram whose labels only fit at size. `.column-page` sends such a block *wider*.
 
-::: {.column-margin}
-This margin note is the narrow end of the same axis the two escapes below widen along.
-It shares a page with them on purpose: a document usually wants both.
-:::
-
-A footnote reaches the same gutter without an explicit container: `[^label]` puts its
+A footnote goes the other way, *out* to the gutter: `[^label]` puts its
 note in the margin[^margin] beside the line that cites it, so the reader never leaves
 the sentence they are on. Two notes on one paragraph[^second] stack in the margin in
-document order rather than overlapping, because they float rather than being positioned
-— and they share that column with the `.column-margin` div above, so the two cannot
-collide. Citing the same note twice[^margin] adds a second marker and no second copy.
+document order rather than overlapping, because they float rather than being positioned.
+Citing the same note twice[^margin] adds a second marker and no second copy.
 
 [^margin]: Notes are for asides that would break the sentence, so they stay short: the
 margin column is narrow on purpose.
@@ -37,7 +30,7 @@ change of layout.
 | gutter | nothing; it is the page edge | at least 1rem, then whatever is left over |
 | left side band | the left part of the band | half of what the band has over the measure |
 | text | prose, and everything that did not ask to escape | the reading measure |
-| gutter + margin column | a footnote or a `.column-margin` aside | 3em, then 16em, and only on a page that has one |
+| gutter + margin column | a footnote | 3em, then 16em, and only on a page that has one |
 | right side band | the right part of the band, where no note has claimed it | the other half |
 | gutter | nothing | at least 1rem |
 :::

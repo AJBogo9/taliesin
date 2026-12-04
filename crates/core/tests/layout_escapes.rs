@@ -245,11 +245,11 @@ fn both_positions_of_the_band_are_the_same_width() {
 fn the_margin_column_is_reserved_only_where_a_note_exists() {
     let base = css("base.css");
     assert!(
-        base.contains(":has(.column-margin, .tali-sidenote) {\n      --tali-note-w: 20rem;"),
+        base.contains(":has(.tali-sidenote) {\n      --tali-note-w: 20rem;"),
         "the margin column\'s tracks must engage behind `:has()`, on the page\'s own content"
     );
     assert!(
-        !decls("base.css").contains(":not(:has(.column-margin"),
+        !decls("base.css").contains(":not(:has(.tali-sidenote"),
         "the inverted spelling makes a missing `:has()` collapse the band instead of the \
          margin column; the default must be the free band"
     );

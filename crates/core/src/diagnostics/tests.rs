@@ -433,13 +433,13 @@ fn a11y_flags_heading_level_skip_mid_document() {
 /// The outline is every heading ELEMENT on the page, including those a `:::` container
 /// holds: a container is one block whose html carries its children, and the rule asked
 /// only about each block's root element. So an h2 -> h4 skip inside `::: {.foo}` was never
-/// reported, and an h3 in `.column-margin` was invisible, which made the h4 after it a
+/// reported, and an h3 in a container was invisible, which made the h4 after it a
 /// false "skips from h2 to h4". Each skip is located at its own heading.
 #[test]
 fn a11y_walks_every_heading_a_container_holds() {
     let doc = render_document(
         "## Two\n\n::: {.foo}\n#### Four inside\n:::\n\n## Two again\n\n\
-         ::: {.column-margin}\n### Three in margin\n:::\n\n#### Four after\n",
+         ::: {.column-page}\n### Three in a wide block\n:::\n\n#### Four after\n",
     );
     let ws = validate_a11y(&doc.blocks);
     let got: Vec<(String, Option<u32>)> = ws.iter().map(|w| (w.message.clone(), w.line)).collect();

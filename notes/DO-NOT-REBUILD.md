@@ -186,7 +186,15 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
 `warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04),
 `{layout-ncol=N}` (cut 2026-12-04), the `number` and `text` inputs (cut 2026-12-04), figure
-`width=`, `height=` and `dark=` (cut 2026-12-04) and `code-fold: show` (cut 2026-12-04).
+`width=`, `height=` and `dark=` (cut 2026-12-04), `code-fold: show` (cut 2026-12-04) and
+`.column-margin` (cut 2026-12-04).
+
+- **2026-12-04 `.column-margin` was cut** (owner ruling 2026-12-04: build the smallest
+  product; no blog page has one). A footnote is the margin note: it floats into the same
+  column, which is reserved only on a page that has one. A leftover `::: {.column-margin}` is
+  a custom-class div, silent and unstyled, like any class Taliesin does not own. Gone with it:
+  its CSS (the grid placement, the shared note typography, the print reset), its editor
+  completion and its half of the escapes page. **Do not re-add an authored margin aside.**
 
 - **2026-12-04 `code-fold: show` was cut** (owner ruling 2026-12-04: build the smallest
   product; every folded cell on the blog uses `code-fold: true`). `true` is the one value that

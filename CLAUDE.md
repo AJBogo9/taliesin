@@ -53,7 +53,7 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
     model.rs         the block-model data types (Cell, Block, RenderedDoc, SiteDefaults)
     tests.rs         render unit + corpus-invariant tests
     emit.rs          per-block HTML (server-side highlighting, the `code-fold` <details>)
-    divs.rs          `:::` fenced divs (callouts, width escapes)
+    divs.rs          `:::` fenced divs (callouts, the `column-page` width escape)
     figure.rs        numbered figures + captions
     extension/       shortcode expansion: `{{< input >}}` only (`{{< include >}}` is
                      resolved a pass earlier). No format-extension mechanism, no `format:`
@@ -285,8 +285,8 @@ bypassed by `--no-verify`.
   tables, `render::CELL_OPTION_KEYS`, `render::CALLOUT_KINDS`, the shortcodes in
   `render/extension`). For those, offered and accepted are one set. The offer is a subset
   only where the vocabulary is open or narrowed on purpose: div classes
-  (`vocab::DIV_CLASS_NAMES` and `render::DIV_FEATURE_CLASSES` are the same **2** width
-  escapes; a test pins the subset), div attributes (`width` is not offered), cell languages
+  (`vocab::DIV_CLASS_NAMES` and `render::DIV_FEATURE_CLASSES` are the same one width
+  escape, `column-page`; a test pins the subset), div attributes, cell languages
   and math commands. Cross-references: `vocab::xref_prefixes()` is all **5**
   `XREF_LABELS`. **An unknown xref prefix is silent, always, and deliberately**:
   `parse_xref` cannot tell `@rust-lang` in prose from a misspelled reference, so a

@@ -692,7 +692,7 @@ fn build_container(
     } else {
         // Generic div: any class the author wants (styled by their own CSS). A class that is a
         // near-miss of a known feature class is almost certainly a typo that silently
-        // degraded (a `.column-margn` that never moved into the margin) — warn with a
+        // degraded (a `.column-pag` that never widened) — warn with a
         // did-you-mean (located, click-to-source). A RETIRED class gets its removal note
         // instead, which is what every widget and theorem fence hits now. Genuine custom
         // classes stay silent.

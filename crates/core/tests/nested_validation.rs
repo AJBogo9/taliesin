@@ -17,7 +17,7 @@ fn typos_doc_warns_exactly_on_each_unknown_key() {
         "unknown listing key `max-itemz` (did you mean `max-items`?)",
         "unknown callout kind `nate` (did you mean `note`?)",
         "unknown cell option `labl` (did you mean `label`?)",
-        "unknown div class `column-margn` (did you mean `column-margin`?)",
+        "unknown div class `column-pag` (did you mean `column-page`?)",
         // No near neighbour, so no guess: `theorems` is far from every live key, and a
         // wrong rename is worse than none. An unknown PARENT key also takes its whole
         // nested block with it — one warning, not one per child, because the author
@@ -64,7 +64,7 @@ fn typos_doc_warns_exactly_on_each_unknown_key() {
     let div = doc
         .warnings
         .iter()
-        .find(|w| w.message.contains("`column-margn`"))
+        .find(|w| w.message.contains("`column-pag`"))
         .unwrap();
     assert!(
         div.line.is_some(),

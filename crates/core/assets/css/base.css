@@ -32,11 +32,10 @@
      line-heights), pre/code (monospace), .katex, and tables are untouched. */
   body p, body li, body dd, body blockquote, body figcaption {
     line-height: 1.55; }
-  /* Re-pin chrome that wraps prose in <li>/<p> with its own leading, so the prose leading above
-     never leaks into navigation (TOC, navbar — all <nav>), search results,
-     or margin notes. `inherit` restores each element's own leading. */
-  nav li, [role="listbox"] li,
-  .column-margin p {
+  /* Re-pin chrome that wraps prose in <li> with its own leading, so the prose leading above
+     never leaks into navigation (TOC, navbar — all <nav>) or search results. `inherit`
+     restores each element's own leading. */
+  nav li, [role="listbox"] li {
     line-height: inherit; }
   /* Reading-typography polish. Global: text-wrap/orphans are no-ops on short chrome
      (nav/TOC), and global scope also covers no-TOC build pages (no <main> wrapper). */
@@ -349,10 +348,8 @@
   .tali-fnref { font-size: .75em; line-height: 0; white-space: nowrap; }
   .tali-fnref a { text-decoration: none; padding: 0 .1em; }
   /* THE MARGIN COLUMN — the collapsed form is the DEFAULT and the column is the addition,
-     because the column is what is conditional. `.tali-sidenote` (a footnote) and
-     `.column-margin` (an author's own marginal aside) share one geometry deliberately, so
-     two notes hanging off the same paragraph occupy ONE column rather than two overlapping
-     ones.
+     because the column is what is conditional. What it holds is `.tali-sidenote`, a
+     footnote.
 
      The note is out of the flow until its own reference reveals it: the `<sup>` is already
      an `<a href="#fn-x">` and the note already carries `id="fn-x"`, so `:target` is the
@@ -391,21 +388,14 @@
        resetting each track — and it is what makes the in-flow note rule below reachable at
        all, since a note that stayed a grid item could not be un-floated back into the text. */
     #tali-main, #tali-root, #tali-main > article { display: block !important; }
-    .tali-sidenote, .tali-sidenote:target, .column-margin {
+    .tali-sidenote, .tali-sidenote:target {
       display: block; float: none; width: auto; margin: .6rem 0;
       padding-left: .9rem; border-left: 2px solid var(--tali-border); background: none; }
     /* Paper has nowhere to go back TO: every note is already in the flow beside its own
        reference, and a printed link is a dead word. */
     .tali-sidenote-back { display: none !important; }
   }
-  /* Margin notes (Tufte/Distill): `::: {.column-margin}` is an author's own marginal aside.
-     Same two forms and the same geometry as the footnote note above, so the two share one
-     column. It is a normal block, so click-to-source works. */
-  .column-margin { margin: 1rem 0; padding-left: .9rem;
-    border-left: 2px solid var(--tali-accent); }
-  .column-margin > :first-child { margin-top: 0; }
-  .column-margin > :last-child { margin-bottom: 0; }
-  .tali-sidenote, .column-margin {
+  .tali-sidenote {
     font: var(--tali-font-body); font-size: .82rem; font-weight: 400; line-height: 1.5;
     color: var(--tali-muted); text-align: left; }
   /* ENGAGED */
@@ -436,7 +426,7 @@
 
      AND ONLY ON A PAGE THAT HAS A NOTE, which is what `:has()` buys. The column used to be
      reserved on every non-rail page whether or not one note existed on it, and the count is
-     not close: 2 of the 46 pages the four sites publish carry a `.column-margin` or a
+     not close: 2 of the 46 pages the four sites publish carry a margin note or a
      footnote (measured 2026-08-19). On the other 44 the grid held 20rem + 3.75rem empty for
      nobody, and that reservation is exactly what the code band could not have. Reserving it
      on demand is what lets the band be symmetric on almost every page instead of always
@@ -453,7 +443,7 @@
      paragraph push each other DOWN the column in document order, where absolutely
      positioned notes would stack on top of one another. */
   @media (min-width: 66rem) {
-    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc)):has(.column-margin, .tali-sidenote) {
+    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc)):has(.tali-sidenote) {
       --tali-note-w: 20rem; --tali-note-gap: 3.75rem;
       /* The margin column IS the right side band, so the band cannot keep it. The whole
          width moves to the left side instead and the anchor moves with it: a box narrower
@@ -466,16 +456,6 @@
       margin: .3rem calc(-1 * (var(--tali-note-w) + var(--tali-note-gap)))
               var(--tali-u) var(--tali-note-gap);
       padding-left: 0; border-left: 0; }
-    /* An author's `::: {.column-margin}` is a TOP-LEVEL BLOCK, so it is a grid item — and
-       `float` has no effect on a grid item (CSS Grid §4). It therefore takes the reserved
-       track by name instead, which is the mechanism the grid exists for. The footnote note
-       above cannot do the same: it is a `<span>` inside a paragraph, so it is not an item of
-       this grid at all and a float with a negative margin is the only way it reaches the
-       band. Two mechanisms, one geometry, and the reason is structural rather than
-       stylistic. */
-    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc))
-      :is(#tali-main, #tali-root, #tali-main > article) > .column-margin {
-      grid-column: note; margin: 0 0 var(--tali-u); padding-left: 0; border-left: 0; }
   }
   /* ===== THE READING GRID ====================================================
      ONE definition of where a block sits horizontally. It replaces three near-identical
