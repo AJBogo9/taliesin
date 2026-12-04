@@ -1,6 +1,6 @@
 //! The integration tests of `taliesin-server`: one binary, a module per topic, each driving
-//! the built `taliesin` binary as a real process. `kernel_start_is_retried.rs` and
-//! `lsp_source_hygiene.rs` scan the crate's source instead and stay files of their own.
+//! the built `taliesin` binary as a real process. The checks that scan this crate's source
+//! rather than run it are in core's `tests/it/repo.rs`.
 
 mod support;
 
