@@ -1,5 +1,5 @@
 //! What discovery keeps of a page's front matter ([`FrontInfo`]: title, date, description,
-//! authors, image, categories, listings, hero, draft), read from the one parse,
+//! image, categories, listings, hero, draft), read from the one parse,
 //! [`crate::frontmatter::FrontMatter`].
 
 use super::*;
@@ -8,8 +8,6 @@ pub(crate) struct FrontInfo {
     pub(crate) title: Option<String>,
     pub(crate) date: Option<String>,
     pub(crate) description: Option<String>,
-    /// Front-matter `author:`, for the Scholar `citation_author` tags (`meta.rs`).
-    pub(crate) authors: Vec<crate::author::Author>,
     pub(crate) image: Option<String>,
     /// Front-matter `image-alt`: alt text for the listing card image.
     pub(crate) image_alt: Option<String>,
@@ -26,11 +24,7 @@ pub(crate) struct FrontInfo {
 /// caller has read once (it reads the leading `# H1` from the same text). Tolerant: a
 /// missing or malformed block just yields defaults. `label` (the page rel) locates any
 /// warning (`warnings`) raised while parsing, e.g. a `listing:` with no `contents:`, at
-/// the line of the page that wrote it.
-///
-/// Only what discovery alone decides is reported here. An `author:` sub-key typo was too,
-/// and the page's own render reports it again, located, so every project lint printed it
-/// twice: once from here, pinned on `_site.yml`.
+/// the line of the page that wrote it. Only what discovery alone decides is reported here.
 pub(crate) fn parse_front_matter(src: &str, label: &str, warnings: &mut Vec<Warning>) -> FrontInfo {
     let fm = crate::frontmatter::FrontMatter::of(src);
     // A warning about a top-level key of this page, at the line that key is written on.
@@ -48,8 +42,6 @@ pub(crate) fn parse_front_matter(src: &str, label: &str, warnings: &mut Vec<Warn
         title: fm.scalar("title"),
         date: fm.scalar("date"),
         description: fm.scalar("description"),
-        // The parse's warnings are dropped: the page's own render reports them, located.
-        authors: crate::author::parse(fm.get("author")).0,
         image: fm.scalar("image"),
         image_alt: fm.scalar("image-alt"),
         categories: fm.list("categories"),

@@ -140,7 +140,7 @@ impl Site {
     pub fn render_defaults(&self) -> crate::render::SiteDefaults {
         crate::render::SiteDefaults {
             bibliography: self.bibliography.clone(),
-            authors: self.config.authors.clone(),
+            author: self.config.author.clone(),
         }
     }
 

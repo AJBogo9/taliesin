@@ -2,7 +2,7 @@
 //! multi-page site sequentially (`--jobs 1`) and concurrently (`--jobs N`) must produce
 //! byte-identical output. Parallelism may only change *scheduling*, never *results*.
 //!
-//! The corpus is `corpus/structured-authors` — a small multi-page site with a shared
+//! The corpus is `corpus/journal` — a small multi-page site with a shared
 //! bibliography and a feed but **no code cells**, so the comparison is kernel-free and fast while
 //! still exercising the whole concurrent scheduler (spawn N tasks, bound by a semaphore, write
 //! per-page files, aggregate in page order). A kernel-needing variant is gated on
@@ -116,8 +116,8 @@ fn sequential_and_concurrent_site_build_are_byte_identical() {
     let base = tmp_dir("site");
     let seq_root = base.join("seq");
     let par_root = base.join("par");
-    copy_tree(&corpus("structured-authors"), &seq_root);
-    copy_tree(&corpus("structured-authors"), &par_root);
+    copy_tree(&corpus("journal"), &seq_root);
+    copy_tree(&corpus("journal"), &par_root);
 
     let seq = build_and_collect(&seq_root, "_site", "1");
     let par = build_and_collect(&par_root, "_site", "4");
@@ -140,7 +140,7 @@ fn concurrent_build_is_self_consistent_across_runs() {
     // bias). Second run reuses the same tree, so `_freeze` is warm — still must match.
     let base = tmp_dir("repeat");
     let root = base.join("site");
-    copy_tree(&corpus("structured-authors"), &root);
+    copy_tree(&corpus("journal"), &root);
 
     let first = build_and_collect(&root, "_site", "4");
     let second = build_and_collect(&root, "_site", "4");

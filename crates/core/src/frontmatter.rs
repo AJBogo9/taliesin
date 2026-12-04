@@ -22,8 +22,6 @@ use crate::vocab::{Named, ON_OFF, Term, Vocab};
 pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
     // Identity / metadata
     Term::new("title", "The document or page title."),
-    Term::new("subtitle", "A secondary title shown under the title."),
-    Term::new("author", "Author name(s)."),
     Term::new("date", "Publication date."),
     Term::new(
         "description",
@@ -622,8 +620,8 @@ impl<'a> FrontMatter<'a> {
         FrontMatter { src, block, value }
     }
 
-    /// A top-level key's raw value, for the readers that take a YAML value (`author:`,
-    /// `listing:`, `hero:`, `draft:`).
+    /// A top-level key's raw value, for the readers that take a YAML value (`listing:`,
+    /// `hero:`, `draft:`).
     pub(crate) fn get(&self, key: &str) -> Option<&serde_yaml::Value> {
         self.value.get(key)
     }
@@ -702,7 +700,7 @@ impl<'a> FrontMatter<'a> {
 
 /// A YAML scalar (string/number/bool) as a display string: a string as the parser decoded
 /// it, a number or bool in its YAML spelling. The one scalar reader, for a page's front
-/// matter, an `author:` entry and `_site.yml`.
+/// matter and `_site.yml`.
 pub(crate) fn scalar(v: Option<&serde_yaml::Value>) -> Option<String> {
     match v? {
         serde_yaml::Value::String(s) => Some(s.clone()),
@@ -1082,7 +1080,7 @@ mod tests {
     /// warning is the exact Quarto flaw D53 critiques.
     #[test]
     fn the_date_warning_is_located() {
-        let ws = validate_front_matter("---\ntitle: X\nsubtitle: S\ndate: Thursday\n---\n");
+        let ws = validate_front_matter("---\ntitle: X\ndescription: S\ndate: Thursday\n---\n");
         let w = ws
             .iter()
             .find(|w| w.message.contains("date"))

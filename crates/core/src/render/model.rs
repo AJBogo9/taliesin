@@ -352,7 +352,6 @@ impl std::fmt::Display for Warning {
 #[derive(Debug, Clone)]
 pub struct RenderedDoc {
     pub title: Option<String>,
-    pub subtitle: Option<String>,
     /// Front-matter `description`, used for the SEO/OpenGraph meta on a standalone
     /// page (site pages get richer per-page meta from their `Page`).
     pub description: Option<String>,
@@ -420,17 +419,16 @@ pub struct ExternalAssets<'a> {
 /// is merged on top of it, so a post can cite a shared key and still add or correct entries
 /// locally (`cite::Bibliography::overlay`).
 ///
-/// `authors` IS a fallback: a dated page that names no `author:` of its own shows the
-/// site's in its byline (2026-11-13), the same page -> site chain the Scholar
-/// `citation_author` tags follow, so the head and the visible page agree on who wrote it.
+/// `author` is the byline of a dated page (2026-11-13), the same name the Scholar
+/// `citation_author` tag carries, so the head and the visible page agree on who wrote it.
 #[derive(Debug, Clone, Default)]
 pub struct SiteDefaults {
     /// Readable absolute paths to the project-wide `.bib` file(s), already resolved
     /// against the site root by `Site::discover` — so the render pass neither re-derives
     /// "relative to what?" nor repeats a bad-path diagnostic once per page.
     pub bibliography: Vec<std::path::PathBuf>,
-    /// The `_site.yml` `author:`, for the byline of a dated page with none of its own.
-    pub(crate) authors: Vec<crate::author::Author>,
+    /// The `_site.yml` `author:`, for the byline of a dated page.
+    pub(crate) author: Option<String>,
 }
 
 impl RenderedDoc {

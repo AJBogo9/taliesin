@@ -123,183 +123,14 @@ fn title_block_style_none_does_not_duplicate_an_existing_h1() {
 }
 
 #[test]
-fn title_block_includes_subtitle_date_and_description() {
-    let doc = render_document(
-        "---\ntitle: T\nsubtitle: S\ndate: 2026-05-15\nauthor: A\ndescription: D\n---\n\nx\n",
-    );
+fn title_block_includes_date_and_description() {
+    let doc = render_document("---\ntitle: T\ndate: 2026-05-15\ndescription: D\n---\n\nx\n");
     let h = &doc.blocks[0].html;
     assert!(h.contains("class=\"tali-title-block\""));
-    assert!(h.contains("<p class=\"subtitle\">S</p>"), "got: {h}");
     assert!(h.contains("<p class=\"description\">D</p>"), "got: {h}");
     assert!(
-        h.contains("<span class=\"tali-author\">A</span>")
-            && h.contains("<time datetime=\"2026-05-15\">15 May 2026</time>"),
+        h.contains("<time datetime=\"2026-05-15\">15 May 2026</time>"),
         "got: {h}"
-    );
-    // A plain scalar `author:` gains no affiliation furniture: the title block a page
-    // without affiliations emits is the one it always emitted, plus a class name.
-    assert!(!h.contains("tali-affiliations"), "got: {h}");
-}
-
-#[test]
-fn a_structured_author_list_renders_a_byline_with_numbered_affiliations() {
-    // The whole point of item 184: `author:` carries more than a name, and the byline is
-    // the first of the three consumers to show it. The numbers are DERIVED from the
-    // affiliation strings (first appearance wins), so nothing in the source names an
-    // index and nothing can drift out of sync.
-    let doc = render_document(concat!(
-        "---\n",
-        "title: T\n",
-        "author:\n",
-        "  - name: Ada Lovelace\n",
-        "    affiliation: Analytical Engine Institute\n",
-        "    url: https://example.org/ada\n",
-        "    equal: true\n",
-        "  - name: Charles Babbage\n",
-        "    affiliation: [Analytical Engine Institute, Somewhere Else]\n",
-        "---\n\nx\n",
-    ));
-    let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("<a href=\"https://example.org/ada\">Ada Lovelace</a>"),
-        "a `url:` links the name: {h}"
-    );
-    assert!(
-        h.contains("<sup class=\"tali-author-mark\">1,*</sup>"),
-        "Ada is at institution 1 and claims equal contribution: {h}"
-    );
-    assert!(
-        h.contains("<sup class=\"tali-author-mark\">1,2</sup>"),
-        "Charles shares institution 1 and adds 2: {h}"
-    );
-    assert!(
-        h.contains(
-            "<li><sup class=\"tali-affiliation-num\">1</sup>Analytical Engine Institute</li>\
-             <li><sup class=\"tali-affiliation-num\">2</sup>Somewhere Else</li>"
-        ),
-        "the numbers are emitted as content, in first-appearance order: {h}"
-    );
-    assert!(h.contains("* Equal contribution"), "equal note: {h}");
-    // One entry for an institution two authors share — the reason the strings are the
-    // key rather than an author-written index.
-    assert_eq!(
-        h.matches("Analytical Engine Institute").count(),
-        1,
-        "a shared affiliation is listed once: {h}"
-    );
-}
-
-#[test]
-fn the_appendix_renders_each_authors_contribution() {
-    // Item 187. Contributions are declared BESIDE the name (an `author:` sub-key), not in
-    // a separate map keyed by name: a map has to match a name string back to an author and
-    // silently drops the entry when the two spellings differ.
-    //
-    // Contributions are the whole appendix since 2026-08-03; its other two parts
-    // (`acknowledgments:` and `doi:`) went with the academic-publishing cluster.
-    let doc = render_document(concat!(
-        "---\n",
-        "title: T\n",
-        "author:\n",
-        "  - name: Ada Lovelace\n",
-        "    contribution: Designed the study.\n",
-        "  - name: Charles Babbage\n",
-        "    contribution: Built the engine.\n",
-        "  - name: Anon Nobody\n",
-        "---\n\nx\n",
-    ));
-    let h = &doc
-        .blocks
-        .iter()
-        .find(|b| b.id == crate::render::APPENDIX_BLOCK_ID)
-        .expect("appendix block emitted")
-        .html;
-    assert!(
-        h.contains("<dt>Ada Lovelace</dt><dd>Designed the study.</dd>")
-            && h.contains("<dt>Charles Babbage</dt><dd>Built the engine.</dd>"),
-        "each contributor pairs with what they did: {h}"
-    );
-    assert!(
-        !h.contains("Anon Nobody"),
-        "an author who declared no contribution contributes no row: {h}"
-    );
-    // It lands after the content, not before it.
-    let idx = doc
-        .blocks
-        .iter()
-        .position(|b| b.id == crate::render::APPENDIX_BLOCK_ID)
-        .unwrap();
-    assert!(idx > 0, "the appendix is appended, not prepended");
-}
-
-/// The appendix is opt-in furniture: a page whose authors declare no `contribution:` must
-/// emit no appendix at all. Load-bearing since 2026-08-03, when contributions became its
-/// only part — before that an `acknowledgments:` or a `doi:` could still carry the block,
-/// so "contributors empty" did not mean "no appendix".
-#[test]
-fn no_contributions_emits_no_appendix() {
-    let doc = render_document("---\ntitle: T\nauthor: Ada Lovelace\ndate: 2026-05-15\n---\n\nx\n");
-    assert!(
-        !doc.blocks
-            .iter()
-            .any(|b| b.id == crate::render::APPENDIX_BLOCK_ID),
-        "no contribution -> no appendix"
-    );
-}
-
-#[test]
-fn a_page_declaring_none_of_the_appendix_keys_emits_no_appendix() {
-    // Opt-in furniture: an ordinary post gains no trailing block. Keyed on the block ID
-    // rather than a class substring, since the bundled CSS names the class on every page.
-    let doc = render_document("---\ntitle: T\nauthor: A\ndate: 2026-05-15\n---\n\nx\n");
-    assert!(
-        !doc.blocks
-            .iter()
-            .any(|b| b.id == crate::render::APPENDIX_BLOCK_ID),
-        "no appendix keys -> no appendix block"
-    );
-}
-
-#[test]
-fn the_appendix_is_deterministic_across_renders() {
-    // The rule `cite_this` documents and this block inherits: a generated block that read
-    // a clock would change on every build, breaking the byte-identical build AND
-    // invalidating the freeze cache on every run. Nothing here reads one, and this is the
-    // test that keeps it that way.
-    let src = concat!(
-        "---\n",
-        "title: T\n",
-        "doi: 10.5281/zenodo.1234\n",
-        "acknowledgments: Thanks.\n",
-        "author:\n",
-        "  - name: Ada\n",
-        "    contribution: Everything.\n",
-        "---\n\nx\n",
-    );
-    let a = render_document(src);
-    let b = render_document(src);
-    let pick = |d: &crate::render::RenderedDoc| {
-        d.blocks
-            .iter()
-            .find(|b| b.id == crate::render::APPENDIX_BLOCK_ID)
-            .map(|b| b.html.clone())
-            .expect("appendix emitted")
-    };
-    assert_eq!(pick(&a), pick(&b), "two renders must be byte-identical");
-}
-
-#[test]
-fn a_structured_author_still_reaches_the_byline_at_all() {
-    // The regression this design is most exposed to. The byline used to be read by
-    // `extract_field`, a LINE SCAN that skips indented lines — so a structured
-    // `author:` (whose name sits on a sub-line) returned None and the byline vanished
-    // with no error. Nothing else would catch it: a title block is generated, so no
-    // document's source mentions the author's name.
-    let doc = render_document("---\ntitle: T\nauthor:\n  - name: Ada Lovelace\n---\n\nx\n");
-    assert!(
-        doc.blocks[0].html.contains("Ada Lovelace"),
-        "structured author must still produce a byline: {}",
-        doc.blocks[0].html
     );
 }
 
@@ -307,7 +138,7 @@ fn a_structured_author_still_reaches_the_byline_at_all() {
 /// `author: Ada Lovelace`.
 fn title_block_in_site_by_ada(src: &str) -> String {
     let site = SiteDefaults {
-        authors: vec![crate::author::Author::named("Ada Lovelace")],
+        author: Some("Ada Lovelace".to_string()),
         ..SiteDefaults::default()
     };
     let doc = render_document_scoped_with_site(src, &std::env::temp_dir(), Some(&site));
@@ -318,10 +149,9 @@ fn title_block_in_site_by_ada(src: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A post on the tech blog sets `date:` and no `author:`; the site sets the author. Google
-/// Scholar wants the author's name visible near the title, and the head's
-/// `citation_author` already follows the page -> site chain, so the dated title block
-/// shows the site author in the same byline slot a page's own `author:` fills.
+/// A post on the tech blog sets `date:`; the site sets the author. Google Scholar wants the
+/// author's name visible near the title, beside the head's `citation_author`, so the dated
+/// title block shows the site author beside the date.
 #[test]
 fn a_dated_page_with_no_author_shows_the_site_author_in_its_byline() {
     let h = title_block_in_site_by_ada("---\ntitle: T\ndate: 2026-05-15\n---\n\nx\n");
@@ -346,22 +176,6 @@ fn an_undated_page_does_not_borrow_the_site_author() {
         !h.contains("tali-byline"),
         "no byline on an undated page: {h}"
     );
-}
-
-/// A page's own `author:` replaces the site's, dated or not, exactly as before the fallback.
-#[test]
-fn a_page_author_replaces_the_site_author_in_the_byline() {
-    for src in [
-        "---\ntitle: T\ndate: 2026-05-15\nauthor: Grace Hopper\n---\n\nx\n",
-        "---\ntitle: T\nauthor: Grace Hopper\n---\n\nx\n",
-    ] {
-        let h = title_block_in_site_by_ada(src);
-        assert!(h.contains("Grace Hopper"), "{h}");
-        assert!(
-            !h.contains("Ada Lovelace"),
-            "the site author stays out: {h}"
-        );
-    }
 }
 
 /// `build post.tmd` renders the same title block as `build <dir>`: the single-document
@@ -392,15 +206,15 @@ fn a_project_post_built_on_its_own_shows_the_site_author_too() {
 }
 
 /// The page renderer reads its front matter as YAML, the same parse the site layer uses
-/// for og:title, the listing card and the feed. It used to read `title`, `subtitle`,
-/// `date` and `description` with a line scan that trimmed every quote character from both
+/// for og:title, the listing card and the feed. It used to read `title`, `date` and
+/// `description` with a line scan that trimmed every quote character from both
 /// ends, so one page carried two titles (`It''s here` in `<h1>`, `It's here` in og:title),
 /// a `# comment` was published as part of the value, and a folded `>-` block published
 /// the two characters `>-`, all with `--check-only --strict` green.
 #[test]
 fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
     let doc = render_document(
-        "---\ntitle: 'It''s here'\nsubtitle: \"Say \\\"hi\\\"\"\ndate: 2026-05-15 # updated\n\
+        "---\ntitle: 'It''s here'\ndate: 2026-05-15 # updated\n\
          description: >-\n  A folded\n  description.\n---\n\nBody.\n",
     );
     assert_eq!(
@@ -409,7 +223,9 @@ fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
         "YAML single-quote escape"
     );
     assert_eq!(
-        doc.subtitle.as_deref(),
+        render_document("---\ntitle: \"Say \\\"hi\\\"\"\n---\n\nx\n")
+            .title
+            .as_deref(),
         Some("Say \"hi\""),
         "YAML double-quote escape"
     );
@@ -426,12 +242,12 @@ fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
     // A plain scalar wrapped onto a second line is one value, and a trailing quoted word
     // keeps its closing quote.
     let wrapped = render_document(
-        "---\ntitle: On \"Worse is Better\"\nsubtitle: A title that\n  wraps onto a second line\n---\n\nx\n",
+        "---\ntitle: On \"Worse is Better\"\ndescription: A summary that\n  wraps onto a second line\n---\n\nx\n",
     );
     assert_eq!(wrapped.title.as_deref(), Some("On \"Worse is Better\""));
     assert_eq!(
-        wrapped.subtitle.as_deref(),
-        Some("A title that wraps onto a second line")
+        wrapped.description.as_deref(),
+        Some("A summary that wraps onto a second line")
     );
     // A comment after a plain title is a comment, and `~` is YAML's null (no title at all).
     assert_eq!(
@@ -6318,7 +6134,6 @@ fn the_tools_labels_are_the_reading_face_set_small() {
         ("base.css", BASE_CSS, "thead th {"),
         ("base.css", BASE_CSS, ".callout-title.callout-kind {"),
         ("base.css", BASE_CSS, "details.tali-code-fold > summary {"),
-        ("base.css", BASE_CSS, ".tali-affiliations {"),
         ("base.css", BASE_CSS, "#TOC {"),
         ("site.css", SITE_CSS, ".tali-nav-inner {"),
         ("site.css", SITE_CSS, ".tali-foot-inner {"),
@@ -6429,10 +6244,9 @@ fn a_code_fold_summary_is_one_plain_element() {
 }
 
 /// The reading scale is derived against the 1.25rem (20px) body, and the re-derivation that
-/// fixed `h1`-`h6` stopped short of two selectors that sit beside them:
-/// `.tali-title-block .subtitle` was 1.15rem (18.4px, SMALLER than the body it introduces),
-/// and `.tali-title-block .title` was 2.1rem against `h1`'s 2.25rem, so a document's own
-/// title rendered smaller than a body `#` heading. Both measured in the browser.
+/// fixed `h1`-`h6` stopped short of the selector beside them: `.tali-title-block .title` was
+/// 2.1rem against `h1`'s 2.25rem, so a document's own title rendered smaller than a body `#`
+/// heading. Measured in the browser.
 ///
 /// Deliberately an explicit selector list rather than a sweep of every `font-size` in the
 /// sheet: the `max-width: 30rem` block steps the title block down against a 16px body, so a
@@ -6458,7 +6272,6 @@ fn the_serif_reading_scale_never_drops_below_the_body() {
     // `clamp()` belongs to the marketing masthead and is not on this scale.
     for sel in [
         "\n  .tali-title-block .title {",
-        "\n  .tali-title-block .subtitle {",
         "\n  h1 {",
         "\n  h2 {",
         "\n  h3 {",

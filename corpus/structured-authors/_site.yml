@@ -1,7 +1,0 @@
-title: "Journal of Examples"
-url: https://example.org
-# A site-level author: the byline and Scholar citation_author of a dated page with no
-# author: of its own (see note.tmd), and the Atom feed's author.
-author: "Ada Lovelace"
-nav:
-  - { text: Home, href: index.tmd }

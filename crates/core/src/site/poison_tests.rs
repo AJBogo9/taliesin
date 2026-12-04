@@ -30,15 +30,6 @@ fn yq(s: &str) -> String {
 /// The front-matter value a post gets for `key`, with `p` in every free-text slot.
 fn fm_value(key: &str, p: &str) -> String {
     match key {
-        // A list of people, each with the free-text fields `cite/author.rs` reads.
-        "author" => format!(
-            "\n  - name: {}\n    affiliation: {}\n    url: {}\n    equal: true\n    \
-             contribution: {}",
-            yq(&format!("Ann {p}")),
-            yq(&format!("Inst {p}")),
-            yq(&format!("https://ex.com/a{p}")),
-            yq(&format!("Wrote {p}"))
-        ),
         // A calendar date must stay one, or the page leaves the listing and the feed; its
         // time half is passed through to the feed and the card, so that half is poisoned.
         "date" => yq(&format!("2026-01-02T09:30{p}")),

@@ -215,7 +215,7 @@ pub fn render_single_doc(src: &str, base_dir: &Path) -> RenderedDoc {
     // project, so there is no other project state to reproduce here.
     let site = SiteDefaults {
         bibliography: crate::site::shared_for_single_doc(&root),
-        authors: crate::site::authors_for_single_doc(&root),
+        author: crate::site::author_for_single_doc(&root),
     };
     render_doc_with_includes_impl(src, base_dir, Some(&root), Some(&site))
 }
@@ -518,7 +518,6 @@ fn render_internal_impl(
     // heading.
     let front = crate::frontmatter::FrontMatter::of(src);
     let title = front.text("title");
-    let subtitle = front.text("subtitle");
     let date = front.text("date");
     let description = front.text("description");
     let toc_explicit = front.toc();
@@ -545,10 +544,6 @@ fn render_internal_impl(
             .at(file, mapped as u32),
         );
     }
-    // The byline. Front matter is the head of the primary document by definition, so
-    // line 1 is the right anchor for an `author:` diagnostic.
-    let (authors, author_msgs) = crate::author::parse(front.get("author"));
-    warnings.extend(author_msgs.into_iter().map(|w| w.at(None, 1)));
     // A `:::` close with no div open is dropped; say so, since an extra close usually
     // means one above it closed the wrong div.
     for at in stray_closes {
@@ -1237,17 +1232,14 @@ fn render_internal_impl(
     // reading code is slower than reading prose, so a minutes label is wrong twice over in
     // the same direction on exactly the documents this tool exists for.
     let is_article = date.as_deref().is_some_and(|d| !d.is_empty());
-    // The byline names the page's own authors, else, on a dated page, the site's: the
-    // page -> site chain the Scholar `citation_author` tags follow, which also needs the
-    // name visible near the title. An undated page (home, a listing) shows no site author.
-    let byline = match site {
-        Some(s) if authors.is_empty() && is_article => s.authors.as_slice(),
-        _ => authors.as_slice(),
-    };
+    // A dated page names the site's author under its title, the name the Scholar
+    // `citation_author` tag carries. An undated page (home, a listing) shows none.
+    let byline = site
+        .filter(|_| is_article)
+        .and_then(|s| s.author.as_deref());
     if !hide_title_block
         && let Some(tb) = title_block_html(
             title.as_deref(),
-            subtitle.as_deref(),
             byline,
             date.as_deref(),
             description.as_deref(),
@@ -1288,22 +1280,8 @@ fn render_internal_impl(
             },
         );
     }
-    // The appendix (author contributions), last of the generated blocks, after the
-    // References a reader scrolls past.
-    let ap = appendix_html(&authors);
-    if !ap.is_empty() {
-        blocks.push(Block {
-            id: APPENDIX_BLOCK_ID.to_string(),
-            sourcepos: String::new(),
-            source_file: None,
-            html: ap,
-            cell: None,
-            nested: Vec::new(),
-        });
-    }
     RenderedDoc {
         title,
-        subtitle,
         description,
         is_article,
         // Standalone default: a TOC only when the page asked for one. The site
@@ -1397,12 +1375,11 @@ pub fn time_html(raw: &str, class: &str) -> String {
 }
 
 /// Build the visible title-block header from front-matter metadata (title +
-/// optional subtitle/description and an author · date meta line). Returns `None`
+/// optional description and an author · date meta line). Returns `None`
 /// without a title. Carries `data-block-id` so it lives in the block model.
 fn title_block_html(
     title: Option<&str>,
-    subtitle: Option<&str>,
-    authors: &[crate::author::Author],
+    author: Option<&str>,
     date: Option<&str>,
     description: Option<&str>,
 ) -> Option<String> {
@@ -1412,13 +1389,15 @@ fn title_block_html(
     );
     h.push_str(&html_escape(title));
     h.push_str("</h1>");
-    if let Some(s) = subtitle.filter(|s| !s.is_empty()) {
-        h.push_str(&format!("<p class=\"subtitle\">{}</p>", html_escape(s)));
-    }
     if let Some(d) = description.filter(|s| !s.is_empty()) {
         h.push_str(&format!("<p class=\"description\">{}</p>", html_escape(d)));
     }
-    let author_span = byline_html(authors);
+    let author_span = author.map(|a| {
+        format!(
+            "<span class=\"tali-byline\"><span class=\"tali-author\">{}</span></span>",
+            html_escape(a)
+        )
+    });
     // The date is humanized for display ("2026-04-14" → "14 April 2026") inside a
     // `<time datetime>` so it stays machine-readable; a value that isn't a plain ISO date is
     // shown verbatim (never mangled).
@@ -1430,144 +1409,8 @@ fn title_block_html(
             meta.join("")
         ));
     }
-    h.push_str(&affiliations_html(authors));
     h.push_str("</header>");
     Some(h)
-}
-
-/// The byline: every declared author, each carrying the superscript markers that tie it
-/// to the affiliation list below. `None` when nobody is named, so the meta line collapses
-/// exactly as it did when the byline was one optional string.
-///
-/// Names are joined with a comma rather than an "and" before the last: an author list is
-/// data here, and the "A, B and C" form has to know about locale and about a two-author
-/// list to read correctly, which is a lot of machinery for a separator.
-fn byline_html(authors: &[crate::author::Author]) -> Option<String> {
-    let named: Vec<&crate::author::Author> = authors
-        .iter()
-        .filter(|a| !a.name.trim().is_empty())
-        .collect();
-    if named.is_empty() {
-        return None;
-    }
-    let index = crate::author::affiliation_index(authors);
-    let mut out = String::from("<span class=\"tali-byline\">");
-    for (i, a) in named.iter().enumerate() {
-        if i > 0 {
-            out.push_str("<span class=\"tali-byline-sep\">, </span>");
-        }
-        out.push_str("<span class=\"tali-author\">");
-        // A `url:` makes the name a link to that person; without one it is plain text.
-        // Deliberately not `mailto:` from `email:` — an address published as a link is
-        // what address harvesters read, and `email:` exists for the metadata consumers.
-        match a.url.as_deref() {
-            Some(u) => out.push_str(&format!(
-                "<a href=\"{}\">{}</a>",
-                escape_attr(safe_url(u, false)),
-                html_escape(&a.name)
-            )),
-            None => out.push_str(&html_escape(&a.name)),
-        }
-        let mut marks: Vec<String> = crate::author::marks(a, &index)
-            .iter()
-            .map(|m| m.to_string())
-            .collect();
-        if a.equal {
-            marks.push("*".to_string());
-        }
-        if !marks.is_empty() {
-            out.push_str(&format!(
-                "<sup class=\"tali-author-mark\">{}</sup>",
-                html_escape(&marks.join(","))
-            ));
-        }
-        out.push_str("</span>");
-    }
-    out.push_str("</span>");
-    Some(out)
-}
-
-/// The block id of the generated appendix, so the projections and the incremental client
-/// can name it without matching on markup.
-pub const APPENDIX_BLOCK_ID: &str = "tali-appendix";
-
-/// The appendix: **Author Contributions**, **Acknowledgments**, and the DOI, in that order.
-///
-/// Distill's `d-appendix` made author-contributions a first-class *section* rather than a
-/// paragraph someone remembered to write, and that is the whole idea here: the information
-/// exists on nearly every multi-author paper, and leaving it to prose is what makes it
-/// inconsistent and easy to omit.
-///
-/// **Deterministic by construction** — nothing here reads a clock. A generated block that
-/// embedded an "accessed" date or a build timestamp would change on every build, which
-/// breaks the byte-identical build *and* invalidates the freeze cache on every run; the
-/// same rule `cite_this` documents.
-///
-/// Empty string when the page declares none of the three, so an ordinary post gains no
-/// trailing furniture.
-fn appendix_html(authors: &[crate::author::Author]) -> String {
-    let contributors: Vec<&crate::author::Author> = authors
-        .iter()
-        .filter(|a| {
-            a.contribution
-                .as_deref()
-                .is_some_and(|c| !c.trim().is_empty())
-        })
-        .collect();
-    if contributors.is_empty() {
-        return String::new();
-    }
-    let mut h = format!("<div class=\"tali-appendix\" data-block-id=\"{APPENDIX_BLOCK_ID}\">");
-    if !contributors.is_empty() {
-        h.push_str(
-            "<section class=\"tali-appendix-part\"><h2>Author Contributions</h2><dl class=\"tali-contributions\">",
-        );
-        for a in contributors {
-            h.push_str(&format!(
-                "<dt>{}</dt><dd>{}</dd>",
-                html_escape(&a.name),
-                html_escape(a.contribution.as_deref().unwrap_or("").trim())
-            ));
-        }
-        h.push_str("</dl></section>");
-    }
-    h.push_str("</div>");
-    h
-}
-
-/// The numbered affiliation list under the byline, plus the equal-contribution note when
-/// any author claims one. Empty when no author declared either, so a page with a plain
-/// `author: Name` emits exactly the title block it always did.
-///
-/// An `<ol>` for the semantics, but the number is written into the markup rather than
-/// left to the list marker. Measured in a browser: laying the entries out inline (so two
-/// institutions read as one quiet line instead of a stacked block) needs `display: inline`
-/// on the `<li>`, and an inline list item **has no marker at all** — the numbers simply
-/// vanished, leaving the `1,2` superscripts beside the names pointing at nothing. The
-/// numbers are the content here, not decoration, so they are emitted as content.
-fn affiliations_html(authors: &[crate::author::Author]) -> String {
-    let index = crate::author::affiliation_index(authors);
-    let any_equal = authors.iter().any(|a| a.equal);
-    if index.is_empty() && !any_equal {
-        return String::new();
-    }
-    let mut out = String::from("<div class=\"tali-affiliations\">");
-    if !index.is_empty() {
-        out.push_str("<ol class=\"tali-affiliation-list\">");
-        for (i, aff) in index.iter().enumerate() {
-            out.push_str(&format!(
-                "<li><sup class=\"tali-affiliation-num\">{}</sup>{}</li>",
-                i + 1,
-                html_escape(aff)
-            ));
-        }
-        out.push_str("</ol>");
-    }
-    if any_equal {
-        out.push_str("<p class=\"tali-equal-note\">* Equal contribution</p>");
-    }
-    out.push_str("</div>");
-    out
 }
 
 /// The built-in dark theme, scoped to `html[data-theme="dark"]` so it can be

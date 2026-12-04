@@ -29,7 +29,6 @@
 //! ([`escape_attr`] / [`html_escape`]); the list above is the deliberate
 //! exception.
 
-pub(crate) mod author;
 pub mod cite;
 pub mod diagnostics;
 pub mod diff;

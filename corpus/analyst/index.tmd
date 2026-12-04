@@ -1,7 +1,5 @@
 ---
 title: "Queue latency, Q3: the regional readout"
-subtitle: "Three regions, two release channels, thirteen weeks"
-author: "Platform analytics"
 date: 2026-10-06
 description: "A quarterly latency readout: what p95 did in each region, whether the canary channel is still paying a penalty, and what the incident in week 33 cost us."
 toc: true

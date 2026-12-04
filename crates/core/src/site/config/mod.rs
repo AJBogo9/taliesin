@@ -30,11 +30,9 @@ use crate::suggest::closest;
 #[derive(Debug, Clone, Default)]
 pub struct SiteConfig {
     pub title: Option<String>,
-    /// `author:` as a scalar (`author: Ada`) or a sequence (`author: [Ada, Alan]`),
-    /// normalized the same way a page's `author:` is (`frontmatter::string_list`). Held
-    /// as a list, not a raw scalar, because reading a sequence as a scalar silently
-    /// yielded nothing and published the site *title* as the author instead.
-    pub(crate) authors: Vec<crate::author::Author>,
+    /// `author:`, the one name the byline of a dated page, the Scholar `citation_author`
+    /// tag and the Atom feed's `<author>` publish.
+    pub(crate) author: Option<String>,
     pub description: Option<String>,
     pub url: Option<String>,
     pub favicon: Option<String>,
@@ -200,11 +198,11 @@ pub(in crate::site) fn load_config(root: &Path, warnings: &mut Vec<Warning>) -> 
 }
 
 /// The `_site.yml` `author:` for a document invoked on its own (`build post.tmd`), so its
-/// byline is the one the project build gives it. Empty with no `_site.yml`. The config's
+/// byline is the one the project build gives it. `None` with no `_site.yml`. The config's
 /// own diagnostics are dropped, as `bibliography::shared_for_single_doc` drops its own:
 /// they belong to the project, not to whichever page is open.
-pub(crate) fn authors_for_single_doc(root: &Path) -> Vec<crate::author::Author> {
-    load_config(root, &mut Vec::new()).authors
+pub(crate) fn author_for_single_doc(root: &Path) -> Option<String> {
+    load_config(root, &mut Vec::new()).author
 }
 
 /// Whether a discovery warning is the malformed-`_site.yml` marker: nothing in the file
@@ -248,7 +246,9 @@ fn parse_native(
     let str_of = |k: &str| scalar(value.get(k));
     SiteConfig {
         title: str_of("title"),
-        authors: crate::author::parse(value.get("author")).0,
+        author: str_of("author")
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty()),
         description: str_of("description"),
         url: str_of("url"),
         favicon: str_of("favicon"),

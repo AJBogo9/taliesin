@@ -1,6 +1,5 @@
 ---
 title: "Methods"
-subtitle: "The dataset, the generating process, and the model diagnostics"
 description: "How the Q3 latency dataset is built, what each column means, and the residual diagnostics behind the fitted model."
 toc: true
 ---

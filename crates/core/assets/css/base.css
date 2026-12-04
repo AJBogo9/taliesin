@@ -157,69 +157,18 @@
   /* The title block sits on the same re-derived scale as h1-h6, and the re-derivation stopped
      one selector short of it. The document's own title is the ONE element allowed above the
      heading scale: `.title` is an `<h1>`, so a class-specificity `2.1rem` here made it render
-     SMALLER (33.6px) than any body `#` heading (36px). The subtitle was 1.15rem — 18.4px,
-     under the 20px body — which is the defect the h3 fix names: a subtitle is never
-     set smaller than the body it heads. It now sits between `h3` and `h2`.
-     (The `max-width: 30rem` block below steps both down again, against that breakpoint's own
+     SMALLER (33.6px) than any body `#` heading (36px).
+     (The `max-width: 30rem` block below steps it down again, against that breakpoint's own
      16px body.) */
   .tali-title-block .title { margin: 0 0 .3rem; font-size: 2.5rem; line-height: 1.15; }
-  .tali-title-block .subtitle { margin: .2rem 0; font-size: 1.4rem; color: var(--tali-muted); font-weight: 400; }
   .tali-title-block .description { margin: .4rem 0; color: var(--tali-fg); }
   .tali-title-block .tali-title-meta { margin-top: .6rem; display: flex; flex-wrap: wrap; gap: .25rem 1rem;
     font: var(--tali-font-body); font-size: .85rem; line-height: 1.2;
     color: var(--tali-muted); }
-  /* Structured byline (item 184). The byline is ONE flex item on the meta line, so a
-     multi-author list wraps as a unit and never interleaves with the date — the names
-     stay together and the separators stay with them. It inherits the meta line's face and
+  /* The byline is ONE flex item on the meta line. It inherits the meta line's face and
      size. */
   .tali-title-block .tali-byline { display: inline; }
   .tali-title-block .tali-author { white-space: nowrap; }
-  /* A name that carries a `url:` reads as a name, not as a link in a sentence: the
-     underline arrives on hover/focus rather than sitting under every byline. */
-  .tali-title-block .tali-author a { color: inherit; text-decoration: none; }
-  .tali-title-block .tali-author a:hover,
-  .tali-title-block .tali-author a:focus-visible { text-decoration: underline;
-    text-underline-offset: .15em; }
-  /* The superscript tying a name to its affiliation. `line-height: 0` keeps the marker
-     from stretching the byline's line box, the same trick `.tali-fnref` uses. */
-  .tali-author-mark { font-size: .75em; line-height: 0; vertical-align: super;
-    margin-left: .1em; color: var(--tali-accent); }
-  /* The numbered list under the byline. `list-style-position: inside` + inline `<li>`s
-     keeps two or three institutions on one quiet line instead of a stacked block that
-     would out-weigh the title it sits under. An institution's name is authored text too,
-     so it is the serif at the label size, muted (the secondary register carried by
-     size). */
-  .tali-affiliations { margin: .35rem 0 0; color: var(--tali-muted);
-    font: var(--tali-font-body); font-size: .85rem; line-height: 1.2; }
-  /* `list-style: none` because the number is emitted as CONTENT, not drawn by the
-     marker: an inline `<li>` has no marker at all, so relying on it silently dropped
-     every number while the superscripts beside the names kept referring to them. */
-  .tali-affiliation-list { margin: 0; padding: 0; list-style: none; }
-  .tali-affiliation-list li { display: inline; margin-right: .9rem; }
-  .tali-affiliation-num { font-size: .75em; line-height: 0; vertical-align: super;
-    margin-right: .2em; color: var(--tali-accent); }
-  .tali-equal-note { margin: .2rem 0 0; }
-  /* The appendix (author contributions). Set smaller and quieter than the body: it is
-     real content (who did what) but it is not what the reader came for, and a full-size
-     block at the end competes with the conclusion above it. */
-  .tali-appendix { margin: 3rem 0 0; padding-top: 1.25rem;
-    border-top: 1px solid var(--tali-border); font-size: .9em; color: var(--tali-muted); }
-  .tali-appendix-part + .tali-appendix-part { margin-top: 1.25rem; }
-  /* An `<h2>` for the outline (these are real sections a reader may jump to), sized down
-     to the surrounding small print rather than to the document's other H2s. */
-  .tali-appendix h2 { font-weight: 600; font-size: .95em; line-height: 1.3; margin: 0 0 .4rem;
-    color: var(--tali-fg); letter-spacing: 0; }
-  .tali-appendix p { margin: 0; }
-  /* Name / statement pairs. The grid keeps the names in one column so the list scans as a
-     table of who-did-what; it collapses to stacked rows when there is no room for two. */
-  .tali-contributions { display: grid; grid-template-columns: max-content 1fr;
-    gap: .3rem 1rem; margin: 0; }
-  .tali-contributions dt { font-weight: 600; color: var(--tali-fg); }
-  .tali-contributions dd { margin: 0; }
-  @media (max-width: 32rem) {
-    .tali-contributions { grid-template-columns: 1fr; gap: 0; }
-    .tali-contributions dd { margin: 0 0 .5rem; }
-  }
   /* No `font-size` here: the size is the DERIVED `--tali-mono-size` on the `pre, code` rule
      below. A `.9em` sat here and was dead — same element specificity, earlier in the file —
      and reading it made the size look accounted for while the real one applied twice. */
@@ -924,7 +873,6 @@
   @media (max-width: 30rem) {
     body { font-size: 16px; }
     .tali-title-block .title { font-size: 2rem; }        /* 32px   = 2.5rem  x .8 */
-    .tali-title-block .subtitle { font-size: 1.12rem; }  /* 17.9px = 1.4rem  x .8 */
     h1 { font-size: 1.8rem; }                            /* 28.8px = 2.25rem x .8 */
     h2 { font-size: 1.28rem; }                           /* 20.5px = 1.6rem  x .8 */
     h3 { font-size: 1.04rem; }                           /* 16.6px = 1.3rem  x .8 */

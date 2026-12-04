@@ -1,0 +1,7 @@
+title: "Journal of Examples"
+url: https://example.org
+# The site author: the byline and Scholar citation_author of a dated page (see note.tmd),
+# and the Atom feed's author.
+author: "Ada Lovelace"
+nav:
+  - { text: Home, href: index.tmd }
