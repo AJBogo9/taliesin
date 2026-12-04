@@ -43,23 +43,26 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
      change; a test is deleted only together with its feature (the ordering rule).
      - **The target is the placement rule** in CLAUDE.md under "Gates".
      - **Hazards first** (test code only):
-       - Every live-kernel test calls one `require_kernel()` that fails under
-         `TALIESIN_REQUIRE_KERNEL`, as `kernel.rs` does. Today 14 tests in `exec.rs`, 3 in
-         `serve_site/mod.rs` and `interpreter.rs`'s probe skip green whatever the gate says.
+       - Every live-kernel test takes its interpreter from `testutil::live_python()`, which
+         fails under `TALIESIN_REQUIRE_KERNEL`. Today 14 tests in `exec.rs` and 3 in
+         `serve_site/mod.rs` skip green whatever the gate says, and `kernel.rs` repeats the
+         check inline in each test.
        - One temp dir with Drop cleanup per crate, replacing over 50 helpers and inline copies,
          most of which leak their dir when an assert fails.
-       - Drop the `set_current_dir` calls in `symlink_containment.rs` and
-         `include_relative_base.rs`; they race once the files share a process.
-       - Preview tests take port 0 and read the port from the log, as `save_to_open_tab.rs`
-         does, instead of the pid-modulo port bands in `project_required.rs` and
-         `preview_single_instance.rs`.
        - `exec.rs`'s hang-probe script becomes `exec sleep 300`, so `kill_on_drop` kills the
          sleep and no orphan holds the build lock.
        - The 60 ms median in `a_save_reaches_its_open_page_without_a_fixed_wait`
          (`serve_site/mod.rs`) moves to live-edit-bench, which measures the same path.
+       - Find why live-kernel tests lose their kernel when three suites run at once
+         (2026-12-04: two copies of the server bin plus a core suite; `ZmqError ... Not
+         connected to peers` in five `kernel.rs` tests, a kernel gone before an `exec.rs`
+         cell ran, and "an owned kernel has a pid"). Not a port clash: `start_with_retry`
+         re-rolls those. `.githooks/pre-push` runs the workspace suite without the build
+         lock, so a push next to another suite meets it.
      - **One integration binary per crate** (`tests/it/main.rs`, a module per topic), after the
        hazards. `gate_script.rs` walks `crates/` and the canary grep accepts a module prefix;
-       re-run `./tools/gates.sh` to confirm.
+       re-run `./tools/gates.sh` to confirm. `crates/core/tests/cwd.rs` stays a binary of its
+       own: its tests move the process working directory.
      - **Moves**, alongside 231 (both move code):
        - `render/tests.rs` (260 tests, one flat list in the order they were written): the ~85
          that read bundled CSS/JS and never render go to one theme-assets module with one
@@ -84,8 +87,7 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
        and one wiring test). `exec.rs` tests that start a kernel to check planning or event order
        (`cell_state_reuses_earlier_cells_and_reruns_only_the_edited_last_cell`, the progress-sink
        tests) move to the fake-kernel planner.
-     - **Leftovers**: `read_book.rs` and the `read` verb in `project_required.rs`'s header, the
-       search-index prose in `build_reproducibility.rs`, `19-book-outline.js` in
+     - **Leftovers**: the search-index prose in `build_reproducibility.rs`, `19-book-outline.js` in
        `render/tests.rs`, the dead `_extensions`/`expected` skips in `corpus.rs` and
        `corpus_manifest.rs`, book names in fixtures, and `dx11_tests` plus the audit ids in test
        names and comments (with 230).

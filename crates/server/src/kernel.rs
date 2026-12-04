@@ -2580,10 +2580,11 @@ mod tests {
                 .await
                 .expect("kernel should start");
             k.cell_cap = None;
-            k.silence_cap = Some(Duration::from_secs(1));
 
             // Cell 1 finishes immediately, leaving a thread that prints every 100 ms under
-            // cell 1's parent header for the next minute.
+            // cell 1's parent header for the next minute. It runs under the default cap: a
+            // fresh kernel on a loaded machine (two test suites at once) took over a second
+            // to print anything, so a 1s cap set here interrupted cell 1 itself.
             let first = render_outputs(
                 &k.execute(
                     "import threading, time, contextvars\n\
@@ -2601,6 +2602,7 @@ mod tests {
 
             // Cell 2 says nothing at all. Its 1s silence cap must fire on schedule even
             // though the kernel is emitting a line every 100 ms the whole time.
+            k.silence_cap = Some(Duration::from_secs(1));
             let t = std::time::Instant::now();
             let quiet = render_outputs(&k.execute("import time\ntime.sleep(60)").await.unwrap());
             assert!(
@@ -2827,7 +2829,8 @@ mod tests {
                 .await
                 .expect("kernel should start");
             k.cell_cap = None;
-            k.silence_cap = Some(Duration::from_secs(1));
+            // Cell 1 runs under the default cap, as in
+            // `output_parented_to_an_earlier_cell_does_not_re_arm_the_silence_cap`.
             let first = render_outputs(
                 &k.execute(
                     "import threading, time\n\
@@ -2841,6 +2844,7 @@ mod tests {
                 .unwrap(),
             );
             assert!(first.contains("started"), "cell 1 did not run: {first}");
+            k.silence_cap = Some(Duration::from_secs(1));
             let t = std::time::Instant::now();
             let quiet = render_outputs(&k.execute("import time\ntime.sleep(8)").await.unwrap());
             assert!(
@@ -2879,6 +2883,15 @@ mod tests {
                 .await
                 .expect("kernel should start");
             k.cell_cap = None;
+            // A first cell under the default cap takes the fresh kernel's first-run cost: on
+            // a loaded machine that cost outlasted a 1s cap, which then interrupted the cell
+            // below before it installed its handler. The handler cannot move up here with
+            // it: ipykernel puts the default SIGINT handler back around every request.
+            let warm = render_outputs(&k.execute("import signal, time").await.unwrap());
+            assert!(
+                !warm.contains("tali-error"),
+                "the warm-up cell failed: {warm}"
+            );
             k.silence_cap = Some(Duration::from_secs(1));
 
             let t = std::time::Instant::now();
