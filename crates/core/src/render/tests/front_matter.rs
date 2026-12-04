@@ -34,7 +34,7 @@ fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
     );
     let tb = &doc.blocks[0].html;
     assert!(
-        tb.contains("<time datetime=\"2026-05-15\">"),
+        has_tag(tb, "time", &[("datetime", "2026-05-15")]),
         "a trailing YAML comment is not part of the date: {tb}"
     );
     // A plain scalar wrapped onto a second line is one value, and a trailing quoted word
@@ -190,7 +190,7 @@ fn a_block_that_only_looks_like_front_matter_is_diagnosed() {
 fn html_lang_is_the_en_baseline_and_front_matter_cannot_change_it() {
     let declared = render_html_page("---\ntitle: Bonjour\nlang: fr\n---\n\nSalut.\n", "f");
     assert!(
-        declared.contains("<html lang=\"en\">"),
+        has_tag(&declared, "html", &[("lang", "en")]),
         "a declared `lang:` must not reach the page: {}",
         &declared[..declared.len().min(300)]
     );
@@ -199,7 +199,11 @@ fn html_lang_is_the_en_baseline_and_front_matter_cannot_change_it() {
         "no trace of the withdrawn value anywhere in the page"
     );
     assert!(
-        render_html_page("---\ntitle: Hi\n---\n\nHi.\n", "f").contains("<html lang=\"en\">"),
+        has_tag(
+            &render_html_page("---\ntitle: Hi\n---\n\nHi.\n", "f"),
+            "html",
+            &[("lang", "en")]
+        ),
         "and a page that declares nothing paints the same baseline"
     );
 }

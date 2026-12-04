@@ -191,7 +191,11 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
             .collect();
         let live = !inert;
         let checks = [
-            ("probe div", html.contains("class=\"probe-div\""), live),
+            (
+                "probe div",
+                has_tag(&html, "*", &[("class", "probe-div")]),
+                live,
+            ),
             ("probe control", html.contains("tali-in-probe"), live),
             ("probe include", html.contains("PROBE-PARTIAL"), live),
             (
@@ -199,7 +203,11 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
                 anchors.iter().any(|a| a == "fig-probe"),
                 live,
             ),
-            ("after div", html.contains("class=\"after-div\""), true),
+            (
+                "after div",
+                has_tag(&html, "*", &[("class", "after-div")]),
+                true,
+            ),
             ("after control", html.contains("tali-in-after"), true),
             ("after include", html.contains("AFTER-PARTIAL"), true),
             (

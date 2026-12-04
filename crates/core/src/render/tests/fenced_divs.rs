@@ -7,16 +7,19 @@ fn callout_wraps_content_using_leading_heading_as_title() {
     let doc = render_document("::: {.callout-note}\n## My Note\n\nBody text.\n:::\n");
     assert_eq!(doc.blocks.len(), 1, "the callout is one container block");
     let h = &doc.blocks[0].html;
-    assert!(h.contains("class=\"callout callout-note\""), "got: {h}");
+    assert!(
+        has_tag(h, "*", &[("class", "callout callout-note")]),
+        "got: {h}"
+    );
     // The title text is used as the callout title (the kind icon precedes it).
     assert!(
-        h.contains("class=\"callout-title\"") && h.contains(">My Note</div>"),
+        has_tag(h, "*", &[("class", "callout-title")]) && h.contains(">My Note</div>"),
         "got: {h}"
     );
     assert!(!doc.body_html().contains(":::"));
     // inner content keeps its own sourcepos so click-to-source still works.
     assert!(
-        h.contains("<p data-block-id"),
+        has_tag(h, "p", &[("data-block-id", "*")]),
         "inner block lost its id: {h}"
     );
     assert!(h.contains("Body text."));
@@ -90,11 +93,11 @@ fn a_block_open_above_a_div_marker_ends_at_it() {
     let columns: Vec<&str> = h.split("<div class=\"tali-div\"").skip(1).collect();
     assert_eq!(columns.len(), 2, "two columns: {h}");
     assert!(
-        columns[0].contains("<li>Alpha item</li>") && !columns[0].contains("Beta"),
+        has_element(columns[0], "li", &[], "Alpha item</li>") && !columns[0].contains("Beta"),
         "the first column holds its own tight list only: {h}"
     );
     assert!(
-        columns[1].contains("<li>Beta item</li>"),
+        has_element(columns[1], "li", &[], "Beta item</li>"),
         "the second column holds the second list: {h}"
     );
     let callouts: Vec<&str> = h.split("class=\"callout callout-").skip(1).collect();
@@ -111,9 +114,8 @@ fn a_block_open_above_a_div_marker_ends_at_it() {
     let raw = render_document("::: {.callout-note}\n<div>raw</div>\n:::\nAfter.\n");
     let h = raw.body_html();
     let close = h.find("raw</div>").expect(&h);
-    let after = h
-        .find("<p")
-        .map(|p| (p, h[p..].contains("After.")))
+    let after = find_tag(&h, "p", &[])
+        .map(|p| (p.at, h[p.at..].contains("After.")))
         .expect(&h);
     assert!(close < after.0 && after.1, "{h}");
     assert!(raw.warnings.is_empty(), "{:?}", raw.warnings);
@@ -156,7 +158,10 @@ fn a_block_after_an_empty_div_nested_in_a_container_keeps_its_own_wrapper() {
     let doc =
         render_document("::: {.outer}\n::: {.foo}\n:::\n::: {.callout-note}\nInside.\n:::\n:::\n");
     let h: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
-    assert!(h.contains("class=\"outer\""), "outer still wraps: {h}");
+    assert!(
+        has_tag(&h, "*", &[("class", "outer")]),
+        "outer still wraps: {h}"
+    );
     assert!(
         h.contains("callout callout-note"),
         "the callout after a nested empty div keeps its wrapper: {h}"
@@ -220,8 +225,8 @@ fn an_empty_div_with_an_id_still_emits_its_element() {
     let doc = render_document("Before.\n\n::: {#recent}\n:::\n\nAfter.\n");
     let h: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     let before = h.find("Before.").expect("before");
-    let div = h
-        .find("id=\"recent\"")
+    let div = find_tag(&h, "*", &[("id", "recent")])
+        .map(|t| t.at)
         .unwrap_or_else(|| panic!("no #recent element: {h}"));
     let after = h.find("After.").expect("after");
     assert!(
@@ -238,10 +243,10 @@ fn an_empty_div_with_an_id_still_emits_its_element() {
     let outer = nested
         .blocks
         .iter()
-        .find(|b| b.html.starts_with("<div class=\"outer\""))
+        .find(|b| leading_tag_is(&b.html, "div", &[("class", "outer")]))
         .unwrap_or_else(|| panic!("no .outer block: {:?}", nested.blocks));
     assert!(
-        outer.html.contains("id=\"slot\""),
+        has_tag(&outer.html, "*", &[("id", "slot")]),
         "#slot stays inside .outer: {}",
         outer.html
     );
@@ -268,7 +273,7 @@ fn nested_divs_group_inside_out() {
 fn a_column_margin_div_is_a_plain_custom_class_div() {
     let doc = render_document("::: {.column-margin}\nA note.\n:::\n");
     assert!(
-        doc.blocks[0].html.contains("class=\"column-margin\""),
+        has_tag(&doc.blocks[0].html, "*", &[("class", "column-margin")]),
         "{}",
         doc.blocks[0].html
     );
@@ -284,9 +289,11 @@ fn a_column_margin_div_is_a_plain_custom_class_div() {
 fn only_a_generated_callout_kind_label_is_marked_as_the_machine_speaking() {
     let bare = render_document("::: {.callout-note}\nBody.\n:::\n");
     assert!(
-        bare.blocks[0]
-            .html
-            .contains("class=\"callout-title callout-kind\""),
+        has_tag(
+            &bare.blocks[0].html,
+            "*",
+            &[("class", "callout-title callout-kind")]
+        ),
         "a bare `::: {{.callout-note}}` says NOTE in the tool's own voice: {}",
         bare.blocks[0].html
     );
@@ -422,7 +429,9 @@ fn a_marker_right_under_a_list_item_still_closes_the_div() {
     assert!(columns.warnings.is_empty(), "{:?}", columns.warnings);
     let doc = render_document("::: {.callout-note}\n- a\n- b\n:::\n\nAfter.\n");
     let html = doc.body_html();
-    let callout = html.find("class=\"callout callout-note\"").expect(&html);
+    let callout = find_tag(&html, "*", &[("class", "callout callout-note")])
+        .map(|t| t.at)
+        .expect(&html);
     let after = html.find("After.").expect(&html);
     assert!(callout < after, "{html}");
     assert!(

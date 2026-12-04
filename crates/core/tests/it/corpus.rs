@@ -1,9 +1,13 @@
 //! Corpus-wide invariants and the corpus roster.
 
-use crate::support::{RenderPage, corpus_dir, markup_only};
+use crate::support::{
+    RenderPage, attr_value, corpus_dir, count_tags, find_tag, has_element, has_tag, markup_only,
+    tag_matches,
+};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use taliesin_core::render::tags;
 
 // Corpus-wide invariants: every real document must render and satisfy the
 // load-bearing guarantees (a block id + valid sourcepos on every block, ids
@@ -14,10 +18,6 @@ fn collect_tmd(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
         let p = entry.unwrap().path();
         if p.is_dir() {
-            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if name == "_extensions" || name == "expected" {
-                continue; // not source documents
-            }
             collect_tmd(&p, out);
         } else if taliesin_core::ext::is_source_path(&p) {
             out.push(p);
@@ -479,11 +479,11 @@ fn includes_are_resolved_with_origin_files() {
     );
 
     // the single-page report pulls in subsections; every subsection contributes blocks
-    let book = corpus_dir().join("single-page-report");
-    let bsrc = fs::read_to_string(book.join("index.tmd")).unwrap();
-    let bdoc = taliesin_core::render_document_scoped_with_site(&bsrc, &book, None);
-    assert!(!bdoc.body_html().contains("{{< include"));
-    let included_files: HashSet<_> = bdoc
+    let report = corpus_dir().join("single-page-report");
+    let rsrc = fs::read_to_string(report.join("index.tmd")).unwrap();
+    let rdoc = taliesin_core::render_document_scoped_with_site(&rsrc, &report, None);
+    assert!(!rdoc.body_html().contains("{{< include"));
+    let included_files: HashSet<_> = rdoc
         .blocks
         .iter()
         .filter_map(|b| b.source_file.clone())
@@ -699,17 +699,19 @@ fn a11y_chrome_emits_landmarks_and_a_skip_link() {
     ));
     // Skip-to-content link is the first thing in the body, before JS runs.
     assert!(
-        page.contains("class=\"tali-skip\"") && page.contains("href=\"#tali-main\""),
+        has_tag(&page, "*", &[("class", "tali-skip")])
+            && has_tag(&page, "*", &[("href", "#tali-main")]),
         "server-side skip-to-content link missing"
     );
     // The content container is a focusable <main id="tali-main">.
     assert!(
-        page.contains("<main id=\"tali-main\" tabindex=\"-1\">"),
+        has_tag(&page, "main", &[("id", "tali-main"), ("tabindex", "-1")]),
         "server-side focusable <main id=tali-main> missing"
     );
     // The TOC is a distinguishable landmark (named + role) for screen-reader landmark nav.
     assert!(
-        page.contains("role=\"doc-toc\"") && page.contains("aria-label=\"Table of contents\""),
+        has_tag(&page, "*", &[("role", "doc-toc")])
+            && has_tag(&page, "*", &[("aria-label", "Table of contents")]),
         "TOC landmark must carry role + an aria-label"
     );
     // AP7-5: and it is REACHABLE from the keyboard without walking the whole chapter. The
@@ -720,11 +722,11 @@ fn a11y_chrome_emits_landmarks_and_a_skip_link() {
     // mechanism. `tabindex="-1"` so the link lands focus IN the nav (as `<main>` does)
     // rather than merely near it, without adding a tab stop.
     assert!(
-        page.contains("href=\"#TOC\"") && page.contains("Skip to table of contents"),
+        has_tag(&page, "*", &[("href", "#TOC")]) && page.contains("Skip to table of contents"),
         "a page with a TOC must offer a skip link to it"
     );
     assert!(
-        page.contains("<nav id=\"TOC\" tabindex=\"-1\""),
+        has_tag(&page, "nav", &[("id", "TOC"), ("tabindex", "-1")]),
         "the TOC landmark must be programmatically focusable for that link to land in it"
     );
 
@@ -737,7 +739,7 @@ fn a11y_chrome_emits_landmarks_and_a_skip_link() {
         taliesin_core::AssetMode::Inline,
     ));
     assert!(
-        no_toc.contains("href=\"#tali-main\""),
+        has_tag(&no_toc, "*", &[("href", "#tali-main")]),
         "the skip-to-content link is unconditional"
     );
     assert!(
@@ -759,19 +761,22 @@ fn website_renders_with_toc_anchored_headings_and_numbered_figures() {
 
     // toc: true -> a TOC nav + the sidebar layout, with anchor-linked entries.
     assert!(
-        page.contains("id=\"TOC\""),
+        has_tag(&page, "*", &[("id", "TOC")]),
         "the report should render a table of contents"
     );
-    assert!(page.contains("class=\"has-toc\""), "missing toc layout");
     assert!(
-        page.contains("<a href=\"#introduction\">Introduction</a>"),
+        has_tag(&page, "*", &[("class", "has-toc")]),
+        "missing toc layout"
+    );
+    assert!(
+        has_element(&page, "a", &[("href", "#introduction")], "Introduction</a>"),
         "TOC entry missing"
     );
     // Headings carry matching anchor ids. This titled page has a `<h1 class="title">`
     // title block, so heading demotion (#11) renders its body `# Introduction` as <h2>
     // (one <h1> per page); the anchor id is text-derived and unchanged.
     assert!(
-        page.contains("<h2 id=\"introduction\""),
+        has_tag(&page, "h2", &[("id", "introduction")]),
         "heading anchor missing"
     );
 
@@ -784,7 +789,7 @@ fn website_renders_with_toc_anchored_headings_and_numbered_figures() {
         "figure attribute block leaked into output"
     );
     assert!(
-        page.contains("id=\"fig-model-hierarchical\""),
+        has_tag(&page, "*", &[("id", "fig-model-hierarchical")]),
         "figure id missing"
     );
     for n in 4..=6 {
@@ -794,7 +799,7 @@ fn website_renders_with_toc_anchored_headings_and_numbered_figures() {
         );
     }
     // The labelled image figure resolves to its number via the registry.
-    assert!(page.contains("id=\"fig-model-hierarchical\""));
+    assert!(has_tag(&page, "*", &[("id", "fig-model-hierarchical")]));
 }
 
 #[test]
@@ -833,13 +838,8 @@ fn reverse_sync_sourcepos_is_total() {
         // Scan EVERY data-sourcepos="..." in the emitted HTML (what highlightAtLine sees),
         // not just top-level blocks — nested elements inside containers carry their own.
         let html = doc.body_html();
-        let mut rest = html.as_str();
-        while let Some(i) = rest.find("data-sourcepos=\"") {
-            rest = &rest[i + "data-sourcepos=\"".len()..];
-            let end = rest.find('"').unwrap_or(rest.len());
-            let sp = &rest[..end];
-            rest = &rest[end..];
-            if !sp.is_empty() && !re(sp) {
+        for sp in tags(&html).filter_map(|t| attr_value(&t, "data-sourcepos")) {
+            if !sp.is_empty() && !re(&sp) {
                 let label = f.strip_prefix(corpus_dir()).unwrap_or(f).display();
                 offenders.push(format!("{label}: sourcepos={sp:?}"));
             }
@@ -877,12 +877,13 @@ fn footnote_sidenotes_are_locatable() {
         let src = fs::read_to_string(f).unwrap();
         let doc = taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None);
         let html = doc.body_html();
-        for (i, _) in html.match_indices("<span class=\"tali-sidenote\"") {
-            let tag = &html[i..i + html[i..].find('>').unwrap_or(0)];
+        for tag in tags(&html).filter(|t| tag_matches(t, "span", &[("class", "tali-sidenote")])) {
             seen += 1;
-            if !tag.contains("data-block-id=\"") || !tag.contains("data-sourcepos=\"") {
+            if attr_value(&tag, "data-block-id").is_none()
+                || attr_value(&tag, "data-sourcepos").is_none()
+            {
                 let label = f.strip_prefix(corpus_dir()).unwrap_or(f).display();
-                offenders.push(format!("{label}: {tag}>"));
+                offenders.push(format!("{label}: {}", tag.text));
             }
         }
     }
@@ -938,14 +939,13 @@ fn gathered_sections_stay_unlocatable() {
         // The emitted HTML, which is what the client actually reads.
         let html = doc.body_html();
         for id in ["tali-references", "tali-footnotes"] {
-            let needle = format!("data-block-id=\"{id}\"");
-            let Some(i) = html.find(&needle) else {
+            let Some(tag) = find_tag(&html, "*", &[("data-block-id", id)]) else {
                 continue;
             };
-            let start = html[..i].rfind('<').unwrap_or(0);
-            let tag = &html[start..start + html[start..].find('>').unwrap_or(0)];
-            if tag.contains("data-sourcepos=\"") || tag.contains("data-tali-src=") {
-                offenders.push(format!("{label}: {tag}>"));
+            if attr_value(&tag, "data-sourcepos").is_some()
+                || attr_value(&tag, "data-tali-src").is_some()
+            {
+                offenders.push(format!("{label}: {}", tag.text));
             }
         }
     }
@@ -1007,28 +1007,32 @@ fn tech_blog_site_discovers_renders_chrome_and_rewrites_links() {
     // the stylesheet whether or not the chrome was emitted.
     let blog = markup_only(&site.render_page("blog.tmd").expect("blog renders"));
     assert!(
-        blog.contains("<header class=\"tali-site-nav\""),
+        has_tag(&blog, "header", &[("class", "tali-site-nav")]),
         "navbar missing"
     );
     assert!(
-        blog.contains("<nav class=\"tali-nav-inner\" aria-label=\"Primary\">"),
+        has_tag(
+            &blog,
+            "nav",
+            &[("class", "tali-nav-inner"), ("aria-label", "Primary")]
+        ),
         "the website primary nav must be aria-labelled"
     );
     assert!(
-        blog.contains("<footer class=\"tali-site-footer\""),
+        has_tag(&blog, "footer", &[("class", "tali-site-footer")]),
         "footer missing"
     );
     // Mobile nav toggle must stay a real, keyboard/SR-operable <button> (WCAG 2.1.1):
     // never regress to the old display:none `<input type=checkbox>` + role-less label hack.
     assert!(
-        blog.contains("<button")
-            && blog.contains("class=\"tali-nav-burger\"")
+        has_tag(&blog, "button", &[])
+            && has_tag(&blog, "*", &[("class", "tali-nav-burger")])
             && blog.contains("aria-expanded")
-            && blog.contains("aria-controls=\"tali-nav-links\""),
+            && has_tag(&blog, "*", &[("aria-controls", "tali-nav-links")]),
         "mobile nav toggle must be an aria <button.tali-nav-burger> controlling #tali-nav-links"
     );
     assert!(
-        blog.contains("id=\"tali-nav-links\""),
+        has_tag(&blog, "*", &[("id", "tali-nav-links")]),
         "nav menu must carry the controlled id"
     );
     // The exact old-hack signature (a checkbox input as the toggle) must be gone. (Bare
@@ -1038,7 +1042,7 @@ fn tech_blog_site_discovers_renders_chrome_and_rewrites_links() {
         "mobile nav must not use the inaccessible checkbox-hack toggle"
     );
     assert!(
-        blog.contains("href=\"blog.html\""),
+        has_tag(&blog, "*", &[("href", "blog.html")]),
         "nav link not rewritten"
     );
     assert!(
@@ -1050,7 +1054,7 @@ fn tech_blog_site_discovers_renders_chrome_and_rewrites_links() {
     // legacy `feed.xml` path and no RSS-specific discovery <link> (Taliesin emits Atom).
     assert!(!blog.contains("feed.xml"), "no legacy feed.xml path");
     assert!(
-        blog.contains("href=\"blog.xml\""),
+        has_tag(&blog, "*", &[("href", "blog.xml")]),
         "footer feed link honored now that a feed is generated"
     );
     assert!(
@@ -1066,8 +1070,8 @@ fn tech_blog_site_discovers_renders_chrome_and_rewrites_links() {
         .render_page("posts/evidence-lower-bound/index.tmd")
         .expect("post renders");
     assert!(
-        post.contains("<nav class=\"tali-listing-backnav\"")
-            && post.contains("href=\"../../blog.html\"")
+        has_tag(&post, "nav", &[("class", "tali-listing-backnav")])
+            && has_tag(&post, "*", &[("href", "../../blog.html")])
             && post.contains("</span> Blog</a>"),
         "post should link back to the Blog listing"
     );
@@ -1085,21 +1089,26 @@ fn tech_blog_site_discovers_renders_chrome_and_rewrites_links() {
     // the page's own `image:`, and the twitter card kind. Plus `meta name="description"`,
     // which is what a search result reads. `og:type`, `og:site_name`, `twitter:title`,
     // `twitter:description`, `twitter:image` and `rel="canonical"` went with the rest.
-    assert!(post.contains("property=\"og:title\""), "og:title missing");
     assert!(
-        post.contains("property=\"og:description\""),
+        has_tag(&post, "*", &[("property", "og:title")]),
+        "og:title missing"
+    );
+    assert!(
+        has_tag(&post, "*", &[("property", "og:description")]),
         "og:description missing"
     );
     assert!(
-        post.contains("property=\"og:url\" content=\"https://"),
+        find_tag(&post, "meta", &[("property", "og:url")])
+            .and_then(|t| attr_value(&t, "content"))
+            .is_some_and(|url| url.starts_with("https://")),
         "absolute og:url missing"
     );
     assert!(
-        post.contains("<meta name=\"description\""),
+        has_tag(&post, "meta", &[("name", "description")]),
         "meta description missing"
     );
     assert!(
-        post.contains("name=\"twitter:card\""),
+        has_tag(&post, "*", &[("name", "twitter:card")]),
         "twitter card missing"
     );
 
@@ -1133,24 +1142,35 @@ fn standalone_doc_carries_opengraph_seo_meta() {
     let page =
         taliesin_core::render_doc_to_page(&doc, "fallback", None, taliesin_core::AssetMode::Inline);
     assert!(
-        page.contains("property=\"og:title\" content=\"T\""),
+        has_tag(&page, "*", &[("property", "og:title"), ("content", "T")]),
         "og:title"
     );
     assert!(
-        page.contains("property=\"og:description\" content=\"D\""),
+        has_tag(
+            &page,
+            "*",
+            &[("property", "og:description"), ("content", "D")]
+        ),
         "og:description"
     );
     assert!(
-        page.contains("name=\"description\" content=\"D\""),
+        has_tag(&page, "*", &[("name", "description"), ("content", "D")]),
         "meta description"
     );
     // PL20: an undated standalone page is a generic `website`, not an `article` (the article
     // gate is a front-matter `date:`, the same gate the reading-time estimate uses).
     assert!(
-        page.contains("property=\"og:type\" content=\"website\""),
+        has_tag(
+            &page,
+            "*",
+            &[("property", "og:type"), ("content", "website")]
+        ),
         "an undated standalone doc is og:type=website, not article"
     );
-    assert!(page.contains("name=\"twitter:card\""), "twitter card");
+    assert!(
+        has_tag(&page, "*", &[("name", "twitter:card")]),
+        "twitter card"
+    );
     // A dated doc (a post) IS an article.
     let dated =
         taliesin_core::render_document("---\ntitle: \"T\"\ndate: \"2026-01-01\"\n---\n\nbody\n");
@@ -1161,7 +1181,11 @@ fn standalone_doc_carries_opengraph_seo_meta() {
         taliesin_core::AssetMode::Inline,
     );
     assert!(
-        dated_page.contains("property=\"og:type\" content=\"article\""),
+        has_tag(
+            &dated_page,
+            "*",
+            &[("property", "og:type"), ("content", "article")]
+        ),
         "a dated standalone doc is og:type=article"
     );
 
@@ -1172,7 +1196,11 @@ fn standalone_doc_carries_opengraph_seo_meta() {
         None,
         taliesin_core::AssetMode::Inline,
     );
-    assert!(bare.contains("property=\"og:title\" content=\"Only\""));
+    assert!(has_tag(
+        &bare,
+        "*",
+        &[("property", "og:title"), ("content", "Only")]
+    ));
     assert!(
         !bare.contains("name=\"description\""),
         "no description tag when absent"
@@ -1197,7 +1225,7 @@ fn site_auto_gates_on_this_page_toc_by_heading_count() {
     // `id="TOC"` is the unambiguous signal: the rendered TOC <nav>. (`has-toc` is unusable
     // here — the bundled CSS ships `.has-toc` selectors, so it is always present.)
     assert!(
-        post.contains("id=\"TOC\""),
+        has_tag(&post, "*", &[("id", "TOC")]),
         "a long, chunkable post should keep the auto-gated sidebar TOC"
     );
 
@@ -1227,7 +1255,7 @@ fn every_titled_post_emits_exactly_one_h1() {
     for f in &posts {
         let src = fs::read_to_string(f).unwrap();
         let doc = taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None);
-        let n = doc.body_html().matches("<h1").count();
+        let n = count_tags(&doc.body_html(), "h1", &[]);
         let label = f.strip_prefix(corpus_dir()).unwrap_or(f).display();
         assert_eq!(n, 1, "{label} should emit exactly one <h1>, found {n}");
     }
@@ -1248,8 +1276,7 @@ fn every_titled_post_emits_exactly_one_h1() {
 // This is `token_contract.rs`'s philosophy applied to documents: deleting one is fine, and
 // it costs exactly one line of deliberate diff in the same commit.
 
-/// Every `.tmd` under `corpus/`, corpus-relative, sorted. Sweeps skip `_extensions/` and
-/// `expected/` (fixtures, not documents), so this does too.
+/// Every `.tmd` under `corpus/`, corpus-relative, sorted.
 const CORPUS_DOCS: &[&str] = &[
     "agent/executed-read.tmd",
     "analyst/index.tmd",
@@ -1312,10 +1339,6 @@ fn collect(dir: &Path, root: &Path, out: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let p = entry.unwrap().path();
         if p.is_dir() {
-            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if name == "_extensions" || name == "expected" {
-                continue;
-            }
             collect(&p, root, out);
         } else if p.extension().is_some_and(|x| x == "tmd") {
             out.push(

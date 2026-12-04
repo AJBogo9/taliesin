@@ -10,13 +10,16 @@ fn footnotes_emit_ref_and_a_margin_sidenote_at_the_reference() {
     );
     // The reference is a superscript link to the definition.
     assert!(
-        page.contains("class=\"tali-fnref\""),
+        has_tag(&page, "*", &[("class", "tali-fnref")]),
         "footnote ref: {page}"
     );
-    assert!(page.contains("href=\"#fn-1\""), "ref links to def");
+    assert!(
+        has_tag(&page, "*", &[("href", "#fn-1")]),
+        "ref links to def"
+    );
     // The ref link is a `doc-noteref` (PA-M8), not a bare number, for AT.
     assert!(
-        page.contains("role=\"doc-noteref\" href=\"#fn-1\""),
+        has_tag(&page, "*", &[("role", "doc-noteref"), ("href", "#fn-1")]),
         "footnote ref carries doc-noteref role: {page}"
     );
     // Owner ruling 2026-08-01: margin placement is the DEFAULT on a wide screen, not a
@@ -29,14 +32,14 @@ fn footnotes_emit_ref_and_a_margin_sidenote_at_the_reference() {
         "the note must follow its own reference immediately: {page}"
     );
     assert!(
-        page.contains("role=\"doc-footnote\""),
+        has_tag(&page, "*", &[("role", "doc-footnote")]),
         "the note is a doc-footnote for AT: {page}"
     );
     assert!(page.contains("The supporting note"), "footnote body");
     // The number the reader sees in the margin, so a note is identifiable when several
     // stack up beside one paragraph.
     assert!(
-        page.contains("<span class=\"tali-sidenote-num\">1</span>"),
+        has_element(&page, "span", &[("class", "tali-sidenote-num")], "1</span>"),
         "the sidenote shows its number: {page}"
     );
     // One copy, in one place. A gathered endnote list in addition to the margin note
@@ -69,11 +72,14 @@ fn a_repeat_reference_to_one_note_renders_the_note_once() {
         "fb",
     );
     assert_eq!(
-        page.matches("class=\"tali-sidenote\"").count(),
+        count_tags(&page, "*", &[("class", "tali-sidenote")]),
         1,
         "exactly one sidenote for two references: {page}"
     );
-    assert!(page.contains("id=\"fnref-a-2\""), "second ref still emits");
+    assert!(
+        has_tag(&page, "*", &[("id", "fnref-a-2")]),
+        "second ref still emits"
+    );
 }
 
 #[test]
@@ -87,9 +93,16 @@ fn a_sidenote_is_the_locatable_unit_for_click_to_source() {
     let doc = render_document("Claim.[^a]\n\nFiller.\n\n[^a]: Note A.\n");
     let html = doc.body_html();
     assert!(
-        html.contains(
-            "<span class=\"tali-sidenote\" id=\"fn-a\" role=\"doc-footnote\" \
-             data-block-id=\"fn-a\" data-sourcepos=\"5:1-5:13\""
+        has_tag(
+            &html,
+            "span",
+            &[
+                ("class", "tali-sidenote"),
+                ("id", "fn-a"),
+                ("role", "doc-footnote"),
+                ("data-block-id", "fn-a"),
+                ("data-sourcepos", "5:1-5:13")
+            ]
         ),
         "sidenote must carry its definition's block-id + sourcepos: {html}"
     );
@@ -129,14 +142,28 @@ fn each_sidenote_resolves_to_its_own_definition_line() {
     let src = "---\ntitle: T\n---\n\nFirst claim.[^a]\n\n[^a]: Note A.\n\nSecond claim.[^b]\n\n[^b]: Note B.\n";
     let html = render_document(src).body_html();
     assert!(
-        html.contains(
-            "id=\"fn-a\" role=\"doc-footnote\" data-block-id=\"fn-a\" data-sourcepos=\"7:1-7:13\""
+        has_tag(
+            &html,
+            "*",
+            &[
+                ("id", "fn-a"),
+                ("role", "doc-footnote"),
+                ("data-block-id", "fn-a"),
+                ("data-sourcepos", "7:1-7:13")
+            ]
         ),
         "note A must carry its own block-id + sourcepos: {html}"
     );
     assert!(
-        html.contains(
-            "id=\"fn-b\" role=\"doc-footnote\" data-block-id=\"fn-b\" data-sourcepos=\"11:1-11:13\""
+        has_tag(
+            &html,
+            "*",
+            &[
+                ("id", "fn-b"),
+                ("role", "doc-footnote"),
+                ("data-block-id", "fn-b"),
+                ("data-sourcepos", "11:1-11:13")
+            ]
         ),
         "note B must carry its own block-id + sourcepos: {html}"
     );
@@ -197,11 +224,15 @@ fn a_collapsed_sidenote_links_back_to_its_reference() {
         "bl",
     );
     assert!(
-        page.contains("id=\"fnref-a-1\""),
+        has_tag(&page, "*", &[("id", "fnref-a-1")]),
         "the reference must carry the id the back-link targets: {page}"
     );
     assert!(
-        page.contains("<a class=\"tali-sidenote-back\" href=\"#fnref-a-1\""),
+        has_tag(
+            &page,
+            "a",
+            &[("class", "tali-sidenote-back"), ("href", "#fnref-a-1")]
+        ),
         "the note must carry a link back to its first reference: {page}"
     );
     // It appears exactly when the reader arrived by jumping — `:target` is true only after

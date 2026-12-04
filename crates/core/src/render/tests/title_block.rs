@@ -10,9 +10,12 @@ fn front_matter_title_extracted_and_rendered_as_title_block() {
     assert_eq!(doc.blocks.len(), 2);
     assert_eq!(doc.blocks[0].id, "tali-title-block");
     assert!(
-        doc.blocks[0]
-            .html
-            .contains("<h1 class=\"title\">My Post</h1>"),
+        has_element(
+            &doc.blocks[0].html,
+            "h1",
+            &[("class", "title")],
+            "My Post</h1>"
+        ),
         "got: {}",
         doc.blocks[0].html
     );
@@ -38,7 +41,7 @@ fn title_block_style_none_injects_a_hidden_h1_but_no_visible_block() {
         .find(|b| b.id == "tali-sr-title")
         .expect("a hidden <h1> should be injected");
     assert!(
-        sr.html.contains("<h1 class=\"tali-sr-only\"") && sr.html.contains(">Blog</h1>"),
+        has_tag(&sr.html, "h1", &[("class", "tali-sr-only")]) && sr.html.contains(">Blog</h1>"),
         "got: {}",
         sr.html
     );
@@ -56,7 +59,10 @@ fn title_block_style_none_does_not_duplicate_an_existing_h1() {
         "must not inject a second h1 when the body already has one"
     );
     assert_eq!(
-        doc.blocks.iter().filter(|b| b.html.contains("<h1")).count(),
+        doc.blocks
+            .iter()
+            .filter(|b| has_tag(&b.html, "h1", &[]))
+            .count(),
         1,
         "exactly one <h1> per page"
     );
@@ -66,10 +72,18 @@ fn title_block_style_none_does_not_duplicate_an_existing_h1() {
 fn title_block_includes_date_and_description() {
     let doc = render_document("---\ntitle: T\ndate: 2026-05-15\ndescription: D\n---\n\nx\n");
     let h = &doc.blocks[0].html;
-    assert!(h.contains("class=\"tali-title-block\""));
-    assert!(h.contains("<p class=\"description\">D</p>"), "got: {h}");
+    assert!(has_tag(h, "*", &[("class", "tali-title-block")]));
     assert!(
-        h.contains("<time datetime=\"2026-05-15\">15 May 2026</time>"),
+        has_element(h, "p", &[("class", "description")], "D</p>"),
+        "got: {h}"
+    );
+    assert!(
+        has_element(
+            h,
+            "time",
+            &[("datetime", "2026-05-15")],
+            "15 May 2026</time>"
+        ),
         "got: {h}"
     );
 }
@@ -132,9 +146,12 @@ fn a_project_post_built_on_its_own_shows_the_site_author_too() {
     let src = std::fs::read_to_string(base.join("index.tmd")).unwrap();
     let doc = render_single_doc(&src, &base);
     assert!(
-        doc.blocks[0]
-            .html
-            .contains("<span class=\"tali-author\">Ada Lovelace</span>"),
+        has_element(
+            &doc.blocks[0].html,
+            "span",
+            &[("class", "tali-author")],
+            "Ada Lovelace</span>"
+        ),
         "{}",
         doc.blocks[0].html
     );
@@ -158,63 +175,50 @@ fn front_matter_without_title_yields_no_blocks() {
 /// A front-matter-less document starting with an `# H1` used to render `<title>` as the
 /// file stem (standalone) or as nothing at all (site path, where `og:title` then quietly
 /// borrowed the site's own name). The leading H1 is what the author called the page:
-/// promote it. A better default, not a new knob.
+/// promote it. A better default, not a new knob. Front matter still wins, only a LEADING
+/// level-one heading counts, and the promoted value is the heading's plain text.
 #[test]
 fn a_leading_h1_titles_a_standalone_page_instead_of_the_file_stem() {
+    // The text of the page's `<title>`, found through the tag walker.
+    let title = |html: &str| -> String {
+        let t = tags(html)
+            .find(|t| t.name.eq_ignore_ascii_case("title"))
+            .expect("a <title>");
+        let rest = &html[t.at + t.text.len()..];
+        rest[..rest.find("</title>").expect("a closed <title>")].to_string()
+    };
+
     let doc = super::render_document("# My Great Post\n\nBody.\n");
     // `RenderedDoc::title` still means "the front-matter title", so a site can prefer its
     // own authored page title over the heading.
     assert_eq!(doc.title, None);
-    let html = built_page(&doc, "the-file-stem");
-    assert!(
-        html.contains("<title>My Great Post</title>"),
+    assert_eq!(
+        title(&built_page(&doc, "the-file-stem")),
+        "My Great Post",
         "the leading h1 must beat the file stem"
     );
-}
 
-#[test]
-fn front_matter_title_always_wins_over_a_leading_h1() {
-    let doc = super::render_document("---\ntitle: Real Title\n---\n\n# Something Else\n\nBody.\n");
-    let html = built_page(&doc, "stem");
-    assert!(
-        html.contains("<title>Real Title</title>"),
+    let page = |src: &str| title(&render_html_page(src, "stem"));
+    assert_eq!(
+        page("---\ntitle: Real Title\n---\n\n# Something Else\n\nBody.\n"),
+        "Real Title",
         "front matter wins"
     );
-}
-
-#[test]
-fn only_a_leading_h1_is_promoted_never_a_later_or_deeper_heading() {
-    let page = |src: &str| render_html_page(src, "stem");
     // An h2 first: a section, not the document's name.
-    assert!(page("## A section\n\n# A late h1\n").contains("<title>stem</title>"));
+    assert_eq!(page("## A section\n\n# A late h1\n"), "stem");
     // Prose before the first h1: the h1 is not the document's name either.
-    assert!(page("An intro paragraph.\n\n# Not the title\n").contains("<title>stem</title>"));
-    // No headings at all.
-    assert!(page("Just prose.\n").contains("<title>stem</title>"));
-}
+    assert_eq!(page("An intro paragraph.\n\n# Not the title\n"), "stem");
+    // No headings at all, and no content at all.
+    assert_eq!(page("Just prose.\n"), "stem");
+    assert_eq!(page(""), "stem");
 
-#[test]
-fn a_promoted_h1_title_is_plain_text_not_html() {
     // The block's html carries an anchor id, inline markup and entities. `<title>` escapes
     // its input, so the promoted value must be decoded plain text or `&` ships as `&amp;amp;`.
-    let doc = super::render_document("# `code` & *emphasis* <br> end\n");
-    let html = built_page(&doc, "stem");
-    assert!(
-        html.contains("<title>code &amp; emphasis  end</title>"),
-        "expected decoded-then-escaped title, got: {:?}",
-        html.split("<title>")
-            .nth(1)
-            .and_then(|s| s.split("</title>").next())
+    assert_eq!(
+        page("# `code` & *emphasis* <br> end\n"),
+        "code &amp; emphasis  end",
+        "expected decoded-then-escaped title"
     );
-}
-
-#[test]
-fn leading_h1_text_reads_only_a_first_level_one_heading() {
-    let h1 = |src: &str| super::leading_h1_text(&super::render_document(src).blocks);
-    assert_eq!(h1("# Hello\n").as_deref(), Some("Hello"));
-    assert_eq!(h1("## Hello\n"), None);
-    assert_eq!(h1("Prose\n\n# Hello\n"), None);
-    assert_eq!(h1(""), None);
 }
 
 #[test]
@@ -227,23 +231,28 @@ fn title_block_demotes_body_headings_to_a_single_h1() {
         .map(|b| b.html.as_str())
         .collect::<String>();
     assert_eq!(
-        body.matches("<h1").count(),
+        count_tags(&body, "h1", &[]),
         1,
         "exactly one h1 (the title):\n{body}"
     );
-    assert!(doc.blocks[0].html.contains("<h1 class=\"title\">Post</h1>"));
+    assert!(has_element(
+        &doc.blocks[0].html,
+        "h1",
+        &[("class", "title")],
+        "Post</h1>"
+    ));
     assert!(
-        doc.blocks[1].html.starts_with("<h2 "),
+        leading_tag_is(&doc.blocks[1].html, "h2", &[]),
         "# Theory -> h2, got: {}",
         doc.blocks[1].html
     );
     assert!(
-        doc.blocks[2].html.starts_with("<h3 "),
+        leading_tag_is(&doc.blocks[2].html, "h3", &[]),
         "## Model -> h3, got: {}",
         doc.blocks[2].html
     );
     assert!(
-        doc.blocks[3].html.starts_with("<h4 "),
+        leading_tag_is(&doc.blocks[3].html, "h4", &[]),
         "### Detail -> h4, got: {}",
         doc.blocks[3].html
     );
@@ -253,10 +262,14 @@ fn title_block_demotes_body_headings_to_a_single_h1() {
 fn demotion_preserves_anchor_id_and_source_keyed_block_id() {
     let titled = render_document("---\ntitle: T\n---\n\n# Methods\n");
     let demoted = &titled.blocks[1]; // the body heading, demoted h1 -> h2
-    assert!(demoted.html.starts_with("<h2 "), "got: {}", demoted.html);
+    assert!(
+        leading_tag_is(&demoted.html, "h2", &[]),
+        "got: {}",
+        demoted.html
+    );
     // The anchor slug is text-derived, so it survives demotion (#anchors hold).
     assert!(
-        demoted.html.contains("id=\"methods\""),
+        has_tag(&demoted.html, "*", &[("id", "methods")]),
         "anchor id unchanged: {}",
         demoted.html
     );
@@ -275,12 +288,12 @@ fn heading_demotion_clamps_at_h6() {
     // it stays `<h6>` (never `<h7>`) and the deepest two levels collapse together.
     let doc = render_document("---\ntitle: T\n---\n\n# Top\n\n###### Deep\n");
     assert!(
-        doc.blocks[1].html.starts_with("<h2 "),
+        leading_tag_is(&doc.blocks[1].html, "h2", &[]),
         "got: {}",
         doc.blocks[1].html
     );
     assert!(
-        doc.blocks[2].html.starts_with("<h6 "),
+        leading_tag_is(&doc.blocks[2].html, "h6", &[]),
         "got: {}",
         doc.blocks[2].html
     );
@@ -289,7 +302,7 @@ fn heading_demotion_clamps_at_h6() {
     // never do (it left the page reading `h1` then `h6`).
     let lone = render_document("---\ntitle: T\n---\n\n###### Deep\n");
     assert!(
-        lone.blocks[1].html.starts_with("<h2 "),
+        leading_tag_is(&lone.blocks[1].html, "h2", &[]),
         "got: {}",
         lone.blocks[1].html
     );
@@ -301,7 +314,7 @@ fn hidden_title_block_leaves_body_headings_alone() {
     // `# Section` stays <h1> (the author's own heading hierarchy is untouched).
     let doc = render_document("---\ntitle: T\ntitle-block-style: none\n---\n\n# Section\n");
     assert!(
-        doc.blocks[0].html.starts_with("<h1 "),
+        leading_tag_is(&doc.blocks[0].html, "h1", &[]),
         "got: {}",
         doc.blocks[0].html
     );

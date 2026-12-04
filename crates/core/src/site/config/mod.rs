@@ -744,7 +744,7 @@ mod config_tests {
         let dir = TempDir::new();
         std::fs::write(
             dir.join("_quarto.yml"),
-            "project:\n  type: book\ntitle: Old title\n",
+            "project:\n  type: website\ntitle: Old title\n",
         )
         .unwrap();
         let mut warnings = Vec::new();

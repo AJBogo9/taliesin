@@ -10,12 +10,28 @@ fn input_slider_shortcode_emits_reactive_control() {
         None,
     );
     let h = doc.body_html();
-    assert!(h.contains("class=\"tali-input\""), "wrapper: {h}");
-    assert!(h.contains("data-tali-input=\"k\""), "named input: {h}");
-    assert!(h.contains("type=\"range\""), "range control: {h}");
-    assert!(h.contains("min=\"1\"") && h.contains("max=\"10\"") && h.contains("value=\"3\""));
+    assert!(has_tag(&h, "*", &[("class", "tali-input")]), "wrapper: {h}");
     assert!(
-        h.contains("<output class=\"tali-input-out\" for=\"tali-in-k\" data-tali-out>3</output>"),
+        has_tag(&h, "*", &[("data-tali-input", "k")]),
+        "named input: {h}"
+    );
+    assert!(has_tag(&h, "*", &[("type", "range")]), "range control: {h}");
+    assert!(
+        has_tag(&h, "*", &[("min", "1")])
+            && has_tag(&h, "*", &[("max", "10")])
+            && has_tag(&h, "*", &[("value", "3")])
+    );
+    assert!(
+        has_element(
+            &h,
+            "output",
+            &[
+                ("class", "tali-input-out"),
+                ("for", "tali-in-k"),
+                ("data-tali-out", "*")
+            ],
+            "3</output>"
+        ),
         "slider readout, tied to its control via for= (PA-M9): {h}"
     );
     assert!(h.contains(">k</label>"), "label: {h}");
@@ -39,11 +55,11 @@ fn input_control_id_is_position_independent() {
     // The control id is derived from the reactive name, not the source line, so it is the
     // same whether the input sits at the top or is shifted down by an edit above.
     assert!(
-        top.contains("id=\"tali-in-rate\""),
+        has_tag(&top, "*", &[("id", "tali-in-rate")]),
         "name-based control id at top: {top}"
     );
     assert!(
-        shifted.contains("id=\"tali-in-rate\""),
+        has_tag(&shifted, "*", &[("id", "tali-in-rate")]),
         "name-based control id when shifted: {shifted}"
     );
     // Therefore the input block's content-hash `data-block-id` is stable across the shift —
@@ -65,9 +81,12 @@ fn duplicate_input_names_get_deduped_control_ids() {
     .body_html();
     // Two controls can bind the same reactive name (e.g. the same control on two slides);
     // their DOM ids must still be unique, so the second dedups with a `-N` suffix.
-    assert!(h.contains("id=\"tali-in-rate\""), "first control id: {h}");
     assert!(
-        h.contains("id=\"tali-in-rate-1\""),
+        has_tag(&h, "*", &[("id", "tali-in-rate")]),
+        "first control id: {h}"
+    );
+    assert!(
+        has_tag(&h, "*", &[("id", "tali-in-rate-1")]),
         "second deduped control id: {h}"
     );
 }
@@ -98,7 +117,7 @@ fn input_shortcode_other_types_emit_their_native_control() {
     )
     .body_html();
     assert!(
-        cb.contains("type=\"checkbox\"") && cb.contains(" checked"),
+        has_tag(&cb, "*", &[("type", "checkbox")]) && cb.contains(" checked"),
         "checked: {cb}"
     );
 
@@ -108,9 +127,10 @@ fn input_shortcode_other_types_emit_their_native_control() {
         None,
     )
     .body_html();
-    assert!(sel.contains("<select"), "select: {sel}");
+    assert!(has_tag(&sel, "select", &[]), "select: {sel}");
     assert!(
-        sel.contains("<option>a</option>") && sel.contains("<option selected>b</option>"),
+        has_element(&sel, "option", &[], "a</option>")
+            && has_element(&sel, "option", &[("selected", "*")], "b</option>"),
         "options: {sel}"
     );
 }

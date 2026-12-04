@@ -245,15 +245,15 @@ fn every_code_enhance_fragment_is_in_the_type_check_gate() {
     // The matcher must be able to say NO, or every assertion above is free.
     assert!(tsc_pattern_covers(
         "code-enhance/*.js",
-        "code-enhance/19-book-outline.js"
+        "code-enhance/08-copy-buttons.js"
     ));
-    assert!(!tsc_pattern_covers("code-enhance/*.js", "deck.js"));
+    assert!(!tsc_pattern_covers("code-enhance/*.js", "tali-js.js"));
     assert!(!tsc_pattern_covers(
         "*.js",
-        "code-enhance/19-book-outline.js"
+        "code-enhance/08-copy-buttons.js"
     ));
     assert!(tsc_pattern_covers("*.min.js", "d3.min.js"));
-    assert!(!tsc_pattern_covers("*.min.js", "deck.js"));
+    assert!(!tsc_pattern_covers("*.min.js", "tali-js.js"));
 }
 
 #[test]
@@ -1178,7 +1178,7 @@ fn overlay_backdrops_share_the_scrim_token() {
     );
     assert!(
         !SITE_CSS.contains("rgba(0, 0, 0, .38)"),
-        "site.css still ships the raw .38 book-drawer scrim; route it through --tali-scrim"
+        "site.css still ships a raw .38 scrim; route it through --tali-scrim"
     );
 }
 

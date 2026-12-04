@@ -31,7 +31,7 @@ fn toc_href_matches_an_explicit_heading_id_containing_an_entity() {
     // way the browser reads them: decoded, through the one walker.
     let anchor = extract_attr(heading, "id").expect("heading carries an explicit id");
     assert_eq!(anchor, "r&d-notes", "heading anchor changed: {heading}");
-    let href = extract_attr(&toc[toc.find("<a ").unwrap()..], "href").unwrap();
+    let href = attr_value(&find_tag(&toc, "a", &[]).unwrap(), "href").unwrap();
     assert_eq!(
         href,
         format!("#{anchor}"),
@@ -48,7 +48,7 @@ fn explicit_heading_id_is_applied_and_stripped() {
     let doc = render_document("## Methods {#sec-methods}\n\nText.\n");
     let h = &doc.blocks[0].html;
     assert!(
-        h.contains("id=\"sec-methods\""),
+        has_tag(h, "*", &[("id", "sec-methods")]),
         "explicit id not applied: {h}"
     );
     assert!(
@@ -63,7 +63,7 @@ fn explicit_heading_id_is_applied_and_stripped() {
     // A heading without an attribute still gets a slug id.
     let plain = render_document("## My Heading\n");
     assert!(
-        plain.blocks[0].html.contains("id=\"my-heading\""),
+        has_tag(&plain.blocks[0].html, "*", &[("id", "my-heading")]),
         "slug id missing: {}",
         plain.blocks[0].html
     );
@@ -85,7 +85,7 @@ fn inline_math_heading_gets_a_clean_slug() {
         let doc = render_document(src);
         let h = &doc.blocks[0].html;
         assert!(
-            h.contains(&format!("id=\"{want}\"")),
+            has_tag(h, "*", &[("id", want)]),
             "want id={want:?}, got heading: {h}"
         );
     }
@@ -93,9 +93,11 @@ fn inline_math_heading_gets_a_clean_slug() {
     // survive in the slug rather than being stripped as a math span.
     let money = render_document("## Save $5 on every $10 spent\n");
     assert!(
-        money.blocks[0]
-            .html
-            .contains("id=\"save-5-on-every-10-spent\""),
+        has_tag(
+            &money.blocks[0].html,
+            "*",
+            &[("id", "save-5-on-every-10-spent")]
+        ),
         "currency wrongly stripped from slug: {}",
         money.blocks[0].html
     );
@@ -124,61 +126,10 @@ fn heading_slug_respects_comrak_math_boundaries() {
         let doc = render_document(src);
         let h = &doc.blocks[0].html;
         assert!(
-            h.contains(&format!("id=\"{want}\"")),
+            has_tag(h, "*", &[("id", want)]),
             "want id={want:?}, got heading: {h}"
         );
     }
-}
-
-#[test]
-fn duplicate_explicit_heading_ids_are_deduped() {
-    // Two headings with the SAME explicit `{#dup}` must NOT emit duplicate element
-    // ids (which would silently break in-page anchors): the second
-    // gets a `-N` suffix, and a located warning is raised.
-    let doc = render_document("# Title {#dup}\n\nText.\n\n# Title {#dup}\n\nMore.\n");
-    let headings: Vec<&str> = doc
-        .blocks
-        .iter()
-        .filter(|b| b.html.starts_with("<h"))
-        .map(|b| b.html.as_str())
-        .collect();
-    assert_eq!(
-        headings.len(),
-        2,
-        "expected two heading blocks: {headings:?}"
-    );
-    assert!(
-        headings[0].contains("id=\"dup\""),
-        "first id missing: {}",
-        headings[0]
-    );
-    assert!(
-        headings[1].contains("id=\"dup-1\"") && !headings[1].contains("id=\"dup\""),
-        "second duplicate explicit id not deduped: {}",
-        headings[1]
-    );
-    assert!(
-        doc.warnings
-            .iter()
-            .any(|w| w.message.contains("duplicate heading id")),
-        "no duplicate-heading-id warning: {:?}",
-        doc.warnings.iter().map(|w| &w.message).collect::<Vec<_>>()
-    );
-
-    // An explicit id colliding with an autoslug is also deduped (autoslug first).
-    let mixed = render_document("# Intro\n\nText.\n\n# Other {#intro}\n");
-    let mixed_h: Vec<&str> = mixed
-        .blocks
-        .iter()
-        .filter(|b| b.html.starts_with("<h"))
-        .map(|b| b.html.as_str())
-        .collect();
-    assert!(mixed_h[0].contains("id=\"intro\""), "{}", mixed_h[0]);
-    assert!(
-        mixed_h[1].contains("id=\"intro-1\""),
-        "explicit id colliding with an autoslug not deduped: {}",
-        mixed_h[1]
-    );
 }
 
 /// `@sec-` was cut on 2026-12-04 at zero use. A heading's `{#sec-x}` is a plain id, linked
@@ -189,7 +140,7 @@ fn a_sec_label_is_a_plain_heading_id_and_at_sec_is_literal_text() {
     let doc = render_document("## Methods {#sec-methods}\n\nSee @sec-methods.\n");
     let body = doc.body_html();
     assert!(
-        body.contains("id=\"sec-methods\""),
+        has_tag(&body, "*", &[("id", "sec-methods")]),
         "heading id kept: {body}"
     );
     assert!(
@@ -201,19 +152,6 @@ fn a_sec_label_is_a_plain_heading_id_and_at_sec_is_literal_text() {
 }
 
 #[test]
-fn headings_get_deduped_anchor_ids() {
-    let doc = render_document("# Intro\n\nbody\n\n# Intro\n");
-    assert!(
-        doc.blocks[0].html.starts_with("<h1 id=\"intro\""),
-        "got: {}",
-        doc.blocks[0].html
-    );
-    // a repeated heading slug is deduped with a -N suffix.
-    let last = doc.blocks.last().unwrap();
-    assert!(last.html.contains("id=\"intro-1\""), "got: {}", last.html);
-}
-
-#[test]
 fn toc_page_lists_headings_with_anchor_links() {
     // Top-level `toc:` — the form the guide teaches. (This fixture used the Quarto
     // `format: html: toc:` shape, which only worked because `detect_toc` trimmed before
@@ -222,17 +160,17 @@ fn toc_page_lists_headings_with_anchor_links() {
         "---\ntitle: Doc\ntoc: true\n---\n\n# A\n\ntext\n\n## B\n",
         "fb",
     );
-    assert!(page.contains("id=\"TOC\""), "missing TOC nav");
+    assert!(has_tag(&page, "*", &[("id", "TOC")]), "missing TOC nav");
     assert!(
-        page.contains("<body class=\"has-toc\">"),
+        has_tag(&page, "body", &[("class", "has-toc")]),
         "missing toc layout class"
     );
     assert!(
-        page.contains("<a href=\"#a\">A</a>"),
+        has_element(&page, "a", &[("href", "#a")], "A</a>"),
         "missing TOC entry for A: {page}"
     );
     assert!(
-        page.contains("<a href=\"#b\">B</a>"),
+        has_element(&page, "a", &[("href", "#b")], "B</a>"),
         "missing nested TOC entry for B"
     );
 }
@@ -293,14 +231,56 @@ fn toc_filter_is_relative_to_the_shallowest_heading() {
     );
 }
 
+/// A repeated id is renamed, never refused, and reported where it repeats; an id a code sample
+/// only SHOWS is text and is left alone.
+///
+/// Headings and every other element take the same rule: the first definition keeps the
+/// author's spelling so their links still resolve, and the repeat gets a `-N` suffix. Item
+/// A10: only headings used to be deduped, so one partial included twice emitted two identical
+/// `<figure id="fig-shared">`. Fable audit FA11: the renamer once scanned flat HTML for
+/// ` id="`, so a fence showing `<div id="example">` twice had its visible text rewritten to
+/// `example-1` and drew two error-severity diagnostics about elements that do not exist.
 #[test]
-fn a_repeated_explicit_id_is_deduped_and_reported_wherever_it_is_written() {
-    // Item A10. Only headings deduped an explicit `{#id}`; every other construct wrote the
-    // author's id straight into the element, so one shared partial included twice emitted
-    // `<h2 id="sec-shared">` + `<h2 id="sec-shared-1">` correctly beside two identical
-    // `<figure id="fig-shared">`. The ruling is RENAME, not refuse: the first definition
-    // keeps the author's spelling so their links still resolve, and the duplicate is an
-    // error-severity, located diagnostic rather than silently invalid HTML.
+fn a_repeated_id_is_renamed_and_reported_and_a_shown_one_is_not() {
+    // The id on each block's leading tag, read through the tag walker.
+    let ids = |doc: &RenderedDoc| -> Vec<String> {
+        doc.blocks
+            .iter()
+            .filter_map(|b| extract_attr(&b.html, "id"))
+            .collect()
+    };
+
+    // Headings: a repeated explicit `{#dup}`, an explicit id colliding with an earlier
+    // autoslug, and a repeated autoslug. Each draws a located warning.
+    let doc = render_document("# Title {#dup}\n\nText.\n\n# Title {#dup}\n\nMore.\n");
+    assert_eq!(
+        ids(&doc),
+        ["dup", "dup-1"],
+        "the second explicit id is deduped"
+    );
+    assert!(
+        doc.warnings
+            .iter()
+            .any(|w| w.message.contains("duplicate heading id")),
+        "no duplicate-heading-id warning: {:?}",
+        doc.warnings.iter().map(|w| &w.message).collect::<Vec<_>>()
+    );
+    let mixed = render_document("# Intro\n\nText.\n\n# Other {#intro}\n");
+    assert_eq!(
+        ids(&mixed),
+        ["intro", "intro-1"],
+        "an explicit id colliding with an autoslug is deduped (autoslug first)"
+    );
+    let slugs = render_document("# Intro\n\nbody\n\n# Intro\n");
+    assert_eq!(
+        ids(&slugs),
+        ["intro", "intro-1"],
+        "a repeated slug is deduped"
+    );
+
+    // Every other element: a figure pair and a div pair, as one shared partial included
+    // twice produces. The duplicate is an error-severity diagnostic, not advice: two
+    // elements sharing an id is invalid HTML.
     let doc = render_document_scoped_with_site(
         "---\ntitle: X\n---\n\n\
          ![Cap](a.png){#fig-shared}\n\n\
@@ -310,21 +290,11 @@ fn a_repeated_explicit_id_is_deduped_and_reported_wherever_it_is_written() {
         std::path::Path::new("."),
         None,
     );
-    let ids: Vec<&str> = doc
-        .blocks
-        .iter()
-        .filter_map(|b| {
-            let i = b.html.find(" id=\"")? + 5;
-            let rest = &b.html[i..];
-            Some(&rest[..rest.find('"')?])
-        })
-        .collect();
     assert_eq!(
-        ids,
-        vec!["fig-shared", "fig-shared-1", "dup-div", "dup-div-1"],
+        ids(&doc),
+        ["fig-shared", "fig-shared-1", "dup-div", "dup-div-1"],
         "the FIRST of each pair keeps the author's own spelling"
     );
-
     let dups: Vec<&Warning> = doc
         .warnings
         .iter()
@@ -335,12 +305,10 @@ fn a_repeated_explicit_id_is_deduped_and_reported_wherever_it_is_written() {
         dups.iter().all(|w| w.severity == Severity::Error),
         "a duplicate id is invalid HTML, not advice: {dups:?}"
     );
-    // Located at the SECOND definition, like the duplicate-heading warning beside it: that
-    // is the one the author has to change.
+    // Located at the SECOND definition, like the duplicate-heading warning: that is the one
+    // the author has to change. The div pair had no diagnostic at all before.
     assert_eq!(dups[0].line, Some(7), "the second figure: {:?}", dups[0]);
     assert_eq!(dups[1].line, Some(13), "the second div: {:?}", dups[1]);
-    // The div pair is the half that had NO diagnostic at all before: a figure at least drew
-    // `register_xref`'s duplicate-label error, a plain `{#id}` drew silence.
     assert!(dups[1].message.contains("dup-div-1"), "{:?}", dups[1]);
 
     // A hand-written `-1` already on the page must not be handed out a second time.
@@ -350,58 +318,17 @@ fn a_repeated_explicit_id_is_deduped_and_reported_wherever_it_is_written() {
         std::path::Path::new("."),
         None,
     );
-    let clash_ids: Vec<&str> = clash
-        .blocks
-        .iter()
-        .filter_map(|b| {
-            let i = b.html.find(" id=\"")? + 5;
-            let rest = &b.html[i..];
-            Some(&rest[..rest.find('"')?])
-        })
-        .collect();
-    assert_eq!(clash_ids, vec!["fig-plot-1", "fig-plot", "fig-plot-2"]);
+    assert_eq!(ids(&clash), ["fig-plot-1", "fig-plot", "fig-plot-2"]);
 
-    // The positive control: a page with no collision is untouched and silent, so the pass
-    // cannot be passing the assertions above by renaming everything it sees.
-    let clean = render_document_scoped_with_site(
-        "---\ntitle: X\n---\n\n## One {#sec-one}\n\n![Cap](a.png){#fig-one}\n\n::: {#note}\nbody\n:::\n",
-        std::path::Path::new("."),
-        None,
-    );
-    assert!(
-        clean
-            .blocks
-            .iter()
-            .any(|b| b.html.contains("id=\"fig-one\"")),
-        "the lone figure keeps its id"
-    );
-    assert!(
-        !clean
-            .warnings
-            .iter()
-            .any(|w| w.message.contains("duplicate element id")),
-        "no collision, no warning: {:?}",
-        clean.warnings
-    );
-}
-
-/// A code sample that SHOWS a duplicate `id="…"` is text, not markup.
-///
-/// **The defect (Fable audit FA11).** `rename_repeated_ids` scanned flat HTML for ` id="`
-/// with no tag-versus-text state, and `escape_html` did not escape `"` then. A fence or an
-/// inline code span displaying `<div id="example">` twice therefore had its **visible
-/// text** rewritten to `example-1`, and the page drew two error-severity "duplicate element
-/// id" diagnostics about elements that do not exist. Fenced blocks in a *known* language
-/// survived only because syntect escapes quotes; a plain fence reaches the escaper verbatim.
-#[test]
-fn a_code_sample_showing_a_duplicate_id_is_left_alone() {
-    let doc = render_document(
+    // A code sample that shows a repeated id is text: its visible text is not rewritten
+    // and it draws no diagnostic.
+    let sample = render_document(
         "---\ntitle: T\n---\n\n\
          ```\n<div id=\"example\">one</div>\n```\n\n\
          ```\n<div id=\"example\">two</div>\n```\n\n\
          Inline: `<div id=\"example\">`\n",
     );
-    let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
+    let html: String = sample.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
         !html.contains("example-1"),
         "a code sample's visible text was rewritten: {html}"
@@ -413,29 +340,33 @@ fn a_code_sample_showing_a_duplicate_id_is_left_alone() {
         "all three displayed ids must survive verbatim: {html}"
     );
     assert!(
-        !doc.warnings
+        !sample
+            .warnings
             .iter()
             .any(|w| w.message.contains("duplicate element id")),
         "prose about HTML is not a duplicate id: {:?}",
-        doc.warnings.iter().map(|w| &w.message).collect::<Vec<_>>()
+        sample
+            .warnings
+            .iter()
+            .map(|w| &w.message)
+            .collect::<Vec<_>>()
     );
 
-    // The real case still renames and still warns, or the assertion above would be a way
-    // of switching the check off.
-    let real = render_document(
-        "---\ntitle: T\n---\n\n\
-         ::: {#shared}\nfirst\n:::\n\n::: {#shared}\nsecond\n:::\n",
+    // The positive control: a page with no collision is untouched and silent, so the pass
+    // cannot be passing the assertions above by renaming everything it sees.
+    let clean = render_document_scoped_with_site(
+        "---\ntitle: X\n---\n\n## One {#sec-one}\n\n![Cap](a.png){#fig-one}\n\n::: {#note}\nbody\n:::\n",
+        std::path::Path::new("."),
+        None,
     );
-    let real_html: String = real.blocks.iter().map(|b| b.html.as_str()).collect();
+    assert_eq!(ids(&clean), ["sec-one", "fig-one", "note"]);
     assert!(
-        real_html.contains("id=\"shared\"") && real_html.contains("id=\"shared-1\""),
-        "a genuinely repeated element id must still be renamed: {real_html}"
-    );
-    assert!(
-        real.warnings
+        !clean
+            .warnings
             .iter()
             .any(|w| w.message.contains("duplicate element id")),
-        "and still draw its diagnostic"
+        "no collision, no warning: {:?}",
+        clean.warnings
     );
 }
 

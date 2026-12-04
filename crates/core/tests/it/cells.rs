@@ -1,7 +1,7 @@
 //! Code cells: the `{js}` runtime and its reactive graph, and the cells a container hands
 //! to the executor.
 
-use crate::support::corpus_dir;
+use crate::support::{corpus_dir, has_tag};
 use std::process::Command;
 use taliesin_core::OutputMode;
 use taliesin_core::render::{
@@ -772,8 +772,11 @@ fn each_folded_cell_has_an_empty_slot_keyed_to_its_own_id() {
             // which is what lets `client.js` stream into a nested cell's output with no
             // second lookup path.
             assert!(
-                c.html
-                    .contains(&format!("data-block-id=\"{}-out\"", cell.id)),
+                has_tag(
+                    &c.html,
+                    "*",
+                    &[("data-block-id", format!("{}-out", cell.id).as_str())]
+                ),
                 "the slot for {} must be addressable as its output block:\n{}",
                 cell.id,
                 c.html
@@ -794,7 +797,9 @@ fn a_cell_two_containers_deep_surfaces_on_the_outer_block() {
     let outer = doc
         .blocks
         .iter()
-        .find(|b| b.html.contains("class=\"column-page\"") && b.html.contains("callout-note"))
+        .find(|b| {
+            has_tag(&b.html, "*", &[("class", "column-page")]) && b.html.contains("callout-note")
+        })
         .expect("the two-level container");
     assert_eq!(
         outer.nested.len(),

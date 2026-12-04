@@ -43,6 +43,45 @@ fn extract_attr(html: &str, name: &str) -> Option<String> {
     attr_value(&tag, name).map(std::borrow::Cow::into_owned)
 }
 
+/// Whether `tag` is a `name` element (any element for `"*"`) carrying every `(attr, value)`
+/// pair. A value of `"*"` matches any value, a valueless attribute included.
+fn tag_matches(tag: &Tag<'_>, name: &str, want: &[(&str, &str)]) -> bool {
+    (name == "*" || tag.name.eq_ignore_ascii_case(name))
+        && want
+            .iter()
+            .all(|(k, v)| attr_value(tag, k).is_some_and(|got| *v == "*" || got == *v))
+}
+
+/// The first opening tag in `html` that [`tag_matches`], read through the tag walker, so
+/// prose or a code sample that only SHOWS the markup never answers.
+fn find_tag<'a>(html: &'a str, name: &str, want: &[(&str, &str)]) -> Option<Tag<'a>> {
+    tags(html).find(|t| tag_matches(t, name, want))
+}
+
+/// Whether `html` has an element [`find_tag`] would find.
+fn has_tag(html: &str, name: &str, want: &[(&str, &str)]) -> bool {
+    find_tag(html, name, want).is_some()
+}
+
+/// How many such elements `html` has.
+fn count_tags(html: &str, name: &str, want: &[(&str, &str)]) -> usize {
+    tags(html).filter(|t| tag_matches(t, name, want)).count()
+}
+
+/// Whether `html` has such an element whose content starts with `content` (text, or the
+/// markup nested first inside it).
+fn has_element(html: &str, name: &str, want: &[(&str, &str)], content: &str) -> bool {
+    tags(html)
+        .any(|t| tag_matches(&t, name, want) && html[t.at + t.text.len()..].starts_with(content))
+}
+
+/// Whether the first tag in `html` (a block's root) [`tag_matches`].
+fn leading_tag_is(html: &str, name: &str, want: &[(&str, &str)]) -> bool {
+    tags(html)
+        .next()
+        .is_some_and(|t| tag_matches(&t, name, want))
+}
+
 fn repo_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

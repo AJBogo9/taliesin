@@ -1,6 +1,6 @@
 //! Projects: `_site.yml`, the project chrome, and a page rendered in its project.
 
-use crate::support::{RenderPage, TempDir};
+use crate::support::{RenderPage, TempDir, has_element, has_tag};
 use std::path::Path;
 use taliesin_core::Site;
 
@@ -35,7 +35,8 @@ fn native_flat_config_parses_nav_footer_and_icon() {
     let html = site.render_page("index.tmd").expect("renders");
     assert!(html.contains("My Site"), "brand from title");
     assert!(
-        html.contains("aria-label=\"github\"") && html.contains("viewBox=\"0 0 16 16\""),
+        has_tag(&html, "*", &[("aria-label", "github")])
+            && has_tag(&html, "*", &[("viewBox", "0 0 16 16")]),
         "icon: github should render the bundled SVG"
     );
 }
@@ -259,7 +260,12 @@ fn forward_xrefs_survive_the_backlink_deletion() {
         "results.html still carries a backref class"
     );
     assert!(
-        results.contains("<a href=\"#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        has_element(
+            &results,
+            "a",
+            &[("href", "#fig-pipeline"), ("class", "tali-xref")],
+            "Figure&nbsp;1</a>"
+        ),
         "the forward cross-reference to fig-pipeline must still resolve: {results}"
     );
 }

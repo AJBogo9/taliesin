@@ -1,10 +1,11 @@
 //! What a rendered page carries besides its blocks' text: the heading outline, the head,
 //! code highlighting and image attributes.
 
-use crate::support::corpus_dir;
+use crate::support::{attr_value, corpus_dir, count_tags, has_tag, leading_tag_is, tag_matches};
 use std::fs;
 use std::path::Path;
 use taliesin_core::diagnostics;
+use taliesin_core::render::{Tag, tags};
 
 // AP7-1: the emitted heading outline of a titled page, and the rule that guards it.
 //
@@ -23,7 +24,7 @@ fn outline(src: &str) -> Vec<u8> {
     doc.blocks
         .iter()
         .filter_map(|b| {
-            if b.html.starts_with("<header class=\"tali-title-block\"") {
+            if leading_tag_is(&b.html, "header", &[("class", "tali-title-block")]) {
                 return Some(1);
             }
             let d = *b.html.strip_prefix("<h")?.as_bytes().first()?;
@@ -126,7 +127,7 @@ fn the_heading_rule_counts_the_title_block_as_the_pages_h1() {
     );
     let title = doc.blocks[0].clone();
     assert!(
-        title.html.starts_with("<header class=\"tali-title-block\""),
+        leading_tag_is(&title.html, "header", &[("class", "tali-title-block")]),
         "the title block is blocks[0]: {}",
         title.html
     );
@@ -230,7 +231,11 @@ fn head_advertises_the_generator() {
     let page = render_html_page("# Hello\n\nBody.\n", "Hello");
     let head = &page[..page.find("</head>").expect("page has </head>")];
     assert!(
-        head.contains(r#"<meta name="generator" content="Taliesin" />"#),
+        has_tag(
+            head,
+            "meta",
+            &[("name", "generator"), ("content", "Taliesin")]
+        ),
         "the head must advertise Taliesin as the generator; head:\n{head}"
     );
 }
@@ -378,12 +383,12 @@ fn a_language_with_attributes_highlights_on_its_first_token() {
     // And the fences are really there and really highlighted: `rust` appears three times in
     // the pin doc now (plain, `,ignore`, `,no_run,edition2021`) and `python` twice.
     assert_eq!(
-        html.matches("<code class=\"language-rust\">").count(),
+        count_tags(&html, "code", &[("class", "language-rust")]),
         3,
         "three rust fences, one plain and two attributed"
     );
     assert_eq!(
-        html.matches("<code class=\"language-python\">").count(),
+        count_tags(&html, "code", &[("class", "language-python")]),
         2,
         "two python fences, one plain and one space-attributed"
     );
@@ -428,24 +433,37 @@ fn the_first_image_is_eager_and_the_rest_are_lazy() {
     let html = render_pin();
     // Full tags. `fit-a.png` is 535x428 and is the document's first image. It is a
     // labelled figure, so its caption describes it and the image itself is `alt=""`.
+    let first = img_tags_vec(&html).into_iter().next();
     assert!(
-        html.contains(
-            r#"<img src="fit-a.png" alt="" width="535" height="428" fetchpriority="high" />"#
-        ),
+        first.is_some_and(|t| {
+            tag_matches(
+                &t,
+                "img",
+                &[
+                    ("src", "fit-a.png"),
+                    ("alt", ""),
+                    ("width", "535"),
+                    ("height", "428"),
+                    ("fetchpriority", "high"),
+                ],
+            ) && attr_value(&t, "loading").is_none()
+        }),
         "the first image must be eager, at its intrinsic size:\n{}",
         img_tags(&html)
     );
     // Every later image carries the lazy pair, and none carries fetchpriority.
-    let later: Vec<&str> = img_tags_vec(&html).into_iter().skip(1).collect();
+    let later: Vec<Tag> = img_tags_vec(&html).into_iter().skip(1).collect();
     assert!(!later.is_empty(), "the pin must have more than one image");
     for tag in &later {
         assert!(
-            tag.contains(r#"loading="lazy""#) && tag.contains(r#"decoding="async""#),
-            "a non-first image must be lazy: {tag}"
+            tag_matches(tag, "img", &[("loading", "lazy"), ("decoding", "async")]),
+            "a non-first image must be lazy: {}",
+            tag.text
         );
         assert!(
-            !tag.contains("fetchpriority"),
-            "only the first image is prioritized: {tag}"
+            attr_value(tag, "fetchpriority").is_none(),
+            "only the first image is prioritized: {}",
+            tag.text
         );
     }
 }
@@ -456,7 +474,7 @@ fn an_image_below_the_smallest_rung_still_states_its_own_size() {
     // fit-small.png is 320x164 — narrower than the 480 rung. The render half does not know
     // about rungs, but the dimensions it states are what the build's never-upscale rule reads.
     assert!(
-        html.matches(r#"width="320" height="164""#).count() >= 2,
+        count_tags(&html, "img", &[("width", "320"), ("height", "164")]) >= 2,
         "both references to fit-small.png must carry its intrinsic size:\n{}",
         img_tags(&html)
     );
@@ -468,29 +486,34 @@ fn every_local_raster_image_in_the_pin_is_annotated() {
     // inline path: the pin deliberately contains both, plus a repeat of one file.
     let html = render_pin();
     let tags = img_tags_vec(&html);
-    assert_eq!(tags.len(), 3, "expected 3 images in the pin:\n{tags:#?}");
+    assert_eq!(
+        tags.len(),
+        3,
+        "expected 3 images in the pin:\n{}",
+        img_tags(&html)
+    );
     for tag in &tags {
         assert!(
-            tag.contains(r#"width=""#) && tag.contains(r#"height=""#),
-            "unannotated image survived: {tag}"
+            attr_value(tag, "width").is_some() && attr_value(tag, "height").is_some(),
+            "unannotated image survived: {}",
+            tag.text
         );
     }
 }
 
-fn img_tags_vec(html: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut rest = html;
-    while let Some(at) = rest.find("<img ") {
-        let from = &rest[at..];
-        let end = from.find('>').map(|e| e + 1).unwrap_or(from.len());
-        out.push(&from[..end]);
-        rest = &from[end..];
-    }
-    out
+/// Every `<img>` in `html`, read through the tag walker.
+fn img_tags_vec(html: &str) -> Vec<Tag<'_>> {
+    tags(html)
+        .filter(|t| t.name.eq_ignore_ascii_case("img"))
+        .collect()
 }
 
 fn img_tags(html: &str) -> String {
-    img_tags_vec(html).join("\n")
+    img_tags_vec(html)
+        .iter()
+        .map(|t| t.text)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[test]

@@ -224,7 +224,7 @@ fn unresolvable_include_warns_instead_of_silently_dropping() {
 //   refusal must not depend on how the document was addressed on the command line
 //   (the bare-filename case moves the working directory, so it is in `cwd.rs`).
 // * A symlink to a sibling directory *inside* the same repository resolves, which is
-//   how a book shares one `references.bib` with the `paper/` next to it. A symlink is
+//   how a site shares one `references.bib` with the `paper/` next to it. A symlink is
 //   a filesystem fact placed by whoever owns the checkout, not something the document
 //   text can conjure, so the repo is the right unit of first-party trust.
 
@@ -242,10 +242,10 @@ fn html(doc: &taliesin_core::RenderedDoc) -> String {
 fn a_bibliography_symlinked_to_a_sibling_inside_the_repo_resolves() {
     // <repo>/.git
     // <repo>/paper/references.bib          the real file
-    // <repo>/book/_site.yml                the narrower lexical root
-    // <repo>/book/references.bib -> ../paper/references.bib
+    // <repo>/site/_site.yml                the narrower lexical root
+    // <repo>/site/references.bib -> ../paper/references.bib
     //
-    // The lexical root is `book/` (its `_site.yml` stops the walk), so canonicalizing the
+    // The lexical root is `site/` (its `_site.yml` stops the walk), so canonicalizing the
     // symlink lands outside it and the bibliography was refused — reported as "not found"
     // for a file that plainly exists, and every reference then rendered as a bare BibTeX
     // key. Sharing one `.bib` across sibling directories of one repo is first-party
@@ -253,18 +253,18 @@ fn a_bibliography_symlinked_to_a_sibling_inside_the_repo_resolves() {
     let repo = TempDir::new();
     fs::write(repo.join(".git"), b"").unwrap();
     fs::create_dir_all(repo.join("paper")).unwrap();
-    fs::create_dir_all(repo.join("book")).unwrap();
+    fs::create_dir_all(repo.join("site")).unwrap();
     fs::write(
         repo.join("paper/references.bib"),
         "@article{Fiedler1973, title={Algebraic connectivity of graphs}, \
          author={Fiedler, Miroslav}, year={1973}}\n",
     )
     .unwrap();
-    fs::write(repo.join("book/_site.yml"), b"title: Book\n").unwrap();
-    symlink("../paper/references.bib", repo.join("book/references.bib")).unwrap();
+    fs::write(repo.join("site/_site.yml"), b"title: Site\n").unwrap();
+    symlink("../paper/references.bib", repo.join("site/references.bib")).unwrap();
 
     let src = "---\ntitle: T\nbibliography: references.bib\n---\n\nSee [@Fiedler1973].\n";
-    let doc = render_document_scoped_with_site(src, &repo.join("book"), None);
+    let doc = render_document_scoped_with_site(src, &repo.join("site"), None);
 
     let bib_warnings: Vec<&str> = doc
         .warnings
@@ -294,13 +294,13 @@ fn site_discovery_refuses_a_page_symlinked_out_of_the_repository() {
     //   <dir>/outside/secret.tmd            out of tree
     //   <dir>/repo/.git
     //   <dir>/repo/paper/appendix.tmd       in-repo, above the site root
-    //   <dir>/repo/book/_site.yml           the site root
-    //   <dir>/repo/book/index.tmd
-    //   <dir>/repo/book/shared.tmd -> ../paper/appendix.tmd    in-repo: a page
-    //   <dir>/repo/book/leak.tmd   -> ../../outside/secret.tmd out-of-repo: refused
+    //   <dir>/repo/site/_site.yml           the site root
+    //   <dir>/repo/site/index.tmd
+    //   <dir>/repo/site/shared.tmd -> ../paper/appendix.tmd    in-repo: a page
+    //   <dir>/repo/site/leak.tmd   -> ../../outside/secret.tmd out-of-repo: refused
     let dir = TempDir::new();
-    let book = dir.join("repo/book");
-    fs::create_dir_all(&book).unwrap();
+    let root = dir.join("repo/site");
+    fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(dir.join("repo/paper")).unwrap();
     fs::create_dir_all(dir.join("outside")).unwrap();
     fs::write(dir.join("repo/.git"), b"").unwrap();
@@ -310,12 +310,12 @@ fn site_discovery_refuses_a_page_symlinked_out_of_the_repository() {
     )
     .unwrap();
     fs::write(dir.join("repo/paper/appendix.tmd"), "# Appendix\n").unwrap();
-    fs::write(book.join("_site.yml"), b"title: Book\n").unwrap();
-    fs::write(book.join("index.tmd"), "# Home\n").unwrap();
-    symlink("../paper/appendix.tmd", book.join("shared.tmd")).unwrap();
-    symlink("../../outside/secret.tmd", book.join("leak.tmd")).unwrap();
+    fs::write(root.join("_site.yml"), b"title: Site\n").unwrap();
+    fs::write(root.join("index.tmd"), "# Home\n").unwrap();
+    symlink("../paper/appendix.tmd", root.join("shared.tmd")).unwrap();
+    symlink("../../outside/secret.tmd", root.join("leak.tmd")).unwrap();
 
-    let site = taliesin_core::site::Site::discover(&book);
+    let site = taliesin_core::site::Site::discover(&root);
     let rels: Vec<&str> = site.pages.iter().map(|p| p.rel.as_str()).collect();
 
     assert!(
@@ -338,16 +338,16 @@ fn site_discovery_refuses_a_page_symlinked_out_of_the_repository() {
 #[cfg(unix)]
 fn site_discovery_refuses_a_folder_symlinked_into_a_private_path() {
     let dir = TempDir::new();
-    let book = dir.join("book");
-    fs::create_dir_all(&book).unwrap();
+    let root = dir.join("site");
+    fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(dir.join(".private")).unwrap();
     fs::write(dir.join(".git"), b"").unwrap();
     fs::write(dir.join(".private/secret.tmd"), "# Secret\n").unwrap();
-    fs::write(book.join("_site.yml"), b"title: Book\n").unwrap();
-    fs::write(book.join("index.tmd"), "# Home\n").unwrap();
-    symlink("../.private", book.join("vendor")).unwrap();
+    fs::write(root.join("_site.yml"), b"title: Site\n").unwrap();
+    fs::write(root.join("index.tmd"), "# Home\n").unwrap();
+    symlink("../.private", root.join("vendor")).unwrap();
 
-    let site = taliesin_core::site::Site::discover(&book);
+    let site = taliesin_core::site::Site::discover(&root);
     let rels: Vec<&str> = site.pages.iter().map(|p| p.rel.as_str()).collect();
     assert_eq!(
         rels,
@@ -366,14 +366,14 @@ fn site_discovery_terminates_on_a_symlink_loop() {
     // hundred times over, each copy a separate output page. Canonical directories already
     // walked are now skipped, so the loop is entered exactly once.
     let dir = TempDir::new();
-    let book = dir.join("book");
-    fs::create_dir_all(book.join("sub")).unwrap();
+    let root = dir.join("site");
+    fs::create_dir_all(root.join("sub")).unwrap();
     fs::write(dir.join(".git"), b"").unwrap();
-    fs::write(book.join("_site.yml"), b"title: Book\n").unwrap();
-    fs::write(book.join("index.tmd"), "# Home\n").unwrap();
-    symlink("..", book.join("sub/up")).unwrap();
+    fs::write(root.join("_site.yml"), b"title: Site\n").unwrap();
+    fs::write(root.join("index.tmd"), "# Home\n").unwrap();
+    symlink("..", root.join("sub/up")).unwrap();
 
-    let site = taliesin_core::site::Site::discover(&book);
+    let site = taliesin_core::site::Site::discover(&root);
     let rels: Vec<&str> = site.pages.iter().map(|p| p.rel.as_str()).collect();
     assert!(
         rels.contains(&"index.tmd"),

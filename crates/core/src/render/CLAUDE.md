@@ -46,4 +46,6 @@ Conventions:
 - Where a render test goes: a test that calls one module's function goes in that module's
   inline `mod tests`; a check that reads bundled CSS or JS and renders nothing goes in
   `tests/bundled_assets.rs` and reads a sheet through its reader; a test that renders a
-  document goes in the topic module under `tests/`.
+  document goes in the topic module under `tests/`. It asserts an element or attribute
+  through `has_tag`/`has_element`/`find_tag` in `tests/mod.rs` (`tests/it/support.rs` has
+  the same set), not a `contains` on the markup.

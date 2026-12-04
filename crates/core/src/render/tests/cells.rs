@@ -5,8 +5,12 @@ use super::*;
 #[test]
 fn tmd_code_cell_language_detected() {
     let doc = render_document("```{python}\nprint(1)\n```\n");
-    assert!(doc.blocks[0].html.contains("<pre "));
-    assert!(doc.blocks[0].html.contains("class=\"language-python\""));
+    assert!(has_tag(&doc.blocks[0].html, "pre", &[]));
+    assert!(has_tag(
+        &doc.blocks[0].html,
+        "*",
+        &[("class", "language-python")]
+    ));
 }
 
 /// The fence info string is author-controlled text that lands inside a double-quoted
@@ -88,7 +92,9 @@ fn math_in_option_string_caption_renders_katex() {
         "```{python}\n#| label: lst-e\n#| lst-cap: \"Energy is $E=mc^2$ ok\"\nprint(1)\n```\n",
     );
     let body = doc.body_html();
-    let cap_start = body.find("<figcaption").expect("no figcaption");
+    let cap_start = find_tag(&body, "figcaption", &[])
+        .expect("no figcaption")
+        .at;
     let cap_end = body[cap_start..].find("</figcaption>").unwrap() + cap_start;
     let caption = &body[cap_start..cap_end];
     assert!(
@@ -144,7 +150,7 @@ fn spaced_option_directives_are_recognized() {
     );
     let body = lst.body_html();
     assert!(
-        body.contains("id=\"lst-x\""),
+        has_tag(&body, "*", &[("id", "lst-x")]),
         "spaced label did not register the listing anchor: {body}"
     );
     assert!(
@@ -152,7 +158,12 @@ fn spaced_option_directives_are_recognized() {
         "spaced options leaked: {body}"
     );
     assert!(
-        body.contains("<a href=\"#lst-x\" class=\"tali-xref\">Listing&nbsp;1</a>"),
+        has_element(
+            &body,
+            "a",
+            &[("href", "#lst-x"), ("class", "tali-xref")],
+            "Listing&nbsp;1</a>"
+        ),
         "spaced-label cross-reference did not resolve: {body}"
     );
 
@@ -160,7 +171,7 @@ fn spaced_option_directives_are_recognized() {
     let js = render_document("```{js}\n// | name: x\nreturn 1;\n```\n");
     let jh = &js.blocks[0].html;
     assert!(
-        jh.contains("data-name=\"x\""),
+        has_tag(jh, "*", &[("data-name", "x")]),
         "spaced js option not parsed: {jh}"
     );
     assert!(!jh.contains("// |"), "spaced js option line leaked: {jh}");
@@ -179,11 +190,12 @@ fn cell_option_lines_are_dropped() {
     let js = render_document("```{js}\n//| name: x\n//| echo: false\nreturn 1;\n```\n");
     let jh = &js.blocks[0].html;
     assert!(
-        jh.contains("class=\"cell tali-js-cell\""),
+        has_tag(jh, "*", &[("class", "cell tali-js-cell")]),
         "js cell should be a live placeholder: {jh}"
     );
     assert!(
-        jh.contains("type=\"application/tali-js\"") && jh.contains("data-name=\"x\""),
+        has_tag(jh, "*", &[("type", "application/tali-js")])
+            && has_tag(jh, "*", &[("data-name", "x")]),
         "js cell missing the tali-js script / parsed option: {jh}"
     );
     assert!(
@@ -266,7 +278,7 @@ fn an_echo_false_figure_cell_still_registers_its_anchor() {
     );
     let body: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
-        body.contains("href=\"#fig-quiet\"") && body.contains("Figure&nbsp;1"),
+        has_tag(&body, "*", &[("href", "#fig-quiet")]) && body.contains("Figure&nbsp;1"),
         "an `echo: false` figure must stay referenceable: {body}"
     );
     assert!(
@@ -285,11 +297,12 @@ fn js_cell_emits_native_wire_format_with_options() {
     let d = render_document("```{js}\n//| name: signalX\nreturn [1, 2, 3];\n```\n");
     let h = &d.blocks[0].html;
     assert!(
-        h.contains("class=\"cell tali-js-cell\""),
+        has_tag(h, "*", &[("class", "cell tali-js-cell")]),
         "js placeholder: {h}"
     );
     assert!(
-        h.contains("<script type=\"application/tali-js\"") && h.contains("data-name=\"signalX\""),
+        has_tag(h, "script", &[("type", "application/tali-js")])
+            && has_tag(h, "*", &[("data-name", "signalX")]),
         "tali-js script + name option: {h}"
     );
     assert!(!h.contains("ojs"), "no OJS vocabulary remains: {h}");
@@ -297,14 +310,14 @@ fn js_cell_emits_native_wire_format_with_options() {
     let v =
         render_document("```{js}\n//| viewof: n\nreturn document.createElement(\"input\");\n```\n");
     assert!(
-        v.blocks[0].html.contains("data-viewof=\"n\""),
+        has_tag(&v.blocks[0].html, "*", &[("data-viewof", "n")]),
         "viewof option: {}",
         v.blocks[0].html
     );
 
     let s = render_document("```{js}\n//| input: n, m\nreturn container;\n```\n");
     assert!(
-        s.blocks[0].html.contains("data-inputs=\"n,m\""),
+        has_tag(&s.blocks[0].html, "*", &[("data-inputs", "n,m")]),
         "input option: {}",
         s.blocks[0].html
     );
@@ -357,11 +370,11 @@ fn captioned_code_listing_is_a_figure_not_a_bare_div() {
         render_document("```{python}\n#| label: lst-demo\n#| lst-cap: My listing\nx = 1\n```\n");
     let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
-        html.contains("<figure") && html.contains("class=\"tali-listing\""),
+        has_tag(&html, "figure", &[]) && has_tag(&html, "*", &[("class", "tali-listing")]),
         "the listing must wrap in a <figure class=\"tali-listing\">: {html}"
     );
     assert!(
-        html.contains("class=\"tali-listing-caption\""),
+        has_tag(&html, "*", &[("class", "tali-listing-caption")]),
         "the numbered caption must survive: {html}"
     );
     assert!(
@@ -377,7 +390,7 @@ fn captioned_code_listing_is_a_figure_not_a_bare_div() {
 fn a_code_fold_summary_is_one_plain_element() {
     let generated = render_document("```{python}\n#| code-fold: true\nx = 1\n```\n");
     assert!(
-        generated.blocks[0].html.contains("<summary>Code</summary>"),
+        has_element(&generated.blocks[0].html, "summary", &[], "Code</summary>"),
         "the \"Code\" fallback is a plain summary: {}",
         generated.blocks[0].html
     );
@@ -385,9 +398,12 @@ fn a_code_fold_summary_is_one_plain_element() {
         "```{python}\n#| code-fold: true\n#| code-summary: How the data was generated\nx = 1\n```\n",
     );
     assert!(
-        authored.blocks[0]
-            .html
-            .contains("<summary>How the data was generated</summary>"),
+        has_element(
+            &authored.blocks[0].html,
+            "summary",
+            &[],
+            "How the data was generated</summary>"
+        ),
         "`code-summary:` is the author's: {}",
         authored.blocks[0].html
     );

@@ -1,6 +1,6 @@
 //! Bibliographies: their diagnostics and how entries render.
 
-use crate::support::{TempDir, corpus_dir};
+use crate::support::{TempDir, corpus_dir, find_tag, has_element, has_tag};
 use std::fs;
 use taliesin_core::render_document_scoped_with_site;
 
@@ -195,9 +195,9 @@ fn render_post(rel: &str) -> String {
 
 /// Slice out the single `<section class="tali-references">…</section>` block.
 fn references_section(html: &str) -> &str {
-    let start = html
-        .find("<section class=\"tali-references\"")
-        .expect("no References section rendered");
+    let start = find_tag(html, "section", &[("class", "tali-references")])
+        .expect("no References section rendered")
+        .at;
     let end = html[start..]
         .find("</section>")
         .map(|e| start + e + "</section>".len())
@@ -306,7 +306,12 @@ fn cite_coverage_corpus_doc_renders_all_fixes() {
 
     // Fix 3: `@string{springer = "Springer"}` substituted into book + chapter.
     assert!(
-        refs.contains("<em>Pattern Recognition and Machine Learning</em>. Springer, 2006."),
+        has_element(
+            refs,
+            "em",
+            &[],
+            "Pattern Recognition and Machine Learning</em>. Springer, 2006."
+        ),
         "string macro not substituted in book: {refs}"
     );
 
@@ -328,7 +333,7 @@ fn cite_coverage_corpus_doc_renders_all_fixes() {
     // The manual `# References` is body content on a titled page, so heading demotion
     // (#11) renders it as <h2> (one <h1> per page) — the same level as the auto heading.
     assert!(
-        html.contains("<h2 id=\"references\""),
+        has_tag(&html, "h2", &[("id", "references")]),
         "manual References heading missing: {html}"
     );
     let heading_count = html.matches(">References<").count();

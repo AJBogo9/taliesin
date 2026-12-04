@@ -1,7 +1,10 @@
 //! The demand-probe persona documents, `corpus/analyst/` and `corpus/descent/`.
 
-use crate::support::{RenderPage, corpus_dir};
+use crate::support::{
+    RenderPage, attr_value, corpus_dir, count_tags, find_tag, has_element, has_tag,
+};
 use taliesin_core::Site;
+use taliesin_core::render::tags;
 
 // Interaction pin for the "computational-report analyst" demand-probe persona
 // (corpus/analyst/, a two-page latency readout). Locks the combination no other
@@ -57,11 +60,21 @@ fn authored_and_executed_tables_share_one_counter_in_document_order() {
 fn figures_from_separate_cells_share_one_counter() {
     let h = readout();
     assert!(
-        h.contains("href=\"#fig-p95\" class=\"tali-xref\">Figure&nbsp;1<"),
+        has_element(
+            &h,
+            "*",
+            &[("href", "#fig-p95"), ("class", "tali-xref")],
+            "Figure&nbsp;1<"
+        ),
         "the first cell's figure is Figure 1: {h}"
     );
     assert!(
-        h.contains("href=\"#fig-effects\" class=\"tali-xref\">Figure&nbsp;2<"),
+        has_element(
+            &h,
+            "*",
+            &[("href", "#fig-effects"), ("class", "tali-xref")],
+            "Figure&nbsp;2<"
+        ),
         "the figure that follows it is Figure 2, not a second Figure 1: {h}"
     );
 }
@@ -84,7 +97,7 @@ fn the_authored_table_carries_its_id_and_folded_caption() {
     // `data-sourcepos`) sit between it and the folded caption, so needle the two ends
     // rather than one literal run.
     assert!(
-        h.contains("<table id=\"tbl-slo\" data-block-id="),
+        has_tag(&h, "table", &[("id", "tbl-slo"), ("data-block-id", "*")]),
         "the `{{#tbl-slo}}` label lands on the <table> itself: {h}"
     );
     assert!(
@@ -177,8 +190,7 @@ fn three_reactive_input_sliders_emit() {
     let h = page();
     for (name, max) in [("lr", "0.35"), ("beta", "0.9"), ("steps", "60")] {
         assert!(
-            h.contains(&format!("data-tali-input=\"{name}\""))
-                && h.contains(&format!("max=\"{max}\"")),
+            has_tag(&h, "*", &[("data-tali-input", name)]) && has_tag(&h, "*", &[("max", max)]),
             "reactive slider {name} (max {max}) emits as a range control: {h}"
         );
     }
@@ -205,14 +217,14 @@ fn headline_is_a_once_cell_that_drags_and_subscribes() {
     let at = h
         .find("tali.onInput")
         .expect("the headline cell is present");
-    let script_open = h[..at]
-        .rfind("<script")
+    let open_tag = tags(&h)
+        .filter(|t| t.at < at && t.name.eq_ignore_ascii_case("script"))
+        .last()
         .expect("onInput sits inside a <script>");
-    let tag_end = h[script_open..].find('>').expect("the script tag closes") + script_open;
-    let open_tag = &h[script_open..=tag_end];
     assert!(
-        !open_tag.contains("data-inputs"),
-        "the headline (onInput) cell is a once cell — no data-inputs: {open_tag}"
+        attr_value(&open_tag, "data-inputs").is_none(),
+        "the headline (onInput) cell is a once cell, so no data-inputs: {}",
+        open_tag.text
     );
 }
 
@@ -220,7 +232,7 @@ fn headline_is_a_once_cell_that_drags_and_subscribes() {
 fn plot_cell_is_a_reactive_sink_over_the_same_sliders() {
     let h = page();
     assert!(
-        h.contains("data-inputs=\"lr,beta,steps\""),
+        has_tag(&h, "*", &[("data-inputs", "lr,beta,steps")]),
         "the loss-vs-iteration cell re-runs on every slider (a reactive sink): {h}"
     );
     assert!(
@@ -233,7 +245,7 @@ fn plot_cell_is_a_reactive_sink_over_the_same_sliders() {
 fn five_named_scenes_drive_one_graphic_from_a_select_control() {
     let h = page();
     assert!(
-        h.contains("data-inputs=\"scene\""),
+        has_tag(&h, "*", &[("data-inputs", "scene")]),
         "the graphic is a {{js}} cell keyed off the scene value: {h}"
     );
     // The reader picks the scene, so the control's option list IS the scene vocabulary:
@@ -250,7 +262,7 @@ fn five_named_scenes_drive_one_graphic_from_a_select_control() {
 fn two_figures_number_and_their_crossrefs_resolve() {
     let h = page();
     assert!(
-        h.contains("id=\"fig-landscape\"") && h.contains("id=\"fig-momentum\""),
+        has_tag(&h, "*", &[("id", "fig-landscape")]) && has_tag(&h, "*", &[("id", "fig-momentum")]),
         "both authored SVG figures are present: {h}"
     );
     // Numbering increments across the two figures, and the inline @fig- refs resolve
@@ -261,11 +273,21 @@ fn two_figures_number_and_their_crossrefs_resolve() {
         "figures number 1 then 2: {h}"
     );
     assert!(
-        h.contains("href=\"#fig-landscape\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        has_element(
+            &h,
+            "*",
+            &[("href", "#fig-landscape"), ("class", "tali-xref")],
+            "Figure&nbsp;1</a>"
+        ),
         "@fig-landscape resolves to Figure 1: {h}"
     );
     assert!(
-        h.contains("href=\"#fig-momentum\" class=\"tali-xref\">Figure&nbsp;2</a>"),
+        has_element(
+            &h,
+            "*",
+            &[("href", "#fig-momentum"), ("class", "tali-xref")],
+            "Figure&nbsp;2</a>"
+        ),
         "@fig-momentum resolves to Figure 2: {h}"
     );
 }
@@ -278,7 +300,7 @@ fn math_and_callouts_render_alongside_the_interactives() {
         "display/inline math renders via KaTeX: {h}"
     );
     assert!(
-        h.matches("class=\"callout callout-note\"").count() == 2,
+        count_tags(&h, "*", &[("class", "callout callout-note")]) == 2,
         "the step-size and takeaways notes render: {h}"
     );
 }
@@ -291,16 +313,16 @@ fn interactive_blocks_keep_the_block_model_invariants() {
     // click-to-source key off. (corpus.rs enforces this document-wide; this pins it on
     // the interactive blocks directly, which is where a shortcode-expanded block is
     // easiest to lose.)
-    let open = h
-        .find("data-tali-input=\"scene\"")
-        .expect("the scene control renders");
-    let block = &h[..open];
-    let tag = block
-        .rfind("<div")
-        .map(|i| &block[i..])
+    let open = find_tag(&h, "*", &[("data-tali-input", "scene")])
+        .expect("the scene control renders")
+        .at;
+    let tag = tags(&h)
+        .filter(|t| t.at < open && t.name.eq_ignore_ascii_case("div"))
+        .last()
         .expect("the control sits inside a block div");
     assert!(
-        tag.contains("data-block-id=") && tag.contains("data-sourcepos="),
-        "the control's block keeps data-block-id + data-sourcepos: {tag}"
+        attr_value(&tag, "data-block-id").is_some() && attr_value(&tag, "data-sourcepos").is_some(),
+        "the control's block keeps data-block-id + data-sourcepos: {}",
+        tag.text
     );
 }

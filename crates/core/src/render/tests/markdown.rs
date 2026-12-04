@@ -6,10 +6,14 @@ use super::*;
 fn heading_and_paragraph_become_blocks() {
     let doc = render_document("# Title\n\nHello *world*.\n");
     assert_eq!(doc.blocks.len(), 2);
-    assert!(doc.blocks[0].html.starts_with("<h1 "));
-    assert!(doc.blocks[0].html.contains("data-sourcepos=\"1:1-"));
-    assert!(doc.blocks[0].html.contains("data-block-id=\"b-"));
-    assert!(doc.blocks[1].html.contains("<em>world</em>"));
+    assert!(leading_tag_is(&doc.blocks[0].html, "h1", &[]));
+    assert!(
+        extract_attr(&doc.blocks[0].html, "data-sourcepos").is_some_and(|v| v.starts_with("1:1-"))
+    );
+    assert!(
+        extract_attr(&doc.blocks[0].html, "data-block-id").is_some_and(|v| v.starts_with("b-"))
+    );
+    assert!(has_element(&doc.blocks[1].html, "em", &[], "world</em>"));
 }
 
 #[test]
@@ -22,7 +26,7 @@ fn html_is_escaped_in_text() {
 fn table_uses_thead_th_and_tbody_td() {
     let doc = render_document("| A | B |\n|---|--:|\n| 1 | 2 |\n");
     let h = &doc.blocks[0].html;
-    assert!(h.starts_with("<table "), "got: {h}");
+    assert!(leading_tag_is(h, "table", &[]), "got: {h}");
     // Header cells carry `scope="col"` (PA-M6) so AT pairs each data cell with its column.
     assert!(
         h.contains("<thead><tr><th scope=\"col\">A</th><th scope=\"col\""),
@@ -49,9 +53,12 @@ fn text_and_attributes_share_one_escaper_that_escapes_the_quote() {
     assert_eq!(escape_attr("a=\"b\" & <c>"), html_escape("a=\"b\" & <c>"));
     let doc = render_document("Write `<div id=\"x\">` here.\n");
     assert!(
-        doc.blocks[0]
-            .html
-            .contains("<code>&lt;div id=&quot;x&quot;&gt;</code>"),
+        has_element(
+            &doc.blocks[0].html,
+            "code",
+            &[],
+            "&lt;div id=&quot;x&quot;&gt;</code>"
+        ),
         "{}",
         doc.blocks[0].html
     );
@@ -72,7 +79,10 @@ fn text_and_attributes_share_one_escaper_that_escapes_the_quote() {
 fn html_block_attrs_injected_into_leading_tag() {
     let doc = render_document("<div class=\"demo\">\nhi\n</div>\n");
     let h = &doc.blocks[0].html;
-    assert!(h.contains("<div class=\"demo\" data-block-id="), "got: {h}");
+    assert!(
+        has_tag(h, "div", &[("class", "demo"), ("data-block-id", "*")]),
+        "got: {h}"
+    );
     // the wrapper-div double-emit bug must not reappear
     assert!(
         !h.contains("<div data-block-id"),
@@ -88,7 +98,7 @@ fn raw_html_block_is_passed_through() {
         "```{=html}\n<audio controls><source src=\"x.wav\" type=\"audio/wav\"></audio>\n```\n";
     let html = render_document(src).body_html();
     assert!(
-        html.contains("<audio controls"),
+        has_tag(&html, "audio", &[("controls", "*")]),
         "raw <audio> HTML was not passed through"
     );
     assert!(!html.contains("&lt;audio"), "raw HTML was escaped");
@@ -108,7 +118,7 @@ fn empty_and_whitespace_inputs_do_not_panic() {
 fn nested_lists_render_with_nesting() {
     let doc = render_document("- a\n    - b\n    - c\n- d\n");
     let h = &doc.blocks[0].html;
-    assert!(h.starts_with("<ul "), "got: {h}");
+    assert!(leading_tag_is(h, "ul", &[]), "got: {h}");
     assert!(
         h.contains("<li>a<ul><li>b</li><li>c</li></ul></li>"),
         "got: {h}"
@@ -118,9 +128,9 @@ fn nested_lists_render_with_nesting() {
 #[test]
 fn ordered_list_start_attribute_preserved() {
     let doc = render_document("3. third\n4. fourth\n");
-    assert!(doc.blocks[0].html.starts_with("<ol "));
+    assert!(leading_tag_is(&doc.blocks[0].html, "ol", &[]));
     assert!(
-        doc.blocks[0].html.contains("start=\"3\""),
+        has_tag(&doc.blocks[0].html, "*", &[("start", "3")]),
         "got: {}",
         doc.blocks[0].html
     );
@@ -129,21 +139,22 @@ fn ordered_list_start_attribute_preserved() {
 #[test]
 fn links_images_and_blockquotes_render() {
     let link = render_document("[text](https://example.com \"t\")\n");
-    assert!(
-        link.blocks[0]
-            .html
-            .contains("<a href=\"https://example.com\" title=\"t\">text</a>")
-    );
+    assert!(has_element(
+        &link.blocks[0].html,
+        "a",
+        &[("href", "https://example.com"), ("title", "t")],
+        "text</a>"
+    ));
 
     let img = render_document("![alt text](/img.png)\n");
-    assert!(
-        img.blocks[0]
-            .html
-            .contains("<img src=\"/img.png\" alt=\"alt text\" />")
-    );
+    assert!(has_tag(
+        &img.blocks[0].html,
+        "img",
+        &[("src", "/img.png"), ("alt", "alt text")]
+    ));
 
     let quote = render_document("> quoted line\n");
-    assert!(quote.blocks[0].html.starts_with("<blockquote "));
+    assert!(leading_tag_is(&quote.blocks[0].html, "blockquote", &[]));
     assert!(quote.blocks[0].html.contains("quoted line"));
 }
 
@@ -213,12 +224,21 @@ fn dangerous_url_schemes_are_neutralized() {
     let ok = render_document("[a](https://ex.com) [b](/rel) [c](#frag) [d](mailto:x@y.z)\n");
     let oh = &ok.blocks[0].html;
     assert!(
-        oh.contains("href=\"https://ex.com\""),
+        has_tag(oh, "*", &[("href", "https://ex.com")]),
         "https dropped: {oh}"
     );
-    assert!(oh.contains("href=\"/rel\""), "relative path dropped: {oh}");
-    assert!(oh.contains("href=\"#frag\""), "fragment dropped: {oh}");
-    assert!(oh.contains("href=\"mailto:x@y.z\""), "mailto dropped: {oh}");
+    assert!(
+        has_tag(oh, "*", &[("href", "/rel")]),
+        "relative path dropped: {oh}"
+    );
+    assert!(
+        has_tag(oh, "*", &[("href", "#frag")]),
+        "fragment dropped: {oh}"
+    );
+    assert!(
+        has_tag(oh, "*", &[("href", "mailto:x@y.z")]),
+        "mailto dropped: {oh}"
+    );
 }
 
 #[test]
@@ -231,7 +251,10 @@ fn unicode_text_is_preserved() {
 fn special_chars_in_inline_code_are_escaped_not_interpreted() {
     let doc = render_document("use `a < b && c` here\n");
     let h = &doc.blocks[0].html;
-    assert!(h.contains("<code>a &lt; b &amp;&amp; c</code>"), "got: {h}");
+    assert!(
+        has_element(h, "code", &[], "a &lt; b &amp;&amp; c</code>"),
+        "got: {h}"
+    );
 }
 
 #[test]

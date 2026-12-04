@@ -3,15 +3,43 @@
 
 use super::*;
 
+/// The reader's device is the only input to the theme. Three reader controls, a front-matter
+/// key and the dev menu's wiring in the head script each used to offer another way in; this
+/// pins every one shut, and pins the one toggle left (the preview dev menu's) where it lives.
 #[test]
-fn a_built_page_ships_no_reader_facing_theme_control() {
-    // The device decides the theme and nothing a reader can reach may override it. THREE
-    // controls used to, each through a different door, which is why this pins all three at
-    // once rather than trusting any one deletion: the Settings gear (server-rendered by
+fn the_device_is_the_only_theme_control() {
+    // The pre-paint script resolves the mode from the device. Its OS-change listener is
+    // registered UNCONDITIONALLY: it used to be skipped whenever front matter forced a
+    // mode, and that state is exactly what no longer exists.
+    let head = theme_head();
+    assert!(
+        head.contains("prefers-color-scheme"),
+        "the pre-paint script must resolve the mode from the device"
+    );
+
+    // No document can force a mode. This is the PARSER-side pin for the 2026-08-17 cut:
+    // dropping a name from `KNOWN_KEYS` alone would merely make it *diagnosed* while the
+    // resolver went on honouring it. So both halves: `theme:` is reported as a key this tool
+    // does not have, and every page embeds the SAME pre-paint script whatever the front
+    // matter says (`theme_head()` takes no argument).
+    let forced = "---\ntitle: x\ntheme: dark\n---\n\nProse.\n";
+    let doc = render_document(forced);
+    assert!(
+        doc.warnings.iter().any(|w| w.message.contains("theme")),
+        "`theme:` must be reported as a key this tool does not have: {:?}",
+        doc.warnings.iter().map(|w| &w.message).collect::<Vec<_>>()
+    );
+    for src in [forced, "Prose.\n"] {
+        assert!(
+            render_html_page(src, "doc").contains(&head),
+            "every page must embed the one unforced pre-paint script"
+        );
+    }
+
+    // No page carries a reader control. THREE used to, each through a different door,
+    // which is why all three are pinned at once: the Settings gear (server-rendered by
     // `site::chrome`), its floating fallback plus the Theme row (two code-enhance
-    // fragments), and the Cmd-K palette's "Toggle light / dark theme" action — that last
-    // one self-gated on a global `theme_head` ships in every page, so it was offered on
-    // every static build, and removing only the gear would have left it standing.
+    // fragments), and the Cmd-K palette's "Toggle light / dark theme" action.
     let page = render_html_page("# Title\n\nProse to read.\n", "doc");
     for gone in [
         "data-tali-settings",
@@ -25,84 +53,27 @@ fn a_built_page_ships_no_reader_facing_theme_control() {
             "a built page must carry no reader theme control, found `{gone}`"
         );
     }
-}
-
-#[test]
-fn the_pre_paint_script_follows_the_device_and_nothing_can_force_it() {
-    // The device is the only input to the resolved mode. The OS-change listener is
-    // registered UNCONDITIONALLY: it used to be skipped whenever front matter forced a
-    // mode, and that state is exactly what no longer exists, so a surviving guard would
-    // be a branch that can never be taken.
-    let head = theme_head();
-    assert!(
-        head.contains("prefers-color-scheme"),
-        "the pre-paint script must resolve the mode from the device"
-    );
-    // The picker's read-backs. `taliGetThemePref` had NO consumer anywhere in the tree even
-    // before this change; `taliGetThemeChoice` had exactly one, the Theme row.
-    for dead in ["taliGetThemePref", "taliGetThemeChoice"] {
-        assert!(
-            !head.contains(dead),
-            "`{dead}` existed only for the picker's read-back and must not survive it"
-        );
-    }
-    assert!(
-        !head.contains("choice: choice()"),
-        "the tali:themechange detail carried `choice` only so the picker could re-sync"
-    );
-}
-
-#[test]
-fn a_document_cannot_force_its_theme_because_the_key_is_gone() {
-    // The PARSER-side pin for the 2026-08-17 cut, which is the only thing that says a read
-    // is really gone: dropping a name from `KNOWN_KEYS` alone would merely make it
-    // *diagnosed* while the resolver went on honouring it — `listing: sort:` answered
-    // "deleted" for eleven days while `parse_listing_spec` kept reversing the cards.
-    //
-    // So this asserts both halves. `theme:` is no longer a known key (an author who writes
-    // one is told, rather than being silently ignored), and every page embeds the SAME
-    // pre-paint script whatever the front matter says. `theme_head()` takes no argument,
-    // so there is no per-document input a mode could enter through at all.
-    let doc = render_document("---\ntitle: x\ntheme: dark\n---\n\nProse.\n");
-    assert!(
-        doc.warnings.iter().any(|w| w.message.contains("theme")),
-        "`theme:` must be reported as a key this tool does not have: {:?}",
-        doc.warnings.iter().map(|w| &w.message).collect::<Vec<_>>()
-    );
-    let script = theme_head();
-    for src in ["---\ntitle: x\ntheme: dark\n---\n\nProse.\n", "Prose.\n"] {
-        assert!(
-            render_html_page(src, "doc").contains(&script),
-            "every page must embed the one unforced pre-paint script"
-        );
-    }
-}
-
-#[test]
-fn the_dev_menu_toggle_is_wired_in_the_preview_client_not_the_head_script() {
-    // `theme_head` defined `taliToggleTheme`, `taliWireThemeToggles` and two inline SVG
-    // icons until 2026-08-16, and every BUILT page carried them. Only the preview client
-    // ever creates the `[data-tali-theme-toggle]` they look for, and a build ships no
-    // client, so on a published page that wiring ran once, matched nothing and returned:
-    // 1,693 bytes (537 gzipped, 6% of a page) that could not fire.
-    //
-    // BOTH halves are pinned. Deleting the head-script copy without landing the client copy
-    // silently removes the only theme control left anywhere, and no other test would notice.
-    let head = theme_head();
+    // The head script keeps none of the picker's read-backs and none of the dev menu's
+    // toggle wiring: until 2026-08-16 every BUILT page carried `taliToggleTheme` and
+    // `taliWireThemeToggles`, which matched nothing on a page that ships no client.
     for gone in [
+        "taliGetThemePref",
+        "taliGetThemeChoice",
+        "choice: choice()",
         "taliToggleTheme",
         "taliWireThemeToggles",
         "data-tali-theme-toggle",
     ] {
         assert!(
             !head.contains(gone),
-            "theme_head must not carry the dev menu's toggle wiring, found `{gone}` — it \
-             belongs in web-client/client.js, beside the button it wires"
+            "the pre-paint script must carry no picker or toggle wiring, found `{gone}`"
         );
     }
-    // `taliSetTheme` is the whole boundary and stays here: it owns the stored override and
-    // the repaint. The client reads the current mode off `html[data-theme]`, which `apply`
-    // writes, so nothing private has to cross over.
+
+    // The one toggle left is the preview dev menu's. BOTH halves: `taliSetTheme` stays in
+    // the head script (it owns the stored override and the repaint), and the preview client
+    // creates and wires the button. Deleting the head copy without the client copy would
+    // remove the only theme control left anywhere.
     assert!(
         head.contains("window.taliSetTheme"),
         "theme_head still owns the stored override and the repaint"

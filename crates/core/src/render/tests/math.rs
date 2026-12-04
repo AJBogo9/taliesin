@@ -105,7 +105,7 @@ fn display_equation_label_becomes_numbered_id() {
     let src = "$$\nX = 1\n$$ {#eq-foo}\n";
     let html = render_document(src).body_html();
     assert!(
-        html.contains("id=\"eq-foo\""),
+        has_tag(&html, "*", &[("id", "eq-foo")]),
         "equation did not get its #eq-foo id"
     );
     assert!(

@@ -31,7 +31,12 @@ fn a_labelled_non_executable_lang_never_phantoms_a_figure_number() {
     );
     // The real figure keeps number 1: the phantom must not have burned it to Figure 2.
     assert!(
-        body.contains("<a href=\"#fig-real\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        has_element(
+            &body,
+            "a",
+            &[("href", "#fig-real"), ("class", "tali-xref")],
+            "Figure&nbsp;1</a>"
+        ),
         "the real figure must stay Figure 1, not be shifted by a phantom: {body}"
     );
     // A located warning names the unreferenceable label AND the reason (the language).
@@ -78,11 +83,21 @@ fn a_table_cell_folded_into_a_container_still_gets_its_number() {
     // Both anchors resolved, so neither `@tbl-` is left as a marker for `validate_xrefs`.
     let body = doc.body_html();
     assert!(
-        body.contains("<a href=\"#tbl-in\" class=\"tali-xref\">Table&nbsp;1</a>"),
+        has_element(
+            &body,
+            "a",
+            &[("href", "#tbl-in"), ("class", "tali-xref")],
+            "Table&nbsp;1</a>"
+        ),
         "the folded table's xref resolves: {body}"
     );
     assert!(
-        body.contains("<a href=\"#tbl-after\" class=\"tali-xref\">Table&nbsp;2</a>"),
+        has_element(
+            &body,
+            "a",
+            &[("href", "#tbl-after"), ("class", "tali-xref")],
+            "Table&nbsp;2</a>"
+        ),
         "got: {body}"
     );
 }
@@ -108,7 +123,12 @@ fn a_labelled_non_executable_lang_never_phantoms_a_table_number() {
         "no element must carry the phantom `tbl-shell` anchor: {body}"
     );
     assert!(
-        body.contains("<a href=\"#tbl-real\" class=\"tali-xref\">Table&nbsp;1</a>"),
+        has_element(
+            &body,
+            "a",
+            &[("href", "#tbl-real"), ("class", "tali-xref")],
+            "Table&nbsp;1</a>"
+        ),
         "the real table must stay Table 1, not be shifted by a phantom: {body}"
     );
     assert!(
@@ -130,7 +150,12 @@ fn a_bracketed_fig_reference_resolves_as_a_crossref_not_a_citation() {
     let doc = render_document("![A fit.](fit.png){#fig-fit}\n\nAs in [@fig-fit].\n");
     let body = doc.body_html();
     assert!(
-        body.contains("<a href=\"#fig-fit\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        has_element(
+            &body,
+            "a",
+            &[("href", "#fig-fit"), ("class", "tali-xref")],
+            "Figure&nbsp;1</a>"
+        ),
         "bracketed [@fig-fit] must resolve to the numbered figure link: {body}"
     );
     assert!(
@@ -146,7 +171,7 @@ fn table_caption_is_numbered_folded_and_referenceable() {
     );
     let body = doc.body_html();
     assert!(
-        body.contains("<table id=\"tbl-data\""),
+        has_tag(&body, "table", &[("id", "tbl-data")]),
         "table did not get the explicit id: {body}"
     );
     assert!(
@@ -164,7 +189,7 @@ fn table_caption_is_numbered_folded_and_referenceable() {
         "the caption paragraph leaked instead of folding into the table: {body}"
     );
     assert!(
-        body.contains("class=\"tali-xref\">Table&nbsp;1</a>"),
+        has_element(&body, "*", &[("class", "tali-xref")], "Table&nbsp;1</a>"),
         "@tbl-data did not resolve to a number: {body}"
     );
 }
@@ -173,14 +198,14 @@ fn table_caption_is_numbered_folded_and_referenceable() {
 fn standalone_image_becomes_a_numbered_figure() {
     let doc = render_document("![Scree plot](scree.png){#fig-scree}\n");
     let h = &doc.blocks[0].html;
-    assert!(h.starts_with("<figure"), "got: {h}");
-    assert!(h.contains("id=\"fig-scree\""), "got: {h}");
+    assert!(leading_tag_is(h, "figure", &[]), "got: {h}");
+    assert!(has_tag(h, "*", &[("id", "fig-scree")]), "got: {h}");
     // Centred unconditionally: `fig-align=` was cut on 2026-08-09 (see `emit_figure`).
     assert!(
-        h.contains("class=\"tali-figure tali-figure-center\""),
+        has_tag(h, "*", &[("class", "tali-figure tali-figure-center")]),
         "got: {h}"
     );
-    assert!(h.contains("<img src=\"scree.png\""), "got: {h}");
+    assert!(has_tag(h, "img", &[("src", "scree.png")]), "got: {h}");
     assert!(
         h.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;1</span>: Scree plot</figcaption>"),
         "got: {h}"
@@ -211,16 +236,21 @@ fn only_a_fig_label_makes_a_numbered_figure_and_its_image_is_not_read_twice() {
         "an image with alt text and no label became a figure: {cat}"
     );
     assert!(
-        cat.contains("alt=\"A grey cat asleep on a keyboard.\""),
+        has_tag(cat, "*", &[("alt", "A grey cat asleep on a keyboard.")]),
         "an unlabelled image keeps its alt: {cat}"
     );
     let fig = &doc.blocks[1].html;
     assert!(
-        fig.contains("<span class=\"tali-caption-label\">Figure&nbsp;1</span>: Loss falls"),
+        has_element(
+            fig,
+            "span",
+            &[("class", "tali-caption-label")],
+            "Figure&nbsp;1</span>: Loss falls"
+        ),
         "the unlabelled image burned a number, shifting @fig-loss: {fig}"
     );
     assert!(
-        fig.contains("alt=\"\"") && !fig.contains("alt=\"Loss falls"),
+        has_tag(fig, "*", &[("alt", "")]) && !fig.contains("alt=\"Loss falls"),
         "the figure's image repeats its caption as alt, so it is read twice: {fig}"
     );
     let all: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
@@ -246,7 +276,7 @@ fn a_captionless_figure_has_no_dangling_colon_and_alt_keeps_its_line_breaks() {
     let inline = render_document("A bare image: ![a small\nfit](f.png) in a sentence.\n");
     let h = &inline.blocks[0].html;
     assert!(
-        h.contains("alt=\"a small fit\""),
+        has_tag(h, "*", &[("alt", "a small fit")]),
         "a line break in alt text must read as a space: {h}"
     );
 }
@@ -258,7 +288,7 @@ fn a_captionless_figure_has_no_dangling_colon_and_alt_keeps_its_line_breaks() {
 fn a_figure_keeps_its_images_title() {
     let doc = render_document("![A loss curve.](loss.png \"Hover text\"){#fig-t}\n");
     let h = &doc.blocks[0].html;
-    assert!(h.contains("title=\"Hover text\""), "{h}");
+    assert!(has_tag(h, "*", &[("title", "Hover text")]), "{h}");
 }
 
 /// `width=`, `height=` and `dark=` on a figure were cut on 2026-12-04 at zero use: none is
@@ -269,7 +299,7 @@ fn a_figure_reads_no_width_height_or_dark() {
         "![A model fit.](fit.png){#fig-fit dark=\"fit-dark.png\" width=60% height=\"40%\"}\n",
     );
     let h = &doc.blocks[0].html;
-    assert_eq!(h.matches("<img").count(), 1, "{h}");
+    assert_eq!(count_tags(h, "img", &[]), 1, "{h}");
     assert!(!h.contains("fit-dark.png") && !h.contains("style="), "{h}");
 }
 
@@ -277,8 +307,8 @@ fn a_figure_reads_no_width_height_or_dark() {
 fn inline_image_in_a_sentence_stays_inline() {
     let doc = render_document("See ![logo](l.png) for the mark.\n");
     let h = &doc.blocks[0].html;
-    assert!(h.starts_with("<p "), "got: {h}");
-    assert!(h.contains("<img src=\"l.png\""), "got: {h}");
+    assert!(leading_tag_is(h, "p", &[]), "got: {h}");
+    assert!(has_tag(h, "img", &[("src", "l.png")]), "got: {h}");
     assert!(
         !h.contains("<figure"),
         "a non-standalone image must not become a figure: {h}"
@@ -319,8 +349,12 @@ fn a_duplicate_cross_reference_label_warning_is_located() {
         doc.xref_numbers
     );
     assert!(
-        doc.body_html()
-            .contains("<a href=\"#fig-dup\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        has_element(
+            &doc.body_html(),
+            "a",
+            &[("href", "#fig-dup"), ("class", "tali-xref")],
+            "Figure&nbsp;1</a>"
+        ),
         "@fig-dup must resolve to the first Figure 1: {}",
         doc.body_html()
     );
@@ -337,7 +371,12 @@ fn a_caption_number_is_upright_inside_an_italic_caption() {
         "fg",
     );
     assert!(
-        page.contains("<span class=\"tali-caption-label\">Figure&nbsp;1</span>: A river at dusk"),
+        has_element(
+            &page,
+            "span",
+            &[("class", "tali-caption-label")],
+            "Figure&nbsp;1</span>: A river at dusk"
+        ),
         "the label is a span and the author's sentence is not inside it: {page}"
     );
     // The caption is prose: serif, italic, and NOT uppercased by the label beside it.

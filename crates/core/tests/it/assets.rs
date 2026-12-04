@@ -1,6 +1,6 @@
 //! The bundled stylesheets, the shipped SVGs and the corpus's 3D scene helper.
 
-use crate::support::repo_root;
+use crate::support::{has_tag, repo_root};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -56,7 +56,7 @@ fn the_escape_class_renders_as_a_plain_block_and_is_known_vocabulary() {
     let body = doc.body_html();
 
     assert!(
-        body.contains("class=\"column-page\""),
+        has_tag(&body, "*", &[("class", "column-page")]),
         "`::: {{.column-page}}` must emit a block carrying that class: {body}"
     );
     assert!(

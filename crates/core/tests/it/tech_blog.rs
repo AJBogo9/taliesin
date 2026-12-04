@@ -12,7 +12,7 @@
 //! feature gaps; every one of those gaps has since been closed, so only the
 //! locked-in surface remains.
 
-use crate::support::{RenderPage, corpus_dir};
+use crate::support::{RenderPage, corpus_dir, count_tags, find_tag, has_element, has_tag};
 use std::fs;
 use taliesin_core::{Site, render_document_scoped_with_site};
 
@@ -74,7 +74,7 @@ fn tech_blog_posts_render_leak_free() {
 fn math_renders_inline_display_and_align() {
     let html = render_post("tech-blog/posts/em-algorithm/index.tmd");
     assert!(
-        html.contains("class=\"katex\""),
+        has_tag(&html, "*", &[("class", "katex")]),
         "no inline KaTeX spans rendered"
     );
     assert!(
@@ -83,7 +83,7 @@ fn math_renders_inline_display_and_align() {
     );
     // sanity: this post is math-dense, so there should be many spans
     assert!(
-        html.matches("class=\"katex\"").count() > 20,
+        count_tags(&html, "*", &[("class", "katex")]) > 20,
         "far fewer KaTeX spans than expected"
     );
 }
@@ -95,7 +95,7 @@ fn callout_renders_with_title_and_body() {
     let html = render_post("tech-blog/posts/em-algorithm/index.tmd");
     assert!(html.contains("callout-note"), "callout-note class missing");
     assert!(
-        html.contains("class=\"callout-title\""),
+        has_tag(&html, "*", &[("class", "callout-title")]),
         "callout title missing"
     );
     assert!(
@@ -103,7 +103,7 @@ fn callout_renders_with_title_and_body() {
         "callout title text missing"
     );
     assert!(
-        html.contains("class=\"callout-body\""),
+        has_tag(&html, "*", &[("class", "callout-body")]),
         "callout body missing"
     );
 }
@@ -114,15 +114,15 @@ fn callout_renders_with_title_and_body() {
 fn citations_resolve_and_emit_references_section() {
     let html = render_post("tech-blog/posts/em-algorithm/index.tmd");
     assert!(
-        html.contains("href=\"#ref-bishop2006pattern\""),
+        has_tag(&html, "*", &[("href", "#ref-bishop2006pattern")]),
         "citation did not become an anchor to the reference"
     );
     assert!(
-        html.contains("<h2>References</h2>"),
+        has_element(&html, "h2", &[], "References</h2>"),
         "References section not generated"
     );
     assert!(
-        html.contains("id=\"ref-bishop2006pattern\"") && html.contains("csl-entry"),
+        has_tag(&html, "*", &[("id", "ref-bishop2006pattern")]) && html.contains("csl-entry"),
         "CSL reference entry missing"
     );
 }
@@ -151,16 +151,21 @@ fn callout_collapse_renders_as_details() {
 fn code_fold_wraps_listing_in_details() {
     let html = render_post("tech-blog/posts/pca-geometry/index.tmd");
     assert!(
-        html.contains("class=\"tali-code-fold\""),
+        has_tag(&html, "*", &[("class", "tali-code-fold")]),
         "code-fold did not produce a <details>"
     );
     assert!(
-        html.contains("<summary>How the data was generated</summary>"),
+        has_element(
+            &html,
+            "summary",
+            &[],
+            "How the data was generated</summary>"
+        ),
         "code-summary label missing from folded code"
     );
     // the folded listing still carries its block id (click-to-source intact)
     assert!(
-        html.contains("<details data-block-id="),
+        has_tag(&html, "details", &[("data-block-id", "*")]),
         "folded code lost its block data attributes"
     );
 }
@@ -170,12 +175,12 @@ fn code_fold_wraps_listing_in_details() {
 fn code_fold_defaults_to_code_label() {
     let html = render_post("tech-blog/posts/em-algorithm/index.tmd");
     assert!(
-        html.contains("class=\"tali-code-fold\""),
+        has_tag(&html, "*", &[("class", "tali-code-fold")]),
         "code-fold did not produce a <details>"
     );
     assert!(
         // The fallback label is a plain <summary>, exactly like an authored `code-summary:`.
-        html.contains("<summary>Code</summary>"),
+        has_element(&html, "summary", &[], "Code</summary>"),
         "default code-fold label missing"
     );
 }
@@ -187,11 +192,11 @@ fn code_fold_defaults_to_code_label() {
 fn js_cells_render_as_live_placeholders() {
     let html = render_post("tech-blog/posts/fourier-transform/index.tmd");
     assert!(
-        html.contains("class=\"cell tali-js-cell\""),
+        has_tag(&html, "*", &[("class", "cell tali-js-cell")]),
         "js cell not emitted as a live placeholder"
     );
     assert!(
-        html.contains("<script type=\"application/tali-js\""),
+        has_tag(&html, "script", &[("type", "application/tali-js")]),
         "js cell missing its tali-js script"
     );
     assert!(
@@ -265,11 +270,11 @@ fn js_page_ships_libs_when_cells_present() {
 fn fourier_audio_players_render_live() {
     let html = render_post("tech-blog/posts/fourier-transform/index.tmd");
     assert!(
-        html.contains("<audio controls"),
+        has_tag(&html, "audio", &[("controls", "*")]),
         "audio players not passed through"
     );
     assert!(
-        html.contains("src=\"chord.wav\""),
+        has_tag(&html, "*", &[("src", "chord.wav")]),
         "audio source reference missing"
     );
     assert!(!html.contains("&lt;audio"), "audio markup was escaped");
@@ -281,12 +286,17 @@ fn fourier_audio_players_render_live() {
 fn equation_crossref_resolves_to_number() {
     let html = render_post("tech-blog/posts/fourier-transform/index.tmd");
     assert!(
-        html.contains("id=\"eq-dft\""),
+        has_tag(&html, "*", &[("id", "eq-dft")]),
         "labelled equation id missing"
     );
     assert!(!html.contains("{#eq-dft}"), "equation label leaked as text");
     assert!(
-        html.contains("<a href=\"#eq-dft\" class=\"tali-xref\">Equation&nbsp;1</a>"),
+        has_element(
+            &html,
+            "a",
+            &[("href", "#eq-dft"), ("class", "tali-xref")],
+            "Equation&nbsp;1</a>"
+        ),
         "@eq-dft did not resolve to a numbered Equation link"
     );
 }
@@ -304,18 +314,21 @@ fn listing_frontmatter_emits_post_cards() {
     // rule selector, so a `contains("tali-listing-grid")` would pass vacuously off the CSS.
     let blog = site.render_page("blog.tmd").expect("blog renders");
     assert!(
-        blog.contains("class=\"tali-listing tali-listing-default\"")
-            && !blog.contains("class=\"tali-listing tali-listing-grid\""),
+        has_tag(
+            &blog,
+            "*",
+            &[("class", "tali-listing tali-listing-default")]
+        ) && !blog.contains("class=\"tali-listing tali-listing-grid\""),
         "blog: reading-first list layout not emitted"
     );
-    let card_count = blog.matches("class=\"tali-card\"").count();
+    let card_count = count_tags(&blog, "*", &[("class", "tali-card")]);
     assert!(
         card_count >= 5,
         "blog: expected a card per post, got {card_count}"
     );
     // Cards link to the built `.html`, show a card title, and a category badge.
     assert!(
-        blog.contains("href=\"posts/em-algorithm/index.html\""),
+        has_tag(&blog, "*", &[("href", "posts/em-algorithm/index.html")]),
         "blog: post card link not rewritten to .html"
     );
     assert!(blog.contains("tali-card-title"), "blog: card has no title");
@@ -333,8 +346,13 @@ fn listing_frontmatter_emits_post_cards() {
     // Grid card <img> carries the post's front-matter `image-alt:` (a11y), not an
     // empty alt: every tech-blog post supplies one.
     assert!(
-        blog.contains(
-            "alt=\"Visualisation of the EM-algorithm fitting two Gaussian distributions to unlabelled data\""
+        has_tag(
+            &blog,
+            "*",
+            &[(
+                "alt",
+                "Visualisation of the EM-algorithm fitting two Gaussian distributions to unlabelled data"
+            )]
         ),
         "blog: card image-alt not emitted from post front matter"
     );
@@ -434,7 +452,7 @@ fn blog_nav_prefetch_stack_stays_dropped() {
     // The site-level `description:` is the single source of truth for the meta description.
     let home = site.render_page("index.tmd").expect("home renders");
     assert_eq!(
-        home.matches("name=\"description\"").count(),
+        count_tags(&home, "*", &[("name", "description")]),
         1,
         "homepage must carry exactly one <meta description>"
     );
@@ -448,14 +466,22 @@ fn site_favicon_link_is_emitted_depth_relative() {
     let site = Site::discover(&corpus_dir().join("tech-blog"));
     let home = site.render_page("index.tmd").expect("home renders");
     assert!(
-        home.contains(r#"<link rel="icon" type="image/svg+xml" href="bell-curve.svg" />"#),
+        has_tag(
+            &home,
+            "link",
+            &[
+                ("rel", "icon"),
+                ("type", "image/svg+xml"),
+                ("href", "bell-curve.svg")
+            ]
+        ),
         "root page favicon link missing/!depth-relative"
     );
     let post = site
         .render_page("posts/em-algorithm/index.tmd")
         .expect("post renders");
     assert!(
-        post.contains(r#"href="../../bell-curve.svg""#),
+        has_tag(&post, "*", &[("href", "../../bell-curve.svg")]),
         "post favicon link not resolved relative to its depth"
     );
 }
@@ -480,8 +506,14 @@ fn site_logo_is_the_navbar_brand_image_depth_relative() {
         .render_page("posts/em-algorithm/index.tmd")
         .expect("post renders");
     assert!(
-        post.contains(
-            "<img class=\"tali-brand-logo\" src=\"../../logo.svg\" alt=\"Andreas Bogossian\" />"
+        has_tag(
+            &post,
+            "img",
+            &[
+                ("class", "tali-brand-logo"),
+                ("src", "../../logo.svg"),
+                ("alt", "Andreas Bogossian")
+            ]
         ),
         "post logo not resolved relative to its depth"
     );
@@ -495,7 +527,7 @@ fn site_404_page_is_self_contained_with_absolute_links() {
     let site = Site::discover(&corpus_dir().join("tech-blog"));
     let page = site.render_404_page();
     assert!(
-        page.contains("<!doctype") || page.contains("<html"),
+        page.contains("<!doctype") || has_tag(&page, "html", &[]),
         "not a full page"
     );
     assert!(
@@ -530,17 +562,33 @@ fn site_404_page_links_the_shared_bundle_in_a_build() {
         font_preload: "/_assets/literata-latin-wght-normal.dddd.woff2",
     });
     assert!(
-        page.contains(
-            r#"<link rel="preload" as="font" type="font/woff2" href="/_assets/literata-latin-wght-normal.dddd.woff2" crossorigin>"#
+        has_tag(
+            &page,
+            "link",
+            &[
+                ("rel", "preload"),
+                ("as", "font"),
+                ("type", "font/woff2"),
+                ("href", "/_assets/literata-latin-wght-normal.dddd.woff2"),
+                ("crossorigin", "*")
+            ]
         ),
         "the body face is preloaded ahead of the sheet that would otherwise discover it"
     );
     assert!(
-        page.contains(r#"<link rel="stylesheet" href="/_assets/app.aaaa.css">"#),
+        has_tag(
+            &page,
+            "link",
+            &[("rel", "stylesheet"), ("href", "/_assets/app.aaaa.css")]
+        ),
         "the framework CSS is linked, not inlined"
     );
     assert!(
-        page.contains(r#"<script src="/_assets/app.cccc.js" defer></script>"#),
+        has_tag(
+            &page,
+            "script",
+            &[("src", "/_assets/app.cccc.js"), ("defer", "*")]
+        ),
         "the enhancers are linked, not inlined"
     );
     // The page's own scoped style stays inline, so the layout survives even where the
@@ -567,14 +615,18 @@ fn every_js_cell_has_matching_target_and_script() {
         "tech-blog/posts/pca-geometry/index.tmd",
     ] {
         let html = render_post(post);
-        let cells = html.matches("class=\"cell tali-js-cell\"").count();
-        let scripts = html.matches("<script type=\"application/tali-js\"").count();
+        let cells = count_tags(&html, "*", &[("class", "cell tali-js-cell")]);
+        let scripts = count_tags(&html, "script", &[("type", "application/tali-js")]);
         assert!(cells > 0, "{post}: no live js cells emitted");
         assert_eq!(cells, scripts, "{post}: cell/script count mismatch");
         // every target div id is the data-target of a tali-js script
         for id in js_target_ids(&html) {
             assert!(
-                html.contains(&format!("data-target=\"tali-js-{id}\"")),
+                has_tag(
+                    &html,
+                    "script",
+                    &[("data-target", format!("tali-js-{id}").as_str())]
+                ),
                 "{post}: tali-js-{id} has no matching script"
             );
         }
@@ -590,11 +642,16 @@ fn computed_output_crossrefs_resolve() {
     // figure is a real <figure> anchor.
     let f = render_post("tech-blog/posts/fourier-transform/index.tmd");
     assert!(
-        f.contains("<a href=\"#fig-components\" class=\"tali-xref\">Figure&nbsp;1</a>"),
+        has_element(
+            &f,
+            "a",
+            &[("href", "#fig-components"), ("class", "tali-xref")],
+            "Figure&nbsp;1</a>"
+        ),
         "@fig-components did not resolve to a numbered link"
     );
     assert!(
-        f.contains("id=\"fig-winding\""),
+        has_tag(&f, "*", &[("id", "fig-winding")]),
         "labelled js-cell figure anchor missing"
     );
 
@@ -602,25 +659,41 @@ fn computed_output_crossrefs_resolve() {
     // resolve to numbered, anchored targets at render time.
     let p = render_post("tech-blog/posts/pca-geometry/index.tmd");
     assert!(
-        p.contains("id=\"fig-3d-pca\""),
+        has_tag(&p, "*", &[("id", "fig-3d-pca")]),
         "js-cell figure anchor missing"
     );
     assert!(
-        p.contains("<a href=\"#fig-3d-pca\" class=\"tali-xref\">Figure&nbsp;"),
+        has_element(
+            &p,
+            "a",
+            &[("href", "#fig-3d-pca"), ("class", "tali-xref")],
+            "Figure&nbsp;"
+        ),
         "@fig-3d-pca did not resolve to a numbered link"
     );
     assert!(
-        p.contains("class=\"tali-listing\"") && p.contains("id=\"lst-data-generation\""),
+        has_tag(&p, "*", &[("class", "tali-listing")])
+            && has_tag(&p, "*", &[("id", "lst-data-generation")]),
         "code listing anchor missing"
     );
     assert!(
-        p.contains("<a href=\"#lst-data-generation\" class=\"tali-xref\">Listing&nbsp;1</a>"),
+        has_element(
+            &p,
+            "a",
+            &[("href", "#lst-data-generation"), ("class", "tali-xref")],
+            "Listing&nbsp;1</a>"
+        ),
         "@lst-data-generation did not resolve to a numbered Listing link"
     );
     // a Python matplotlib figure still resolves to a number (its anchor appears
     // once executed — verified live in serve, not here).
     assert!(
-        p.contains("<a href=\"#fig-cov\" class=\"tali-xref\">Figure&nbsp;"),
+        has_element(
+            &p,
+            "a",
+            &[("href", "#fig-cov"), ("class", "tali-xref")],
+            "Figure&nbsp;"
+        ),
         "@fig-cov did not resolve to a numbered link"
     );
 }
@@ -640,11 +713,11 @@ fn post_pages_link_back_to_their_listing() {
         .render_page("posts/em-algorithm/index.tmd")
         .expect("post renders");
     assert!(
-        post.contains("<nav class=\"tali-listing-backnav\""),
+        has_tag(&post, "nav", &[("class", "tali-listing-backnav")]),
         "post: no back-to-listing link rendered"
     );
     assert!(
-        post.contains("href=\"../../blog.html\""),
+        has_tag(&post, "*", &[("href", "../../blog.html")]),
         "post: backlink not resolved to the Blog listing at the right depth"
     );
     assert!(
@@ -662,11 +735,11 @@ fn post_pages_link_back_to_their_listing() {
         .render_page("projects/iphone-premium-analysis/index.tmd")
         .expect("project renders");
     assert!(
-        project.contains("<nav class=\"tali-listing-backnav\""),
+        has_tag(&project, "nav", &[("class", "tali-listing-backnav")]),
         "project: sole owner (the Projects page) should render a backlink"
     );
     assert!(
-        project.contains("href=\"../../projects.html\""),
+        has_tag(&project, "*", &[("href", "../../projects.html")]),
         "project: backlink not resolved to the Projects listing at the right depth"
     );
     assert!(
@@ -763,15 +836,31 @@ fn seo_and_llm_artifacts_are_generated_for_the_blog() {
         .render_page("posts/em-algorithm/index.tmd")
         .expect("post renders");
     assert!(
-        post.contains(
-            r#"<meta property="og:url" content="https://andreasbogossian.com/posts/em-algorithm/">"#
+        has_tag(
+            &post,
+            "meta",
+            &[
+                ("property", "og:url"),
+                (
+                    "content",
+                    "https://andreasbogossian.com/posts/em-algorithm/"
+                )
+            ]
         ),
         "the post's own canonical og:url: {post}"
     );
     assert!(
-        post.contains(&format!(
-            r#"<meta property="og:image" content="{base}/posts/em-algorithm/thumbnail.webp">"#
-        )),
+        has_tag(
+            &post,
+            "meta",
+            &[
+                ("property", "og:image"),
+                (
+                    "content",
+                    format!("{base}/posts/em-algorithm/thumbnail.webp").as_str()
+                )
+            ]
+        ),
         "og:image is the post's own front-matter image:"
     );
     let home = site.render_page("index.tmd").expect("home renders");
@@ -779,7 +868,7 @@ fn seo_and_llm_artifacts_are_generated_for_the_blog() {
     // Footer feed link honored (url: is set).
     let blog = site.render_page("blog.tmd").expect("blog renders");
     assert!(
-        blog.contains("href=\"blog.xml\""),
+        has_tag(&blog, "*", &[("href", "blog.xml")]),
         "footer feed link honored"
     );
 
@@ -808,7 +897,8 @@ fn page_titles_carry_the_site_name_suffix() {
     let site_name = "Andreas Bogossian";
     let title_of = |rel: &str| -> String {
         let html = site.render_page(rel).expect("renders");
-        let start = html.find("<title>").expect("has <title>") + "<title>".len();
+        let title = find_tag(&html, "title", &[]).expect("has <title>");
+        let start = title.at + title.text.len();
         let end = start + html[start..].find("</title>").expect("has </title>");
         html[start..end].to_string()
     };

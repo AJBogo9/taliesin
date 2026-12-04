@@ -244,10 +244,10 @@ fn a_lone_carriage_return_does_not_break_ids_slugs_or_sourcepos() {
     let heading = doc
         .blocks
         .iter()
-        .find(|b| b.html.contains("<h2"))
+        .find(|b| has_tag(&b.html, "h2", &[]))
         .expect("the heading rendered");
     assert!(
-        heading.html.contains("id=\"a-heading\""),
+        has_tag(&heading.html, "*", &[("id", "a-heading")]),
         "the heading slug came from the wrong source line: {}",
         heading.html
     );
@@ -314,7 +314,7 @@ fn every_block_in_every_real_document_has_exactly_one_root() {
                 b.sourcepos,
                 b.html.chars().take(160).collect::<String>()
             );
-            if !b.html.contains(&format!("data-block-id=\"{}\"", b.id)) {
+            if !has_tag(&b.html, "*", &[("data-block-id", b.id.as_str())]) {
                 // Nothing in the DOM claims this block's id, so an op aimed at it cannot land
                 // on an element: `diff::needs_remount` re-mounts the page for one instead.
                 // `emit_html_block` documents the only shapes this is allowed to be:
@@ -404,7 +404,7 @@ fn a_multi_root_construct_round_trips_through_a_live_swap() {
         "the swapped-in html: {updated}"
     );
     assert!(
-        updated.contains("max=\"0.75\""),
+        has_tag(updated, "*", &[("max", "0.75")]),
         "the edit must be in the swapped html: {updated}"
     );
     assert_eq!(
