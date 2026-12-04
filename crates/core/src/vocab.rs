@@ -18,7 +18,7 @@
 //! div classes (an open vocabulary), div attributes (`width` is not offered), cell languages
 //! and math commands.
 
-use crate::frontmatter::{EXECUTE_KEYS, KNOWN_KEYS, LISTING_KEYS};
+use crate::frontmatter::{KNOWN_KEYS, LISTING_KEYS};
 
 pub use crate::math_vocab::MathCommand;
 
@@ -226,10 +226,10 @@ pub fn xref_prefixes() -> &'static [Named] {
 
 /// The nested front-matter blocks whose children have their own vocabulary, as `(parent,
 /// keys)`.
-const NESTED: &[(&str, Vocab)] = &[("execute", EXECUTE_KEYS), ("listing", LISTING_KEYS)];
+const NESTED: &[(&str, Vocab)] = &[("listing", LISTING_KEYS)];
 
 /// The front-matter keys offered at the top level (`parent` is `None`) or inside a nested
-/// block (`"execute"`, `"listing"`), or `None` for a parent with no vocabulary.
+/// block (`"listing"`), or `None` for a parent with no vocabulary.
 ///
 /// Every known key is offered. There was an exclusion here until 2026-08-20, for the one key
 /// taliesin recognized but ignored (`csl:`) -- completing it would have been the tool
@@ -245,8 +245,7 @@ pub fn frontmatter_keys(parent: Option<&str>) -> Option<Vec<Named>> {
     }
 }
 
-/// The top-level keys whose immediate children have their own vocabulary (`execute`,
-/// `listing`).
+/// The top-level keys whose immediate children have their own vocabulary (`listing`).
 pub fn nested_parents() -> impl Iterator<Item = &'static str> {
     NESTED.iter().map(|(k, _)| *k)
 }
@@ -256,7 +255,7 @@ pub(crate) const ON_OFF: &[Named] = &[("true", "Turn it on."), ("false", "Turn i
 
 /// The closed value set of front-matter key `key`, or `&[]` when its value is free. A key is
 /// matched by name at any depth, which is sound because each name occurs once across the
-/// front-matter tables: `cache` only under `execute:`, `type` only under `listing:`.
+/// front-matter tables: `type` only under `listing:`.
 pub fn frontmatter_values(key: &str) -> &'static [Named] {
     std::iter::once(KNOWN_KEYS)
         .chain(NESTED.iter().map(|(_, keys)| *keys))
@@ -341,7 +340,7 @@ mod tests {
     #[test]
     fn every_nested_parent_is_an_offered_key() {
         let parents: Vec<&str> = nested_parents().collect();
-        assert_eq!(parents, ["execute", "listing"]);
+        assert_eq!(parents, ["listing"]);
         for p in parents {
             assert!(
                 KNOWN_KEYS.contains(&p),

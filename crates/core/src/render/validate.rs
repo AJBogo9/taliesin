@@ -26,14 +26,6 @@ pub(crate) const CELL_OPTION_KEYS: Vocab = Vocab(&[
         ("true", "Show the cell's source."),
         ("false", "Hide the cell's source."),
     ]),
-    Term::new(
-        "cache",
-        "Persist the cell's output in `_freeze/` (no effect on a `{js}` cell).",
-    )
-    .with_values(&[
-        ("true", "Persist the output in `_freeze/`."),
-        ("false", "Never persist this cell's output."),
-    ]),
     Term::new("label", "Cross-reference id (for example `fig-scree`)."),
     Term::new("fig-cap", "Figure caption."),
     Term::new("lst-cap", "Listing (code) caption."),
@@ -62,7 +54,6 @@ const CLIENT_ONLY: &[&str] = &["name", "viewof", "input"];
 /// arms read no option for a non-kernel language. (`echo` on a listing is inert in every
 /// language, and a client table cell never runs, so each has its own reason in
 /// `inert_option_message`.)
-/// `cache` has a rule of its own: it keys `_freeze/`, which only a cell a kernel runs reaches.
 const NOT_ON_CLIENT: &[&str] = &["echo"];
 
 /// The label prefixes the cell-role test in `render_internal` reads. Any other `label:`
@@ -70,15 +61,12 @@ const NOT_ON_CLIENT: &[&str] = &["echo"];
 /// only these after `#| label:`.
 pub const NUMBERED_LABEL_PREFIXES: &[&str] = &["fig-", "lst-", "tbl-"];
 
-/// Whether known option `key` can act on a `{lang}` cell: false for `cache` on a cell no
-/// kernel runs, a `CLIENT_ONLY` key off a client language and a `NOT_ON_CLIENT` key on one.
+/// Whether known option `key` can act on a `{lang}` cell: false for a `CLIENT_ONLY` key off
+/// a client language and a `NOT_ON_CLIENT` key on one.
 /// The language half of `inert_option_message`, and what completion offers a cell by, so
 /// the offer and the warning cannot disagree. The role half (`echo` on a listing) stays in
 /// the lint: the role is not known while the key is being typed.
 pub fn option_acts_on_language(key: &str, lang: &str) -> bool {
-    if key == "cache" {
-        return super::executes_to_kernel(lang);
-    }
     let inert = if super::is_client_lang(lang) {
         NOT_ON_CLIENT
     } else {
@@ -220,9 +208,7 @@ fn inert_option_message(
         }
     }
     if !option_acts_on_language(key, lang) {
-        let why = if key == "cache" {
-            "only a kernel cell's output is kept in `_freeze/`".to_string()
-        } else if !client {
+        let why = if !client {
             "it is a `{js}` cell option".to_string()
         } else {
             format!("a running `{{{lang}}}` cell never shows its source")
@@ -385,7 +371,7 @@ mod tests {
 
     #[test]
     fn recognized_cell_options_are_silent() {
-        let py = "#| echo: false\n#| cache: false\n#| label: fig-x\n\
+        let py = "#| echo: false\n#| label: fig-x\n\
                   #| fig-cap: A\n#| code-fold: true\n#| code-summary: S\n";
         assert!(
             validate_cell_options(py, "python", None, 1, None).is_empty(),
@@ -403,14 +389,13 @@ mod tests {
         );
     }
 
-    /// `echo` and `cache` are never read for a client-language cell: the Figure and Table
-    /// arms read no option for a non-kernel language, the plain arm hands the source to
-    /// the browser before the echo check, and `cache` keys `_freeze/`, which only a kernel
-    /// cell reaches.
+    /// `echo` is never read for a client-language cell: the Figure and Table arms read no
+    /// option for a non-kernel language, and the plain arm hands the source to the browser
+    /// before the echo check.
     #[test]
-    fn echo_and_cache_on_a_client_cell_warn_located() {
+    fn echo_on_a_client_cell_warns_located() {
         let w = validate_cell_options(
-            "//| echo: false\n//| cache: false\nlet x = 1;\n",
+            "//| echo: false\nlet x = 1;\n",
             "js",
             None,
             10,
@@ -424,11 +409,6 @@ mod tests {
                     "`echo` has no effect on a `{js}` cell: a running `{js}` cell never shows \
                      its source",
                     Some(11)
-                ),
-                (
-                    "`cache` has no effect on a `{js}` cell: only a kernel cell's output is \
-                     kept in `_freeze/`",
-                    Some(12)
                 ),
             ]
         );
@@ -534,10 +514,9 @@ mod tests {
                 .filter(|k| !option_acts_on_language(k, lang))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(inert("js"), ["echo", "cache"]);
+        assert_eq!(inert("js"), ["echo"]);
         assert_eq!(inert("python"), ["name", "viewof", "input"]);
-        // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
-        assert_eq!(inert("bash"), ["cache", "name", "viewof", "input"]);
+        assert_eq!(inert("bash"), ["name", "viewof", "input"]);
         for lang in ["js", "python", "bash"] {
             for key in CELL_OPTION_KEYS.names() {
                 let value = if key == "label" { "fig-a" } else { "x" };
@@ -604,7 +583,7 @@ mod tests {
 
         // Each later line is reported, and each names the first line, not the one before it.
         let w = validate_cell_options(
-            "#| echo: false\n#| cache: false\n#| echo: true\n#| echo: false\n",
+            "#| echo: false\n#| code-fold: true\n#| echo: true\n#| echo: false\n",
             "python",
             None,
             1,

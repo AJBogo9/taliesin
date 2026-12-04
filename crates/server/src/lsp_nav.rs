@@ -497,10 +497,10 @@ mod tests {
             }
         );
         assert_eq!(
-            classify_target("---\nexecute:\n  echo: true\n---\n", 2, 3),
+            classify_target("---\nlisting:\n  echo: true\n---\n", 2, 3),
             Target::FrontmatterKey {
                 key: "echo".to_string(),
-                parent: Some("execute".to_string()),
+                parent: Some("listing".to_string()),
                 start: 2,
                 end: 6
             }
@@ -660,12 +660,12 @@ mod tests {
             // The span starts at the indent, not at the key, so both indent columns are inside it.
             Walk {
                 what: "nested front-matter key under a recognized parent",
-                text: "---\nexecute:\n  echo: true\n---\n",
+                text: "---\nlisting:\n  echo: true\n---\n",
                 line: 2,
                 span: Some((2, 6)),
                 expect: Target::FrontmatterKey {
                     key: "echo".to_string(),
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                     start: 2,
                     end: 6,
                 },
@@ -834,12 +834,12 @@ mod tests {
             // look-back must step over it, and both indents must be measured, not divided.
             Walk {
                 what: "nested key with a sibling above it",
-                text: "---\nexecute:\n  echo: true\n  ca: 1\n---\n",
+                text: "---\nlisting:\n  echo: true\n  ca: 1\n---\n",
                 line: 3,
                 span: Some((2, 4)),
                 expect: Target::FrontmatterKey {
                     key: "ca".to_string(),
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                     start: 2,
                     end: 4,
                 },

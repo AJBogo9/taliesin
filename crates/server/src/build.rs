@@ -3816,7 +3816,6 @@ mod build_diag_tests {
                 figure: None,
                 table: None,
                 echo: true,
-                cache: true,
                 js: JsOpts::default(),
             })
         };

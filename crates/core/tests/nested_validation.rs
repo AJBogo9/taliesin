@@ -13,7 +13,7 @@ fn typos_doc_warns_exactly_on_each_unknown_key() {
     let msgs: Vec<&str> = doc.warnings.iter().map(|w| w.message.as_str()).collect();
 
     let expected = [
-        "unknown execute key `cach` (did you mean `cache`?)",
+        "unknown front-matter key `descripton` (did you mean `description`?)",
         "unknown listing key `max-itemz` (did you mean `max-items`?)",
         "unknown callout kind `warnign` (did you mean `warning`?)",
         "unknown cell option `labl` (did you mean `label`?)",

@@ -175,9 +175,6 @@ struct CellRef {
     figure: Option<CellFigure>,
     /// When set, the cell's executed `<table>` gets a numbered caption + `#tbl-` id.
     table: Option<CellTable>,
-    /// `#| cache: false`: never restore from / persist to the disk cache; always
-    /// re-executes (the escape hatch for non-deterministic cells).
-    cache: bool,
     /// Where this cell's output goes once it has run.
     out: OutTarget,
 }
@@ -647,7 +644,6 @@ impl Executor {
                         source_file: cell_block.source_file.clone(),
                         figure: c.figure.clone(),
                         table: c.table.clone(),
-                        cache: c.cache,
                         out,
                     });
                 }
@@ -752,20 +748,18 @@ impl Executor {
             state.ran.clear();
         }
 
-        // A cell is "known" (restorable without running) when its output is on disk
-        // and it isn't opted out (`#| cache: false` always re-executes). A forced
-        // re-run (Restart kernel) treats everything as unknown.
+        // A cell is "known" (restorable without running) when its output is on disk. A
+        // forced re-run (Restart kernel) treats everything as unknown.
         let force = self.force_next;
         let known = |i: usize| {
             !force
-                && cells[i].cache
                 && self
                     .freeze
                     .get(&hashes[i])
                     .is_some()
         };
         let ran: Vec<String> = self.state.ran.iter().map(|r| r.hash.clone()).collect();
-        let (shared, run_end) = plan(&ran, &hashes, known, |i| cells[i].cache);
+        let (shared, run_end) = plan(&ran, &hashes, known);
 
         // Per-cell states from the zones `plan()` just computed (pure observation —
         // doesn't change what runs or caches). The warm prefix `[0, shared)` and the
@@ -876,7 +870,7 @@ impl Executor {
                     // as source above this block either way, and its `error` cell-state
                     // still honestly signals it did not run fresh. (`tali-error` => styled
                     // as an error AND uncacheable, so the diagnostic is never persisted.)
-                    let cached = if !force && cell.cache {
+                    let cached = if !force {
                         self.freeze
                             .get(&hashes[i])
                             .map(str::to_string)
@@ -966,30 +960,18 @@ impl Executor {
             }
         }
 
-        // Persist freshly executed, cacheable, non-error outputs (only ones a live
-        // kernel actually produced). Errors and `cache: false` cells are never
-        // stored, so a transient failure or a nondeterministic cell never sticks.
+        // Persist freshly executed, non-error outputs (only ones a live kernel actually
+        // produced). Errors are never stored, so a transient failure never sticks.
         //
-        // Nor is anything DOWNSTREAM of a `cache: false` cell. The cumulative key folds in
-        // that cell's *code*, never its value, so an entry written below it asserts "this
-        // output follows from this upstream code" about the one cell in the document whose
-        // whole point is that it does not. Those entries were already false when written;
-        // `plan` extending the run to the document end only masked them at runtime, for
-        // exactly as long as the directive was there to read. Delete the line — no code
-        // change, so no key changes — and the mask lifted while the lie stayed: the
-        // upstream cell re-ran (it had never been persisted) and the downstream one
-        // restored an output computed from a different upstream value, permanently.
-        let uncacheable_at = first_uncacheable(cells.len(), |i| cells[i].cache);
-        // Nor is anything downstream of a cell that ERRORED or was INTERRUPTED, which is the
-        // same argument one step further. Such a cell left the kernel half-mutated: the
-        // assignments below its raise never happened, the interrupted loop stopped where the
-        // signal landed. Every cell after it therefore ran against state that does not
+        // Nor is anything downstream of a cell that ERRORED or was INTERRUPTED. Such a cell
+        // left the kernel half-mutated: the assignments below its raise never happened, the
+        // interrupted loop stopped where the signal landed. Every cell after it therefore ran against state that does not
         // follow from the upstream code, while its key says it does — and the entry outlives
         // the failure, because a re-run reaching the same code hits it. The upstream cell
         // itself is never persisted (it carries a `Failure`), so it re-runs every time; if its
         // failure is transient (a file that appears, a flaky fetch, an interrupt the author
         // does not repeat) the success case then restores the output computed while it was
-        // still failing. Same shape as `first_uncacheable`, one range instead of two rules.
+        // still failing.
         //
         // Scanned from cell 0, not from `shared`: WHERE the failure is has nothing to do with
         // whether it poisons what follows. A cell that errored on one pass is recorded in the
@@ -1018,10 +1000,10 @@ impl Executor {
         // cold-start cost `plan` already accepts.
         if has_kernel && pristine {
             for i in shared..run_end {
-                if i > uncacheable_at || i > failed_at {
+                if i > failed_at {
                     continue;
                 }
-                if cells[i].cache && outputs[i].failure.is_none() {
+                if outputs[i].failure.is_none() {
                     self.freeze.put(
                         hashes[i].clone(),
                         outputs[i].html.clone(),
@@ -1145,8 +1127,7 @@ impl Executor {
         announce_once(&format!(
             "python: restored cached cell output produced under a different package set \
              (was {was}, now {} — {} packages installed). If a result looks stale, \
-             `TALIESIN_NO_CACHE=1` re-runs everything; `#| cache: false` marks one cell that \
-             reads something the key cannot see.",
+             `TALIESIN_NO_CACHE=1` re-runs everything.",
             now.digest,
             now.packages.len()
         ));
@@ -1331,18 +1312,13 @@ impl Executor {
 /// run. `ran` is the cumulative hashes the warm kernel has already executed
 /// (contiguous from cell 0; empty when cold); `hashes` are this run's per-cell
 /// keys; `known(i)` reports whether cell `i`'s output is available without running
-/// it (a disk-cache hit not opted out).
+/// it (a disk-cache hit).
 ///
-///   - `shared` = longest common prefix of `ran` and `hashes`, capped at the first
-///     `#| cache: false` cell: the kernel holds this prefix's state, so those cells
-///     restore (never re-run). A non-cacheable cell must always re-execute, so it
-///     (and everything after) is kept out of the warm prefix.
+///   - `shared` = longest common prefix of `ran` and `hashes`: the kernel holds this
+///     prefix's state, so those cells restore (never re-run).
 ///   - cells `[shared, run_end)` execute; `run_end` is one past the last cell whose
 ///     output we don't already have. A *known* cell inside this range still runs —
-///     the kernel needs its state to reach an unknown cell after it. `run_end` also
-///     jumps to `len` when any `#| cache: false` cell exists: that cell re-runs with
-///     possibly-different state, so every cell after it must re-run too rather than
-///     restore a disk hit the cumulative key can't tell is stale.
+///     the kernel needs its state to reach an unknown cell after it.
 ///   - cells `[run_end, len)` are all known and restore from the disk cache; their
 ///     kernel state is never needed (nothing after them runs).
 ///
@@ -1351,48 +1327,15 @@ impl Executor {
 /// replay, kernel never booted); a cold start with any change runs from the first
 /// cell whose state the kernel lacks (kernel variable state is never faked). Pure,
 /// so the granularity is unit-testable without a kernel.
-/// Index of the first `#| cache: false` cell, or `len` when there is none.
-///
-/// **One definition, because two rules turn on it and they must not disagree.** [`plan`]
-/// keeps that cell and everything after it out of the warm prefix and re-runs the whole
-/// tail; the persist loop in `Executor::compute_outputs` refuses to write any of that tail
-/// to disk. The second rule was missing, so `plan`'s re-run was a runtime *mask* over disk
-/// entries that were already false when written — and deleting the directive lifted the
-/// mask and published the contradiction.
-fn first_uncacheable(len: usize, cacheable: impl Fn(usize) -> bool) -> usize {
-    (0..len).find(|&i| !cacheable(i)).unwrap_or(len)
-}
-
-fn plan(
-    ran: &[String],
-    hashes: &[String],
-    known: impl Fn(usize) -> bool,
-    cacheable: impl Fn(usize) -> bool,
-) -> (usize, usize) {
-    let lcp = (0..hashes.len())
+fn plan(ran: &[String], hashes: &[String], known: impl Fn(usize) -> bool) -> (usize, usize) {
+    let shared = (0..hashes.len())
         .take_while(|&i| ran.get(i) == Some(&hashes[i]))
         .count();
-    // A `#| cache: false` cell always re-executes, so the warm prefix can't include
-    // it (or anything after it): otherwise an unchanged non-deterministic cell would
-    // be replayed from the kernel's prior in-memory output instead of re-run.
-    let first_uncacheable = first_uncacheable(hashes.len(), cacheable);
-    let shared = lcp.min(first_uncacheable);
     let mut run_end = shared;
     for i in shared..hashes.len() {
         if !known(i) {
             run_end = i + 1;
         }
-    }
-    // A `#| cache: false` cell re-executes every run and may leave *different* kernel
-    // state behind, so every cell after it is untrustworthy from disk even when its own
-    // key is a cache hit (the cumulative key can't see the upstream cell's
-    // non-determinism). Extend the run range to the document end so those downstream
-    // cells re-run against the freshly-computed state instead of restoring a stale
-    // output. This only bites when a `cache: false` cell exists (`first_uncacheable ==
-    // len` otherwise, leaving `run_end` untouched), so the common all-cacheable
-    // document is unchanged.
-    if first_uncacheable < hashes.len() {
-        run_end = hashes.len();
     }
     (shared, run_end)
 }
@@ -1857,7 +1800,6 @@ mod tests {
             source_file: None,
             figure: None,
             table: None,
-            cache: true,
             out: OutTarget::Sibling,
         }
     }
@@ -1933,7 +1875,6 @@ mod tests {
                 figure: None,
                 table: None,
                 echo: true,
-                cache: true,
                 js: Default::default(),
             }),
             nested: Vec::new(),
@@ -2941,13 +2882,6 @@ mod tests {
         }
         let rt = tokio::runtime::Runtime::new().unwrap();
         let cell = python_cell_block_with;
-        let uncached = |id: &str, code: &str| {
-            let mut b = python_cell_block_with(id, code);
-            if let Some(c) = b.cell.as_mut() {
-                c.cache = false;
-            }
-            b
-        };
         let case = |name: &str, docs: Vec<Vec<Block>>, stale: &str| {
             let Some((warm, built)) = warm_session_then_build(&rt, &docs) else {
                 return;
@@ -2982,29 +2916,6 @@ mod tests {
                 vec![cell("b-1", dat)],
                 vec![cell("b-1", data)],
                 vec![cell("b-1", data), cell("b-2", use_dat)],
-            ],
-            "dat is 5",
-        );
-        // (c) The same rename with a `#| cache: false` cell after the dangling use. The
-        // cells above it are inside the range `first_uncacheable` lets through, so this rule
-        // is what keeps them out. While the `cache: false` cell exists every cold run re-runs
-        // from the top, so the entries only surface once it is deleted: its keys never fed
-        // the ones above it.
-        let stamp = "import time\nstamp = time.time()";
-        case(
-            "c: with a cache: false cell",
-            vec![
-                vec![
-                    cell("c-1", dat),
-                    cell("c-2", use_dat),
-                    uncached("c-3", stamp),
-                ],
-                vec![
-                    cell("c-1", data),
-                    cell("c-2", use_dat),
-                    uncached("c-3", stamp),
-                ],
-                vec![cell("c-1", data), cell("c-2", use_dat)],
             ],
             "dat is 5",
         );
@@ -3450,71 +3361,10 @@ mod tests {
     }
 
     /// `plan` with `ran` = the warm kernel's executed keys and `cur` = this run's
-    /// per-cell keys; cells whose key is in `disk` are disk-cache hits. All cells
-    /// are cacheable here; `run_plan_nc` covers `#| cache: false`.
+    /// per-cell keys; cells whose key is in `disk` are disk-cache hits.
     fn run_plan(ran: &[&str], cur: &[&str], disk: &[&str]) -> (usize, usize) {
         let cur = h(cur);
-        plan(&h(ran), &cur, |i| disk.contains(&cur[i].as_str()), |_| true)
-    }
-
-    /// Like `run_plan`, but `nocache` lists the cell indices marked `#| cache: false`.
-    fn run_plan_nc(ran: &[&str], cur: &[&str], disk: &[&str], nocache: &[usize]) -> (usize, usize) {
-        let cur = h(cur);
-        plan(
-            &h(ran),
-            &cur,
-            |i| disk.contains(&cur[i].as_str()),
-            |i| !nocache.contains(&i),
-        )
-    }
-
-    #[test]
-    fn plan_cache_false_cell_always_reruns() {
-        // Warm kernel ran [a,b,c], nothing changed, but a `cache: false` cell can't
-        // be served from the warm prefix: it (and everything after) re-runs.
-        assert_eq!(
-            run_plan_nc(&["a", "b", "c"], &["a", "b", "c"], &[], &[1]),
-            (1, 3)
-        );
-        // `cache: false` on the first cell -> re-run everything.
-        assert_eq!(
-            run_plan_nc(&["a", "b", "c"], &["a", "b", "c"], &[], &[0]),
-            (0, 3)
-        );
-        // `cache: false` on the last cell only -> warm prefix [a,b], re-run just c.
-        assert_eq!(
-            run_plan_nc(&["a", "b", "c"], &["a", "b", "c"], &[], &[2]),
-            (2, 3)
-        );
-    }
-
-    #[test]
-    fn plan_cache_false_forces_downstream_disk_hits_to_rerun() {
-        // AP4-1 regression: a `#| cache: false` cell re-executes with possibly-different
-        // kernel state, so a *cacheable* cell after it must re-run too, even when its own
-        // key is a disk-cache hit. The cumulative key can't see the upstream cell's
-        // non-determinism, so restoring the downstream cell from disk serves a stale output.
-
-        // Cold build, cell 0 is `cache: false`, cell 1 is cacheable and ON DISK: cell 1
-        // must still re-run (run_end reaches the end), not restore stale from disk.
-        assert_eq!(run_plan_nc(&[], &["a", "b"], &["b"], &[0]), (0, 2));
-        // Warm session, everything unchanged, a `cache: false` middle cell with a
-        // disk-cached cell after it: the tail re-runs against fresh state, not from disk.
-        assert_eq!(
-            run_plan_nc(&["a", "b", "c"], &["a", "b", "c"], &["c"], &[1]),
-            (1, 3)
-        );
-        // A `cache: false` cell with several disk-cached cells after it: everything from
-        // the warm-prefix boundary to the end re-runs, no stale tail restore.
-        assert_eq!(
-            run_plan_nc(
-                &["a", "b", "c", "d"],
-                &["a", "b", "c", "d"],
-                &["c", "d"],
-                &[1]
-            ),
-            (1, 4)
-        );
+        plan(&h(ran), &cur, |i| disk.contains(&cur[i].as_str()))
     }
 
     #[test]

@@ -422,101 +422,6 @@ fn freeze_file(dir: &Path) -> PathBuf {
     found.pop().unwrap()
 }
 
-/// Deleting a `#| cache: false` line must not leave a page that contradicts itself for ever.
-///
-/// **The defect (audit A6).** `strip_cell_options` drops `#|` lines before hashing, so
-/// `cache:` is a field and never part of the cumulative key. Cells *downstream* of a
-/// `cache: false` cell were therefore persisted under a key asserting "this output follows
-/// from this upstream code" — about a cell whose entire point is that its output does not
-/// follow from its code. Those entries were already false when written; `plan` forcing
-/// `run_end = len` while the directive is present was only a runtime mask over them.
-///
-/// Remove the directive and the mask goes with it: the upstream cell has no entry (it was
-/// never cacheable) so it re-runs, while the downstream cell restores a disk entry computed
-/// from a *different* upstream value. The page then reads `upstream x = 3` above
-/// `downstream sees x = 2`, and stays that way across every later rebuild.
-///
-/// The upstream cell counts a file rather than rolling a die, so a failure is deterministic
-/// rather than one collision away from passing.
-#[test]
-fn deleting_a_cache_false_directive_leaves_a_self_consistent_page() {
-    let Some(real_py) = python_or_skip() else {
-        return;
-    };
-    let dir = tmp_dir("cache-false-deleted");
-    let log = dir.join("launches.log");
-    let py = recording_python(&dir, &real_py, &log);
-    let counter = dir.join("counter.txt");
-    let src = dir.join("doc.tmd");
-
-    // Cell A is uncacheable and yields a different value every run; cell B reads A's
-    // variable, so a correct page always shows the same number twice.
-    let doc = |directive: &str| {
-        format!(
-            "---\ntitle: C\n---\n\n\
-             ```{{python}}\n{directive}from pathlib import Path\n\
-             p = Path(r\"{counter}\")\n\
-             x = int(p.read_text()) + 1 if p.exists() else 1\n\
-             p.write_text(str(x))\n\
-             print(f\"upstream x = {{x}}\")\n```\n\n\
-             ```{{python}}\nprint(f\"downstream sees x = {{x}}\")\n```\n",
-            counter = counter.display()
-        )
-    };
-    // `rfind`, not `find`: the page echoes each cell's SOURCE above its output, so the
-    // first match is the `print(f"upstream x = {x}")` literal, whose next character is `{`.
-    fn reading(html: &str, label: &str) -> String {
-        let at = html
-            .rfind(label)
-            .unwrap_or_else(|| panic!("`{label}` missing from the page:\n{html}"));
-        html[at + label.len()..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect()
-    }
-    fn both(html: &[u8]) -> (String, String) {
-        let html = String::from_utf8_lossy(html).into_owned();
-        (
-            reading(&html, "upstream x = "),
-            reading(&html, "downstream sees x = "),
-        )
-    }
-
-    // Two builds WITH the directive. Both are self-consistent today; they are the control,
-    // and they are also what writes the false downstream entry.
-    fs::write(&src, doc("#| cache: false\n")).unwrap();
-    let (up1, down1) = both(&build(&src, &dir.join("a.html"), &py));
-    assert_eq!(up1, down1, "first build disagrees with itself");
-    let (up2, down2) = both(&build(&src, &dir.join("b.html"), &py));
-    assert_eq!(up2, down2, "second build disagrees with itself");
-    assert_ne!(
-        up1, up2,
-        "the uncacheable cell replayed instead of re-running, so this test is not \
-         exercising non-determinism at all"
-    );
-
-    // Delete ONLY the directive. No code changes, so no cumulative key changes.
-    fs::write(&src, doc("")).unwrap();
-    let (up3, down3) = both(&build(&src, &dir.join("c.html"), &py));
-    assert_eq!(
-        up3, down3,
-        "the page contradicts itself: the downstream cell restored an output computed \
-         from a different upstream value"
-    );
-    assert_ne!(up2, up3, "the formerly-uncacheable cell did not re-run");
-
-    // And the cache still works once the directive is gone: nothing re-runs, and the page
-    // is unchanged. (A fix that merely stopped persisting would pass everything above.)
-    let after = launches(&log);
-    let (up4, down4) = both(&build(&src, &dir.join("d.html"), &py));
-    assert_eq!((up3, down3), (up4, down4), "the replay changed the page");
-    assert_eq!(
-        launches(&log),
-        after,
-        "an all-cacheable document re-executed instead of replaying from disk"
-    );
-}
-
 /// A replay that crossed a package change says so.
 ///
 /// **The defect (audit A7).** `stamp_packages` wrote the current digest into the cache
@@ -604,7 +509,7 @@ fn a_replay_that_crossed_a_package_change_is_announced() {
 /// Nothing computed after a failed cell is persisted.
 ///
 /// **The defect (Fable audit FA7).** The persist loop refused an errored cell's own output
-/// and the `#| cache: false` tail, and nothing else. A cell that ran AFTER an upstream cell
+/// and nothing else. A cell that ran AFTER an upstream cell
 /// raised executed against half-mutated kernel state (the assignments below the raise never
 /// happened), and its output went to disk under a cumulative key that asserts it follows
 /// from a complete upstream run. The failing cell is never persisted, so it re-runs for

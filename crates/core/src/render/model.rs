@@ -50,11 +50,6 @@ pub struct Cell {
     pub table: Option<CellTable>,
     /// `#| echo: false` hides the source (the cell still runs, output still shows).
     pub echo: bool,
-    /// `#| cache: false` opts this cell out of the persistent execution cache: it
-    /// always re-executes and its output is never written to `_freeze/`. The escape
-    /// hatch for non-deterministic cells (RNG/time/network) whose output shouldn't
-    /// be replayed. Defaults to `true` (cacheable).
-    pub cache: bool,
     /// Native `{js}` cell options (`//| name:`/`//| viewof:`/`//| input:`). Empty
     /// for every other language; drives how the cell wires into the `{js}` runtime.
     pub js: JsOpts,

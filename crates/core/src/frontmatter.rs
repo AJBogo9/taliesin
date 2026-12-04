@@ -4,8 +4,8 @@
 //! recognized key set. A key taliesin does not
 //! implement, whether a typo like `treme:` or a legacy term it does not honor, is
 //! flagged by [`validate_front_matter`]: every unknown top-level key, plus every
-//! unknown immediate child of the nested `execute:` / `listing:`
-//! blocks, each suggesting the closest known key. It only warns (located
+//! unknown immediate child of the nested `listing:`
+//! block, each suggesting the closest known key. It only warns (located
 //! for click-to-source); rendering is unaffected, an unknown key still renders.
 
 use crate::render::{Severity, Warning};
@@ -16,7 +16,7 @@ use crate::vocab::{Named, ON_OFF, Term, Vocab};
 /// actually implements, plus every key the corpus/docs use. Intentionally tight
 /// (the native flip), so a key taliesin doesn't implement, or a typo,
 /// now warns instead of being silently ignored. Top-level keys plus the immediate
-/// children of `execute:` / `listing:` are linted; `format:` is not a key,
+/// children of `listing:` are linted; `format:` is not a key,
 /// so it draws the ordinary unknown-key warning. Each row also carries the description
 /// completion and hover show, and the closed values completion offers.
 pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
@@ -56,20 +56,9 @@ pub(crate) const KNOWN_KEYS: Vocab = Vocab(&[
     .with_values(ON_OFF),
     // Citations
     Term::new("bibliography", "Path(s) to `.bib` file(s) for citations."),
-    // Execution
-    Term::new("execute", "Document-level code-cell execution defaults."),
     // Listings / project pages
     Term::new("listing", "Auto-generated listing of child pages."),
 ]);
-
-/// `execute:` sub-keys taliesin honors (document-level cell defaults; see
-/// [`FrontMatter::exec_cache`]).
-///
-/// One key, and that is the whole set on purpose: `echo`/`include` were document-wide
-/// defaults for something every real document says per cell (`#| echo:`), so they were
-/// retired on 2026-08-02 rather than kept as a second way to say it.
-pub(crate) const EXECUTE_KEYS: Vocab =
-    Vocab(&[Term::new("cache", "Persist the cell's output in `_freeze/`.").with_values(ON_OFF)]);
 
 /// `listing:` sub-keys taliesin honors (see `site::frontmatter::parse_listing_spec`).
 ///
@@ -93,8 +82,8 @@ pub(crate) const LISTING_KEYS: Vocab = Vocab(&[
 const LISTING_TYPES: &[Named] = &[("list", "Rows with thumbnails.")];
 
 /// Validate a document's front matter against taliesin's vocabulary: every unknown
-/// top-level key, plus every unknown immediate child of the nested `execute:`
-/// and `listing:` blocks. Membership is decided by a real YAML
+/// top-level key, plus every unknown immediate child of the nested
+/// `listing:` block. Membership is decided by a real YAML
 /// parse (so structure, lists, nested maps, never causes a false positive); each
 /// warning is best-effort located (click-to-source) at the offending key's source
 /// line. Empty when there is no front matter, it is not a mapping, or it fails to
@@ -127,16 +116,7 @@ pub(crate) fn validate_parsed(fm: &FrontMatter) -> Vec<Warning> {
         block_key_span(block, "toc"),
         &mut out,
     );
-    if let Some(serde_yaml::Value::Mapping(execute)) = map.get("execute") {
-        validate_bool_value(
-            execute.get("cache"),
-            "cache",
-            nested_key_span(block, "execute", "cache"),
-            &mut out,
-        );
-    }
     validate_image_alt(map, block, &mut out);
-    validate_nested(map, "execute", "execute key", EXECUTE_KEYS, block, &mut out);
     // `listing:` is one mapping or a sequence of mappings (a page carrying two lists).
     match map.get("listing") {
         Some(serde_yaml::Value::Mapping(m)) => {
@@ -158,7 +138,7 @@ pub(crate) fn validate_parsed(fm: &FrontMatter) -> Vec<Warning> {
 
 /// A parsed YAML value as a boolean: a real bool, or one of the YAML-1.1 words
 /// [`yaml_bool_word`] catches. `None` for anything else. The one boolean read of a parsed
-/// value (`toc:`, `execute: cache:`).
+/// value (`toc:`).
 pub(crate) fn value_bool(v: &serde_yaml::Value) -> Option<bool> {
     match v {
         serde_yaml::Value::Bool(b) => Some(*b),
@@ -310,20 +290,6 @@ fn located_span(w: impl Into<Warning>, span: Option<(u32, u32, u32)>) -> Warning
     }
 }
 
-/// Validate the immediate children of a single nested mapping block.
-fn validate_nested(
-    map: &serde_yaml::Mapping,
-    parent: &str,
-    what: &str,
-    allowed: Vocab,
-    block: &str,
-    out: &mut Vec<Warning>,
-) {
-    if let Some(serde_yaml::Value::Mapping(m)) = map.get(parent) {
-        validate_child_keys(m, parent, what, allowed, block, out);
-    }
-}
-
 fn validate_child_keys(
     m: &serde_yaml::Mapping,
     parent: &str,
@@ -342,9 +308,8 @@ fn validate_child_keys(
     }
 }
 
-/// A boolean key (`toc:`, `execute: cache:`) whose value [`value_bool`] cannot read. The
-/// renderer ignores such a value, so the page quietly got the automatic TOC (or kept the
-/// cache on) with nothing reported. A null value is unset, not wrong.
+/// A boolean key (`toc:`) whose value [`value_bool`] cannot read. The renderer ignores
+/// such a value, so the page quietly got the automatic TOC with nothing reported. A null value is unset, not wrong.
 fn validate_bool_value(
     v: Option<&serde_yaml::Value>,
     key: &str,
@@ -609,22 +574,6 @@ impl<'a> FrontMatter<'a> {
         !self.title_block_hidden() && self.text("title").is_some()
     }
 
-    /// The document-level `execute: cache:` default (`true` unless a recognized false
-    /// word); a cell's own `#| cache:` overrides it.
-    ///
-    /// `echo:` and `include:` used to live here too and were retired on 2026-08-02. They
-    /// were document-wide defaults for something every real document states per cell
-    /// (`#| echo:`), and a default that silently suppresses every listing in a file reads
-    /// worse than saying it on the cells you mean. `cache:` stays because it is genuinely a
-    /// whole-document property: it is about the freeze cache, not about how any one cell
-    /// reads.
-    pub(crate) fn exec_cache(&self) -> bool {
-        self.get("execute")
-            .and_then(|e| e.get("cache"))
-            .and_then(value_bool)
-            != Some(false)
-    }
-
     /// The `bibliography:` value as a list of paths: a scalar (a quoted path with spaces
     /// included) or a sequence.
     pub(crate) fn bibliography(&self) -> Vec<String> {
@@ -786,35 +735,6 @@ mod tests {
     }
 
     #[test]
-    fn flags_unknown_execute_child() {
-        // `cache` is the only `execute:` sub-key left, so a typo of IT is what still draws a
-        // did-you-mean.
-        let m = msgs("---\ntitle: X\nexecute:\n  cach: true\n---\n");
-        assert_eq!(
-            m,
-            vec!["unknown execute key `cach` (did you mean `cache`?)"]
-        );
-    }
-
-    /// An unknown `execute:` child is flagged in ITS OWN scope, never against the
-    /// top-level key set: `echo:` was an `execute:` sub-key until 2026-08-02 and `#| echo:`
-    /// is still a live CELL option, so the two vocabularies must stay separate.
-    #[test]
-    fn an_unknown_execute_child_is_flagged_in_its_own_scope() {
-        for key in ["echo", "include"] {
-            let m = msgs(&format!("---\ntitle: X\nexecute:\n  {key}: false\n---\n"));
-            let msg = m
-                .iter()
-                .find(|x| x.contains(&format!("`{key}`")))
-                .unwrap_or_else(|| panic!("no diagnostic for unknown `{key}`: {m:?}"));
-            assert!(
-                msg.starts_with("unknown execute key"),
-                "must be scoped to `execute key`: {msg}"
-            );
-        }
-    }
-
-    #[test]
     fn flags_unknown_listing_child_in_a_mapping_and_a_sequence() {
         let m = msgs("---\ntitle: X\nlisting:\n  contents: posts\n  max-itemz: 3\n---\n");
         assert_eq!(
@@ -923,7 +843,7 @@ mod tests {
     #[test]
     fn clean_doc_with_nested_blocks_has_no_warnings() {
         let w = validate_front_matter(
-            "---\ntitle: X\ntoc: true\nexecute:\n  cache: true\nlisting:\n  contents: posts\n  type: list\n---\n\nx\n",
+            "---\ntitle: X\ntoc: true\nlisting:\n  contents: posts\n  type: list\n---\n\nx\n",
         );
         assert!(w.is_empty(), "got: {w:?}");
     }
@@ -1133,20 +1053,19 @@ mod tests {
 
     #[test]
     fn unknown_nested_key_carries_an_indented_column_span() {
-        let src = "---\ntitle: X\nexecute:\n  eccho: false\n---\n";
+        let src = "---\ntitle: X\nlisting:\n  contnts: posts\n---\n";
         let w = validate_front_matter(src);
         let d = w
             .iter()
-            .find(|w| w.message.contains("`eccho`"))
-            .expect("eccho flagged");
+            .find(|w| w.message.contains("`contnts`"))
+            .expect("contnts flagged");
         assert_eq!(d.line, Some(4));
         assert_eq!(d.col, Some(3)); // 2-space indent -> column 3
-        assert_eq!(d.end_col, Some(8));
+        assert_eq!(d.end_col, Some(10));
     }
 
-    /// `toc:` and `execute: cache:` are booleans. Any other value (`toc: 0`, `toc: n`, a
-    /// list) was ignored in silence, so the page quietly got the automatic TOC (or kept the
-    /// cache on); it is located now. The YAML-1.1 words (`yes`/`off`) are read as booleans
+    /// `toc:` is a boolean. Any other value (`toc: 0`, `toc: n`, a list) was ignored in
+    /// silence, so the page quietly got the automatic TOC; it is located now. The YAML-1.1 words (`yes`/`off`) are read as booleans
     /// and stay silent, and so does a null.
     #[test]
     fn a_boolean_key_with_a_value_that_is_not_one_is_diagnosed() {
@@ -1154,7 +1073,6 @@ mod tests {
             ("toc: 0\n", 3, "`toc: 0`"),
             ("toc: n\n", 3, "`toc: n`"),
             ("toc: [a]\n", 3, "`toc:`"),
-            ("execute:\n  cache: 0\n", 4, "`cache: 0`"),
         ] {
             let ws = validate_front_matter(&format!("---\ntitle: X\n{fm}---\n"));
             let w = ws
@@ -1168,7 +1086,6 @@ mod tests {
             "toc: yes\n",
             "toc: false\n",
             "toc:\n",
-            "execute:\n  cache: off\n",
         ] {
             let ws = validate_front_matter(&format!("---\ntitle: X\n{fm}---\n"));
             assert!(ws.is_empty(), "{fm:?}: {ws:?}");
@@ -1198,7 +1115,7 @@ mod tests {
     #[test]
     fn a_quoted_key_is_located_like_a_plain_one() {
         let w = validate_front_matter(
-            "---\n\"titel\": X\n'date': Spring 2026\nexecute:\n  \"cach\": true\n---\n",
+            "---\n\"titel\": X\n'date': Spring 2026\nlisting:\n  \"contnts\": posts\n---\n",
         );
         let at = |needle: &str| {
             let d = w
@@ -1209,7 +1126,7 @@ mod tests {
         };
         assert_eq!(at("`titel`"), (Some(2), Some(2), Some(7)));
         assert_eq!(at("Spring 2026").0, Some(3));
-        assert_eq!(at("`cach`"), (Some(5), Some(4), Some(8)));
+        assert_eq!(at("`contnts`"), (Some(5), Some(4), Some(11)));
     }
 
     /// PA-M13. The escape hatch matters as much as the warning: an author who means the

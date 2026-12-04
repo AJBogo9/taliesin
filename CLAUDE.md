@@ -219,14 +219,14 @@ survive.
 
 Cell outputs persist in `_freeze/` (gitignored), keyed by a cumulative content hash (this
 cell's code + all upstream code + interpreter id), so a change busts that cell and
-everything downstream, with nothing to clear by hand. Never persisted: errors, `#| cache:
-false` cells **and everything downstream of one** (the key would claim an output follows
-from upstream code when it does not; `first_uncacheable` in `exec.rs` is the one
-definition that rule and `plan`'s re-run range share), and anything a WARM kernel re-ran:
+everything downstream, with nothing to clear by hand. Never persisted: errors **and
+everything downstream of one** (the key would claim an output follows from upstream code
+when it does not), and anything a WARM kernel re-ran:
 a run persists only when its kernel executed exactly the reused prefix
 (`KernelState::executed == shared`), because a kernel that ran an earlier version of a cell
 still holds the names it defined, so the preview persists cold runs only.
-`TALIESIN_NO_CACHE` skips the cache; "Restart kernel" forces a fresh re-run. Kernel
+`TALIESIN_NO_CACHE` skips the cache; "Restart kernel" forces a fresh re-run (the key
+cannot see a file a cell reads, so a changed data file needs one of the two). Kernel
 *variable* state is never cached, so a cold start skips work only when the whole document
 is unchanged.
 

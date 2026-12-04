@@ -473,8 +473,8 @@ fn stamp(path: &Path) -> Option<Stamp> {
 ///
 /// Asked instead of rebuilding outright, because such a file can be the page's own
 /// output: a cell writes `gen.png` for the `![…](gen.png)` below it. Rebuilding the page
-/// for that write ran its cells again, and a `#| cache: false` cell, which re-runs on
-/// every build, wrote the file again: measured, 77 runs in 8 s of an idle preview. The
+/// for that write could run a cell that re-runs on every build, which wrote the file
+/// again: measured, 77 runs in 8 s of an idle preview. The
 /// write lands before the build that made it ends, so that build's stamp already holds
 /// it, and asking after the build is what tells the page's own write from a later one.
 fn probes_moved(project: &Project, rel: &str, paths: &[PathBuf]) -> bool {
@@ -2764,7 +2764,6 @@ mod project_tests {
                 figure: None,
                 table: None,
                 echo: true,
-                cache: true,
                 js: Default::default(),
             }),
             nested: Vec::new(),
@@ -3791,9 +3790,9 @@ mod project_tests {
     }
 
     /// A figure a page's own cells write (`savefig("gen.png")`, shown as `![…](gen.png)`) is
-    /// the page's output. With images a dependency (C7), rebuilding the page for it ran its
-    /// cells again, and a `#| cache: false` cell re-runs on every build, so it wrote the file
-    /// again: 77 runs in 8 s of an idle preview. A file the page only looked at is asked
+    /// the page's output. With images a dependency (C7), rebuilding the page for it could run
+    /// a cell that re-runs on every build, so it wrote the file again: 77 runs in 8 s of an
+    /// idle preview. A file the page only looked at is asked
     /// about after the page's build instead: the page's own write is already in what that
     /// build left, a later write by the author is not, and a file the page reads as text
     /// (its source, which an author edits while cells run) is rebuilt outright.
@@ -3852,8 +3851,8 @@ mod project_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The loop above, live: a `#| cache: false` cell that writes the figure its page
-    /// shows runs once per save, not once per build it causes. Gated on a live kernel.
+    /// The loop above, live: a cell that writes the figure its page shows runs once per
+    /// save, not once per build it causes. Gated on a live kernel.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_cell_writing_the_figure_its_page_shows_does_not_rebuild_forever() {
@@ -3873,7 +3872,7 @@ mod project_tests {
         std::fs::write(
             dir.join("index.tmd"),
             format!(
-                "---\ntitle: Loop\n---\n\n```{{python}}\n#| cache: false\nimport os, shutil\n\
+                "---\ntitle: Loop\n---\n\n```{{python}}\nimport os, shutil\n\
                  os.makedirs('_freeze', exist_ok=True)\n\
                  open('_freeze/runs.txt', 'a').write('x')\n\
                  shutil.copy({logo:?}, 'gen.png')\n```\n\n![Generated](gen.png)\n"

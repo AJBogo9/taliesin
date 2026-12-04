@@ -1562,11 +1562,11 @@ mod tests {
                 typed: "de".to_string()
             }
         );
-        // A key nested under `execute:`.
+        // A key nested under `listing:`.
         assert_eq!(
-            ctx_fm("  ec", "---\nexecute:\n  ec"),
+            ctx_fm("  ec", "---\nlisting:\n  ec"),
             CompletionContext::FrontmatterKey {
-                parent: Some("execute".to_string())
+                parent: Some("listing".to_string())
             }
         );
         // Outside the front-matter block, a bare word is nothing.
@@ -1589,10 +1589,10 @@ mod tests {
         );
         // The fence above the cursor's line opened a code cell.
         assert_eq!(ctx("#| ec", "```{python}\r#| ec"), option("python"));
-        // `execute:` is the less-indented ancestor key of the current line.
+        // `listing:` is the less-indented ancestor key of the current line.
         assert_eq!(
-            nested_parent("---\rexecute:\r  ec").as_deref(),
-            Some("execute")
+            nested_parent("---\rlisting:\r  ec").as_deref(),
+            Some("listing")
         );
         // The YAML list item completes under `bibliography:`, a path-valued key.
         assert_eq!(
@@ -1735,26 +1735,26 @@ mod tests {
             (FM, "format: a b", CompletionContext::None),
             (FM, ":", CompletionContext::None),
             (
-                "---\nexecute:\n",
+                "---\nlisting:\n",
                 "  echo",
                 CompletionContext::FrontmatterKey {
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                 },
             ),
             // A *sibling* key at the same indent sits between the cursor and the parent. The
             // look-back has to step over it and keep going: stopping at an equal indent, or
-            // mis-measuring either indent, would report `echo` as the parent instead of `execute`.
+            // mis-measuring either indent, would report `echo` as the parent instead of `listing`.
             (
-                "---\nexecute:\n  echo: true\n",
+                "---\nlisting:\n  echo: true\n",
                 "  ca",
                 CompletionContext::FrontmatterKey {
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                 },
             ),
             // An indented key in *value* position: the leading whitespace must be skipped before
             // the key is read, or an indented `key:` looks like no key at all.
             (
-                "---\nexecute:\n",
+                "---\nlisting:\n",
                 "  echo: tru",
                 CompletionContext::FrontmatterValue {
                     key: "echo".to_string(),
@@ -1763,10 +1763,10 @@ mod tests {
             ),
             // A blank line between the parent and the child must not break the look-back.
             (
-                "---\nexecute:\n\n",
+                "---\nlisting:\n\n",
                 "  echo",
                 CompletionContext::FrontmatterKey {
-                    parent: Some("execute".to_string()),
+                    parent: Some("listing".to_string()),
                 },
             ),
             // Indented under a key that is not a recognized nested parent.

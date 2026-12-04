@@ -12,8 +12,8 @@
 //! beside a page's cached outputs and compared on restore, so a replay that crosses an
 //! environment change says so. Folding it into the key itself is the strong version and the
 //! disruptive one — every `pip install`, however unrelated, would bust the whole cache — so it
-//! is deliberately not done. The escape hatches for a cell that really depends on the
-//! environment are unchanged and both predate this: `#| cache: false` and `TALIESIN_NO_CACHE`.
+//! is deliberately not done. The escape hatch for a cell that really depends on the
+//! environment is unchanged and predates this: `TALIESIN_NO_CACHE`.
 //!
 //! One subprocess per interpreter per process, memoized. Not `pip list`: `importlib.metadata`
 //! is stdlib, so it answers for an interpreter with no pip, and it does not pay pip's import.

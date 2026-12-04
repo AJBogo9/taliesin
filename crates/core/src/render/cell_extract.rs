@@ -67,8 +67,8 @@ fn option_value(raw: &str) -> &str {
     v[..end].trim_end().trim_matches(['"', '\''])
 }
 
-/// A boolean cell option (`#| echo: false`) that falls back to a document default
-/// (from `execute:`) when the cell doesn't set it. Only an explicit `false` turns
+/// A boolean cell option (`#| echo: false`) that falls back to `default` when the cell
+/// doesn't set it. Only an explicit `false` turns
 /// it off, so `echo: fenced` etc. still count as "shown".
 pub(super) fn cell_flag_or(literal: &str, key: &str, default: bool) -> bool {
     match cell_option(literal, key) {

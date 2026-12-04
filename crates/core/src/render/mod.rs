@@ -565,10 +565,6 @@ fn render_internal_impl(
             .at(file, mapped as u32),
         );
     }
-    // The document-level `execute: cache:` default; a cell's own `#| cache` overrides it.
-    // `echo`/`include` have no document-level form since 2026-08-02 — they are per-cell
-    // (`#| echo:`), which is where every real document already said them.
-    let exec_cache = front.exec_cache();
     // Whether this render will emit a visible title block — and therefore demote every
     // body heading one level. The section-numbering base below needs it BEFORE the first
     // heading, and the demotion site further down uses this same value, so the two cannot
@@ -726,7 +722,6 @@ fn render_internal_impl(
                             figure: None,
                             table: None,
                             echo: cell_flag_or(&cb.literal, "echo", true),
-                            cache: cell_flag_or(&cb.literal, "cache", exec_cache),
                             js,
                         }
                     }),

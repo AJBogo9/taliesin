@@ -41,7 +41,6 @@ fn fm_value(key: &str, p: &str) -> String {
         "draft" => "false".to_string(),
         "title-block-style" => "default".to_string(),
         "toc" => "true".to_string(),
-        "execute" => "\n  cache: false".to_string(),
         // Only a listing page carries these; see `listing_page`.
         "listing" => String::new(),
         // Everything else is free text, poisoned automatically.

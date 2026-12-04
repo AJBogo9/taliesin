@@ -181,7 +181,16 @@ resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `feature
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
 2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04), cross-page references
 (cut 2026-12-04), Mermaid diagrams (cut 2026-12-04), subtitles and page authors (cut
-2026-12-04), the `hero:` banner (cut 2026-12-04) and `#| include` (cut 2026-12-04).
+2026-12-04), the `hero:` banner (cut 2026-12-04), `#| include` (cut 2026-12-04) and
+`execute:` with `#| cache` (cut 2026-12-04).
+
+- **2026-12-04 `execute:` and `#| cache` were cut** (owner ruling 2026-12-04: build the smallest
+  product; no branch of the blog sets either). `execute:` is an unknown front-matter key and
+  `cache` an unknown cell option. Every cell a cold kernel runs without error is persisted to
+  `_freeze/`. A cell that reads a file the key cannot see picks up a changed file through
+  "Restart kernel" or `TALIESIN_NO_CACHE=1`. Gone with them: `EXECUTE_KEYS`,
+  `FrontMatter::exec_cache`, `Cell::cache`, `first_uncacheable` and `plan`'s
+  uncacheable-tail rules. **Do not re-add a per-cell or per-page cache opt-out.**
 
 - **2026-12-04 the `#| include` cell option was cut** (owner ruling 2026-12-04: build the
   smallest product; no branch of the blog sets it). It is an unknown cell option. A setup cell

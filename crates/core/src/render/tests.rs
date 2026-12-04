@@ -261,8 +261,7 @@ fn front_matter_fields_are_read_as_yaml_not_line_scanned() {
 
 /// The settings the renderer acts on come from the same YAML value, so a trailing comment
 /// or quotes no longer turn them into no-ops: `toc: false  # no rail` showed the TOC,
-/// `title-block-style: "none"` showed the title block, and `execute: cache: false  # live
-/// data` kept the freeze cache on.
+/// and `title-block-style: "none"` showed the title block.
 #[test]
 fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
     let toc = |fm: &str| render_document(&format!("---\n{fm}---\n\nx\n")).toc_explicit;
@@ -278,7 +277,7 @@ fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
     assert_eq!(toc("toc: OFF\n"), Some(false));
     // Only the TOP-LEVEL key is the document's: a `toc:` nested under another block is
     // that block's sub-key.
-    assert_eq!(toc("title: X\nexecute:\n  cache: true\n  toc: true\n"), None);
+    assert_eq!(toc("title: X\nlisting:\n  contents: posts\n  toc: true\n"), None);
     assert_eq!(
         toc("format:\n  html:\n    toc: false\ntoc: true\n"),
         Some(true)
@@ -296,20 +295,6 @@ fn front_matter_settings_are_read_as_yaml_not_line_scanned() {
         "a nested title-block-style is a sub-key, not the document's"
     );
 
-    let cache = |fm: &str| {
-        render_document(&format!("---\n{fm}---\n\n```{{python}}\nx = 1\n```\n"))
-            .blocks
-            .iter()
-            .find_map(|b| b.cell.as_ref().map(|c| c.cache))
-            .expect("a python cell")
-    };
-    assert!(!cache("execute:\n  cache: false  # live data\n"));
-    assert!(!cache("execute: {cache: off}\n"));
-    assert!(!cache("execute:\n  cache: no\n"));
-    assert!(cache("execute:\n  cache: true\n"));
-    assert!(cache("title: X\n"), "absent: on");
-    // A retired `echo:`/`include:` changes nothing about `cache`.
-    assert!(cache("execute:\n  echo: off\n  include: no\n"));
 }
 
 /// ONE splitter decides what the front matter is. comrak's own front-matter extension
@@ -1202,64 +1187,6 @@ fn an_echo_false_figure_cell_still_registers_its_anchor() {
         !doc.warnings.iter().any(|w| w.message.contains("cross-referenc")),
         "{:?}",
         doc.warnings
-    );
-}
-
-#[test]
-fn execute_block_sets_document_cell_defaults() {
-    // `execute: echo: false` hides every cell's source by default.
-    let doc = render_document("---\nexecute:\n  echo: false\n---\n\n```{python}\nprint(1)\n```\n");
-    let cell = doc
-        .blocks
-        .iter()
-        .find(|b| b.cell.is_some())
-        .expect("a code cell");
-    assert!(
-        !cell.html.contains("print(1)"),
-        "execute.echo:false should hide source by default: {}",
-        cell.html
-    );
-
-    // A per-cell `#| echo: true` overrides the document default.
-    let doc2 = render_document(
-        "---\nexecute:\n  echo: false\n---\n\n```{python}\n#| echo: true\nprint(1)\n```\n",
-    );
-    let cell2 = doc2
-        .blocks
-        .iter()
-        .find(|b| b.cell.is_some())
-        .expect("a code cell");
-    assert!(
-        strip_tags(&cell2.html).contains("print(1)"),
-        "per-cell echo:true must override the execute default: {}",
-        cell2.html
-    );
-}
-
-#[test]
-fn execute_flow_mapping_sets_the_document_cache_default() {
-    // The inline YAML flow form `execute: {cache: false}` must behave like the block form
-    // (`execute:\n  cache: false`). `cache:` is the only sub-key left.
-    for src in [
-        "---\nexecute: {cache: false}\n---\n\n```{python}\nprint(1)\n```\n",
-        "---\nexecute:\n  cache: false\n---\n\n```{python}\nprint(1)\n```\n",
-    ] {
-        let doc = render_document(src);
-        let cell = doc
-            .blocks
-            .iter()
-            .find_map(|b| b.cell.as_ref())
-            .expect("a code cell");
-        assert!(!cell.cache, "cache: false must reach the cell, for:\n{src}");
-    }
-    // Absent -> cached.
-    let doc = render_document("---\ntitle: T\n---\n\n```{python}\nprint(1)\n```\n");
-    assert!(
-        doc.blocks
-            .iter()
-            .find_map(|b| b.cell.as_ref())
-            .expect("a code cell")
-            .cache
     );
 }
 
@@ -2346,8 +2273,8 @@ fn a_trailing_yaml_comment_on_a_cell_option_is_a_comment() {
 }
 
 #[test]
-fn yaml_11_boolean_words_coerce_on_cell_and_execute_flags() {
-    // `#| echo: no` / `execute: {echo: off}` are STRINGS in YAML 1.2; without
+fn yaml_11_boolean_words_coerce_on_cell_flags() {
+    // `#| echo: no` is a STRING in YAML 1.2; without
     // coercion they read as truthy and the cell echoes anyway (a silent no-op).
     assert!(!cell_flag_or("#| echo: no\n1", "echo", true));
     assert!(!cell_flag_or("#| echo: off\n1", "echo", true));
@@ -2355,11 +2282,9 @@ fn yaml_11_boolean_words_coerce_on_cell_and_execute_flags() {
     assert!(cell_flag_or("#| echo: yes\n1", "echo", false));
     // A non-boolean value (`echo: fenced`) still counts as "shown".
     assert!(cell_flag_or("#| echo: fenced\n1", "echo", false));
-    // Unset falls back to the document default.
+    // Unset falls back to the default.
     assert!(cell_flag_or("1 + 1", "echo", true));
     assert!(!cell_flag_or("1 + 1", "echo", false));
-    // The document-level `execute: cache:` default is read from the YAML value:
-    // `front_matter_settings_are_read_as_yaml_not_line_scanned`.
 }
 
 #[test]

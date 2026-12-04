@@ -34,19 +34,16 @@
 //! decidable from the source, and a knob that covered only some of it would be worse than an
 //! honest boundary.
 //!
-//! **Mark a cell with an out-of-band input `#| cache: false`** and it re-runs every time,
-//! along with everything downstream of it. To force one fresh run instead, use the dev-menu
-//! "Restart kernel" (re-executes and rewrites the cache) or `TALIESIN_NO_CACHE` (bypasses it
-//! entirely).
+//! **To pick up an out-of-band input**, force a fresh run: the dev-menu "Restart kernel"
+//! (re-executes and rewrites the cache) or `TALIESIN_NO_CACHE` (bypasses it entirely).
 //!
 //! ## What is (and isn't) stored
 //!
 //! An entry is just the cell's inner output HTML (kernel outputs already render to
 //! self-contained HTML — images are inline data URIs — so there are no sidecar
 //! resource files). Outputs that are execution errors are never stored, so a
-//! transient failure can't get baked in. `#| cache: false` cells are never stored
-//! either (the [`crate::exec`] planner decides that; this module just persists what
-//! it's told). Kernel *variable state* is deliberately not cached — that is what
+//! transient failure can't get baked in (the [`crate::exec`] planner decides that; this
+//! module just persists what it's told). Kernel *variable state* is deliberately not cached — that is what
 //! makes the naive per-cell `cache` approach fragile, so a cold start can only skip work
 //! when the whole document is unchanged (see [`crate::exec`] for the replay rule).
 

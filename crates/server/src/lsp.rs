@@ -3242,29 +3242,25 @@ mod tests {
         handshake(&client);
 
         let uri = Url::parse("file:///tmp/tali-lsp-comp-fm.tmd").unwrap();
-        // Line 2 is an indented key position under `execute:`.
-        let text = "---\nexecute:\n  \n---\n\nBody.\n".to_string();
+        // Line 2 is an indented key position under `listing:`.
+        let text = "---\nlisting:\n  \n---\n\nBody.\n".to_string();
         did_open(&client, &uri, text);
         let _ = recv_publish(&client);
 
         let items = complete_at(&client, &uri, 21, 2, 2);
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-        // `cache` is the only `execute:` child since `echo`/`include` were retired
-        // (2026-08-02), so it is what an indented completion under `execute:` must offer.
-        let cache = items
+        let contents = items
             .iter()
-            .find(|i| i.label == "cache")
-            .unwrap_or_else(|| panic!("expected an `execute:` child key, got {labels:?}"));
+            .find(|i| i.label == "contents")
+            .unwrap_or_else(|| panic!("expected a `listing:` child key, got {labels:?}"));
         assert!(
-            !items
-                .iter()
-                .any(|i| i.label == "echo" || i.label == "include"),
+            !items.iter().any(|i| i.label == "sort"),
             "a retired sub-key must never be OFFERED: {labels:?}"
         );
         // Every item carries its kind, which is what the editor draws an icon from and
         // sorts by; without one the list degrades to undifferentiated text.
         assert_eq!(
-            cache.kind,
+            contents.kind,
             Some(lsp_types::CompletionItemKind::PROPERTY),
             "a front-matter key completes as a property"
         );
@@ -3376,11 +3372,9 @@ mod tests {
         for key in ["name", "viewof", "input", "label"] {
             assert!(js.iter().any(|l| l == key), "`{key}` on {{js}}: {js:?}");
         }
-        for key in ["echo", "cache"] {
-            assert!(!js.iter().any(|l| l == key), "`{key}` on {{js}}: {js:?}");
-        }
+        assert!(!js.iter().any(|l| l == "echo"), "`echo` on {{js}}: {js:?}");
         let python = offered(7);
-        for key in ["echo", "cache", "label"] {
+        for key in ["echo", "label"] {
             assert!(
                 python.iter().any(|l| l == key),
                 "`{key}` on {{python}}: {python:?}"
@@ -3413,12 +3407,7 @@ mod tests {
             "echo set above: {repeated:?}"
         );
         assert!(repeated.iter().any(|l| l == "label"), "{repeated:?}");
-        // Nothing runs a display language, so nothing keeps its output in `_freeze/`.
         let bash = offered(19);
-        assert!(
-            !bash.iter().any(|l| l == "cache"),
-            "cache on {{bash}}: {bash:?}"
-        );
         assert!(bash.iter().any(|l| l == "echo"), "{bash:?}");
     }
 
