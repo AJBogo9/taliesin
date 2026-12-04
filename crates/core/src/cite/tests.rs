@@ -808,21 +808,6 @@ fn parenthesis_delimited_entries_do_not_cascade_drop() {
     );
 }
 
-#[test]
-fn a_page_entry_overrides_a_shared_entry_with_the_same_key() {
-    let mut b = parse_bib(
-        "@book{k,\n  title = {From the project},\n  author = {A. One},\n  year = {2001}\n}\n",
-    );
-    b.overlay(parse_bib(
-        "@book{k,\n  title = {From the page},\n  author = {B. Two},\n  year = {2002}\n}\n",
-    ));
-    let f = b.format("k").expect("the merged key formats");
-    assert!(
-        f.contains("From the page") && !f.contains("From the project"),
-        "the page's layer wins: {f}"
-    );
-}
-
 /// A broken `@ref` is squiggled under the token, not across the line, and the
 /// whole-line fallback survives for a token the scan cannot find.
 ///

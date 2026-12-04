@@ -93,12 +93,6 @@ pub struct Site {
     pub root: PathBuf,
     pub config: SiteConfig,
     pub pages: Vec<Page>,
-    /// The project-wide `bibliography:` (`_site.yml`), resolved once at discovery against
-    /// the site root: absolute `.bib` paths, in declaration order, a file not written yet
-    /// included (see `bibliography::resolve_shared`). Empty for a project that declares
-    /// none. Laid **under** each page's own `bibliography:`, so a
-    /// page can override a shared entry (`site::bibliography`).
-    pub bibliography: Vec<PathBuf>,
     /// Diagnostics about the project itself, gathered during discovery: its `_site.yml`,
     /// a page's front matter as discovery reads it. Each is
     /// located, relative to the site root: `file` is `_site.yml` or a page's `rel` (a
@@ -126,9 +120,7 @@ pub struct Site {
     pub standalone: bool,
 }
 
-mod bibliography;
 mod chrome;
-pub(crate) use bibliography::{project_bibliography_has_entries, shared_for_single_doc};
 mod feed;
 mod meta;
 mod seo;
@@ -297,8 +289,8 @@ impl Site {
     }
 
     /// [`discover_with`](Self::discover_with), optionally narrowed to one document
-    /// (see [`discover_document`](Self::discover_document)): config, pages, the shared
-    /// bibliography and the discovery warnings. Nothing is rendered: every page resolves its
+    /// (see [`discover_document`](Self::discover_document)): config, pages and the
+    /// discovery warnings. Nothing is rendered: every page resolves its
     /// cross-references on its own, so discovery has no whole-project pass.
     pub fn discover_scoped(root: &Path, drafts: DraftMode, only: Option<&Path>) -> Site {
         let mut warnings = Vec::new();
@@ -321,22 +313,25 @@ impl Site {
             Some(only) => vec![website_page(root, only.to_path_buf(), &mut warnings)],
         };
 
-        // Once, and against the site root: a project-wide `.bib` path is written
-        // relative to `_site.yml`, not to whichever page happens to be rendering, and a bad
-        // one should be reported once rather than on every page.
-        let bibliography = bibliography::resolve_shared(root, &config.bibliography, &mut warnings);
-
         let standalone = only.is_some();
 
         Site {
             root: root.to_path_buf(),
             config,
             pages,
-            bibliography,
             warnings,
             config_warning_count,
             excluded_drafts,
             standalone,
+        }
+    }
+
+    /// What every page of this project inherits from `_site.yml`: the `author:` a dated
+    /// page's byline falls back to. One value, so a render call site names the project once
+    /// instead of listing its policies.
+    pub fn render_defaults(&self) -> crate::render::SiteDefaults {
+        crate::render::SiteDefaults {
+            author: self.config.author.clone(),
         }
     }
 

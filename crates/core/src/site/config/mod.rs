@@ -47,13 +47,6 @@ pub struct SiteConfig {
     /// Project-pinned Python interpreter (`python:` in `_site.yml`), highest
     /// precedence in interpreter resolution. `None` falls back to `.venv`/env/default.
     pub python: Option<String>,
-    /// Project-wide `bibliography:` — `.bib` path(s) relative to the site root, shared by
-    /// every page. It is a layer *under* each page's own `bibliography:`, so a post can
-    /// cite a shared key and still add or override entries locally
-    /// (`Site::shared_bibliography`).
-    ///
-    /// Empty = no shared bibliography, which is the pre-existing per-document-only world.
-    pub bibliography: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -106,7 +99,7 @@ pub(crate) const NATIVE_KEYS: &[&str] = &[
     "python",
     // No `theorems:`. The book-wide numbering policy went with front-matter
     // `theorems.numbered` on 2026-08-02; `shared:` is per-chapter and stays there.
-    "bibliography",
+    // No `bibliography:`, cut 2026-12-04 at zero use: a page that cites names its own `.bib`.
 ];
 
 /// `nav:` section keys (the `{ left }` mapping form). A typo here silently drops the
@@ -145,7 +138,7 @@ pub(super) fn config_warning(
 }
 
 /// `_site.yml`'s text, a leading byte-order mark stripped: the one reader of the file
-/// (the project load below, and `bibliography::shared_for_single_doc`). YAML takes a BOM
+/// ([`load_config`]). YAML takes a BOM
 /// as the start of a second document, so the whole config used to be rejected with "more
 /// than one document", and every setting silently defaulted.
 pub(super) fn read_site_yml(root: &Path) -> std::io::Result<String> {
@@ -197,8 +190,8 @@ pub(in crate::site) fn load_config(root: &Path, warnings: &mut Vec<Warning>) -> 
 
 /// The `_site.yml` `author:` for a document invoked on its own (`build post.tmd`), so its
 /// byline is the one the project build gives it. `None` with no `_site.yml`. The config's
-/// own diagnostics are dropped, as `bibliography::shared_for_single_doc` drops its own:
-/// they belong to the project, not to whichever page is open.
+/// own diagnostics are dropped: they belong to the project, not to whichever page is
+/// open.
 pub(crate) fn author_for_single_doc(root: &Path) -> Option<String> {
     load_config(root, &mut Vec::new()).author
 }
@@ -254,7 +247,6 @@ fn parse_native(
         nav: nav_from(value.get("nav")),
         footer: footer_from(value.get("footer")),
         python: str_of("python"),
-        bibliography: crate::frontmatter::string_list(value.get("bibliography")),
     }
 }
 
@@ -582,38 +574,15 @@ mod config_tests {
         );
     }
 
+    /// The project-wide `bibliography:` was cut on 2026-12-04 at zero use. It is an
+    /// unknown config key and nothing reads it: a page that cites names its own `.bib`.
     #[test]
-    fn parses_a_site_level_bibliography_in_both_shapes() {
-        // A shared `.bib` declared once in `_site.yml` instead of retyped in every post's
-        // front matter. Accepts the same two shapes a page's `bibliography:` does.
-        for (yaml, want) in [
-            ("title: X\nbibliography: refs.bib\n", vec!["refs.bib"]),
-            (
-                "title: X\nbibliography: [a.bib, b.bib]\n",
-                vec!["a.bib", "b.bib"],
-            ),
-            (
-                "title: X\nbibliography:\n  - a.bib\n  - b.bib\n",
-                vec!["a.bib", "b.bib"],
-            ),
-        ] {
-            let mut w = Vec::new();
-            let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-            let cfg = parse_native(&v, &mut w, ConfigSource(None));
-            let w: Vec<String> = w.iter().map(located).collect();
-            assert_eq!(cfg.bibliography, want, "shape {yaml:?}");
-            assert!(
-                w.iter().all(|m| !m.contains("config key")),
-                "bibliography is a recognized _site.yml key: {w:?}"
-            );
-        }
-        let mut w = Vec::new();
-        let v: serde_yaml::Value = serde_yaml::from_str("title: X\n").unwrap();
+    fn a_site_level_bibliography_is_not_a_config_key() {
+        let w = cfg_warnings("title: X\nbibliography: refs.bib\n");
         assert!(
-            parse_native(&v, &mut w, ConfigSource(None))
-                .bibliography
-                .is_empty(),
-            "an absent bibliography: is an empty list"
+            w.iter()
+                .any(|w| w.contains("unknown config key `bibliography`")),
+            "{w:?}"
         );
     }
 
@@ -980,17 +949,16 @@ mod config_tests {
         let dir = tmp("bom");
         std::fs::write(
             dir.join("_site.yml"),
-            "\u{feff}title: With BOM\nbibliography: refs.bib\n",
+            "\u{feff}title: With BOM\nauthor: Ada\n",
         )
         .unwrap();
-        std::fs::write(dir.join("refs.bib"), "@misc{k, title={T}}\n").unwrap();
         let mut warnings = Vec::new();
         let cfg = load_config(&dir, &mut warnings);
         assert_eq!(cfg.title.as_deref(), Some("With BOM"), "{warnings:?}");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(
-            crate::site::shared_for_single_doc(&dir).len(),
-            1,
+            author_for_single_doc(&dir).as_deref(),
+            Some("Ada"),
             "the single-document reader of `_site.yml` strips it too"
         );
         let _ = std::fs::remove_dir_all(&dir);

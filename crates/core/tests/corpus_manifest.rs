@@ -49,8 +49,6 @@ const CORPUS_DOCS: &[&str] = &[
     "reader/preferences.tmd",
     "recipes/csv-figure.tmd",
     "render-fixes/index.tmd",
-    "shared-bib/index.tmd",
-    "shared-bib/notes.tmd",
     "single-page-report/index.tmd",
     "single-page-report/subsections/_complete-pooling-model.tmd",
     "single-page-report/subsections/_data-description.tmd",

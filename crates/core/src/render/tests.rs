@@ -3146,30 +3146,20 @@ fn bibliography_paths_accepts_scalar_seq_and_spaced_path() {
 }
 
 /// The `.bib` files a directly opened page cites from, for the editor (audit 2026-09-24,
-/// bibtex #10): the project's shared `bibliography:` first, then the page's own in the
-/// order it lists them, read as YAML from a front matter whose lines end at a lone `\r`
+/// bibtex #10): the page's own in the order it lists them, read as YAML from a front matter whose lines end at a lone `\r`
 /// too, and only paths the render would read.
 #[test]
-fn bibliography_files_are_the_shared_ones_then_the_pages_own() {
+fn bibliography_files_are_the_pages_own_in_order() {
     let dir = std::env::temp_dir().join(format!("tali-bibfiles-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("posts")).unwrap();
-    std::fs::write(
-        dir.join("_site.yml"),
-        "title: S\nbibliography: shared.bib\n",
-    )
-    .unwrap();
-    std::fs::write(dir.join("shared.bib"), "").unwrap();
+    std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     let base = dir.join("posts");
     let src = "---\rtitle: P\rbibliography: [a.bib, refs.json, b.bib]\r---\r\rBody.\r";
     let root = crate::includes::absolutize(&dir);
     assert_eq!(
         bibliography_files(src, &base),
-        vec![
-            root.join("shared.bib"),
-            root.join("posts/a.bib"),
-            root.join("posts/b.bib")
-        ]
+        vec![root.join("posts/a.bib"), root.join("posts/b.bib")]
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -7523,7 +7513,7 @@ fn every_block_in_every_real_document_has_exactly_one_root() {
     collect_tmd(&repo.join("corpus"), &mut files);
     files.sort();
     assert!(
-        files.len() >= 60,
+        files.len() >= 50,
         "expected the corpus documents, found {}",
         files.len()
     );

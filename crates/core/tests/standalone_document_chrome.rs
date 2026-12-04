@@ -24,7 +24,7 @@ fn a_lone_document_is_marked_standalone() {
 
 #[test]
 fn a_project_page_built_alone_is_standalone_and_its_project_is_not() {
-    let alone = Site::discover_document(&corpus("shared-bib/index.tmd"));
+    let alone = Site::discover_document(&corpus("journal/index.tmd"));
     assert!(
         alone.standalone,
         "a page built on its own publishes nothing its project's nav links to"
@@ -34,8 +34,8 @@ fn a_project_page_built_alone_is_standalone_and_its_project_is_not() {
         "and it is still built with its project's config"
     );
     assert!(
-        !Site::discover(&corpus("shared-bib")).standalone,
-        "corpus/shared-bib HAS an _site.yml, so its pages keep project chrome"
+        !Site::discover(&corpus("journal")).standalone,
+        "corpus/journal HAS an _site.yml, so its pages keep project chrome"
     );
 }
 
@@ -50,7 +50,7 @@ fn a_standalone_document_renders_no_site_header_or_footer() {
 
 #[test]
 fn a_project_page_still_renders_its_header() {
-    let site = Site::discover(&corpus("shared-bib"));
+    let site = Site::discover(&corpus("journal"));
     let page = site.pages.first().expect("a page");
     let ctx = site.page_chrome(page);
     assert!(

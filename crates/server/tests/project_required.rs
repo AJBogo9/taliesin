@@ -104,7 +104,7 @@ fn build_of_a_subdirectory_of_a_project_names_the_project() {
 
 #[test]
 fn build_of_a_real_project_still_works() {
-    let (ok, _out, stderr) = run(&["build", &corpus("shared-bib"), "--no-exec"]);
+    let (ok, _out, stderr) = run(&["build", &corpus("journal"), "--no-exec"]);
     assert!(
         ok,
         "a directory WITH _site.yml still builds; stderr: {stderr}"

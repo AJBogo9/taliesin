@@ -448,8 +448,8 @@ struct PageDoc {
     cell_free: bool,
     /// Every file this page's last render read or looked for, recorded by the read sites
     /// themselves ([`taliesin_core::reads`]) and keyed as [`record_key`] keys them: its
-    /// source, each `{{< include >}}` it tried, each `.bib` it loaded (the project's shared
-    /// one too), each image it measured or checked, each page a link of its points at. A
+    /// source, each `{{< include >}}` it tried, each `.bib` it loaded, each image it
+    /// measured or checked, each page a link of its points at. A
     /// change to any of them rebuilds the page ([`rebuild_project`]).
     reads: taliesin_core::reads::Reads,
     /// Each file this page's last build only looked at ([`Access::Probed`]: an image, a
@@ -2042,8 +2042,8 @@ fn rebuild_project(project: &Arc<Project>, changed: &HashSet<PathBuf>) {
         // A page depends on every file its last render read or looked for
         // ([`PageDoc::reads`]), recorded by the read sites themselves rather than re-derived
         // from its source: two re-derivations (the include walk, the front-matter
-        // `bibliography:`) plus a special case for `_site.yml`'s shared one each missed a
-        // file the render read, so a shared `.bib` declared before it existed, an image
+        // `bibliography:`) each missed a file the render read, so a `.bib` declared before it
+        // existed, an image
         // added or re-exported at a new size, never rebuilt the page that showed it (audit
         // 2026-09-24 C4, C7). A changed directory takes every file under it along.
         //
@@ -3417,15 +3417,13 @@ mod project_tests {
         out
     }
 
-    /// Finding 16. `_site.yml`'s project-wide `bibliography:` is a render input of every
-    /// page (`Site::render_defaults` lays it under each page's own), and it is named in no
-    /// page's own source, so a dependency walk that read the PAGE could never see it: the
-    /// open tab kept serving the citation it had, and a browser reload served the same one.
-    /// The page's render reads the file, and what a render reads is what it depends on.
+    /// Finding 16. A `.bib` is a render input of the page that cites from it: a save to it
+    /// rebuilds the open page, or the tab keeps serving the citation it had. The page's
+    /// render reads the file, and what a render reads is what it depends on.
     #[test]
-    fn a_shared_bibliography_save_rebuilds_the_pages_that_inherit_it() {
-        let dir = scratch("shared-bib");
-        std::fs::write(dir.join("_site.yml"), "title: T\nbibliography: refs.bib\n").unwrap();
+    fn a_bibliography_save_rebuilds_the_page_that_cites_from_it() {
+        let dir = scratch("page-bib");
+        std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
             dir.join("refs.bib"),
             "@article{k,\n title = {One},\n year = {2020}\n}\n",
@@ -3433,16 +3431,11 @@ mod project_tests {
         .unwrap();
         std::fs::write(
             dir.join("index.tmd"),
-            "---\ntitle: Home\n---\n\nAs shown in [@k].\n",
+            "---\ntitle: Home\nbibliography: refs.bib\n---\n\nAs shown in [@k].\n",
         )
         .unwrap();
 
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
-        assert_eq!(
-            project.site.lock().bibliography.len(),
-            1,
-            "the project must actually resolve its shared `.bib`, or this proves nothing"
-        );
         let _tab = open_rendered(&project, "index.tmd");
 
         // The author fixes a wrong year and saves. Nothing else on disk moves.
@@ -3457,7 +3450,7 @@ mod project_tests {
         assert_eq!(
             queued(&mut build_rx, &mut fast_rx),
             vec!["index.tmd".to_string()],
-            "the open page inherits the shared bibliography, so its save must rebuild it"
+            "the open page cites from the bibliography, so its save must rebuild it"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3514,14 +3507,13 @@ mod project_tests {
     /// this, the fix above would read as correct while quietly rebuilding the whole warm
     /// set on every image or stylesheet write.
     #[test]
-    fn a_project_with_no_shared_bibliography_still_rebuilds_nothing_on_an_unrelated_save() {
-        let dir = scratch("no-shared-bib");
+    fn a_bib_no_page_declares_rebuilds_nothing_when_saved() {
+        let dir = scratch("undeclared-bib");
         std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(dir.join("refs.bib"), "@article{k,\n year = {2020}\n}\n").unwrap();
         std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
 
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
-        assert!(project.site.lock().bibliography.is_empty());
         let _tab = open_rendered(&project, "index.tmd");
 
         let changed: HashSet<PathBuf> = std::iter::once(dir.join("refs.bib")).collect();
@@ -3681,19 +3673,17 @@ mod project_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Audit 2026-09-24 C4. The natural order is to declare `bibliography: refs.bib` in
-    /// `_site.yml`, then create `refs.bib`. Discovery dropped a declared file that did not
-    /// exist yet, so no page depended on it: creating it rebuilt nothing, citations stayed
-    /// raw keys, and the dev menu went on saying the file was not found while it existed,
-    /// even after the page itself was rebuilt. A file a render looked for and did not find
-    /// is a dependency like any other.
+    /// Audit 2026-09-24 C4. The natural order is to declare `bibliography: refs.bib`, then
+    /// create `refs.bib`. A file a render looked for and did not find is a dependency like
+    /// any other: creating it rebuilds the page, the citation resolves, and nothing goes on
+    /// saying the file is missing.
     #[test]
-    fn a_shared_bibliography_created_after_it_was_declared_is_picked_up() {
+    fn a_bibliography_created_after_it_was_declared_is_picked_up() {
         let dir = scratch("late-bib");
-        std::fs::write(dir.join("_site.yml"), "title: T\nbibliography: refs.bib\n").unwrap();
+        std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
         std::fs::write(
             dir.join("index.tmd"),
-            "---\ntitle: Home\n---\n\nAs shown in [@k].\n",
+            "---\ntitle: Home\nbibliography: refs.bib\n---\n\nAs shown in [@k].\n",
         )
         .unwrap();
         let (project, mut build_rx, mut fast_rx) = project_and_lanes(&dir);
@@ -4609,9 +4599,9 @@ mod project_tests {
     /// Audit 2026-09-24 invalidation #10. `reload_open_tabs` drops every page's state so the
     /// reload re-renders against the new site, and a page nobody has open has none. A build
     /// already in flight for such a page used to put a state back when it finished, carrying
-    /// the render defaults it captured before the drop: measured, a `bibliography:` switched
-    /// in `_site.yml` while a closed page's cell ran left that page serving the old citation
-    /// on every later GET. Both publishing steps of a build must leave a dropped page alone.
+    /// the render defaults it captured before the drop: measured, a project-wide
+    /// `bibliography:` (cut 2026-12-04) switched in `_site.yml` while a closed page's cell ran
+    /// left that page serving the old citation on every later GET. Both publishing steps of a build must leave a dropped page alone.
     #[test]
     fn a_build_in_flight_does_not_bring_back_a_dropped_page_state() {
         let dir = scratch("resurrect");

@@ -392,7 +392,7 @@ fn static_diagnostics_but_local_assets(
     }
     out.extend(dx::validate_js_reactive_graph(blocks));
     out.extend(dx::validate_a11y(blocks));
-    out.extend(dx::citations_without_bibliography(&fm, blocks, base));
+    out.extend(dx::citations_without_bibliography(&fm, blocks));
     // No `csl:` rule here: it lives on the render path (`frontmatter::validate_front_matter`),
     // so it reaches the preview too and arrives with the rendered doc's warnings. Calling it
     // here as well would report it twice.
@@ -418,7 +418,7 @@ impl PageRender {
     }
 
     /// Render a page's source the way every verb renders it. A page of a project renders
-    /// through the project path: the project's shared `bibliography:`, and the containment root its
+    /// through the project path: the project's `author:`, and the containment root its
     /// `_site.yml` declares. A document with no project renders through
     /// [`taliesin_core::render_single_doc`], confined to its own folder: the project path would
     /// infer its root from the nearest `.git` and resolve an include the build refuses (PT-2,
@@ -765,8 +765,7 @@ fn buffer_diagnostics_standalone(
 /// Every located diagnostic in a project, page by page, in `site.pages` order.
 ///
 /// Renders each page the way the build and the preview do, with the project's own
-/// `render_defaults()`, or it reports diagnostics for a document nobody ships (a page
-/// inheriting the project `bibliography:` looked uncited).
+/// `render_defaults()`, or it reports diagnostics for a document nobody ships.
 fn collect_site_diagnostics(
     root: &Path,
     kernel_cells: &mut usize,
@@ -818,12 +817,6 @@ pub(crate) fn site_wide_warnings(
     // *bodies*, and a `nav:`/`footer:` href never passes through one: it goes straight
     // from the config onto every page, so a typo there ships site-wide.
     for w in site.validate_chrome_links() {
-        out.push(("_site.yml".to_string(), w));
-    }
-    // Hygiene for the project-wide `bibliography:`, reported against `_site.yml` because
-    // that is where it is declared. Unused-entry is site-wide by necessity: a shared entry
-    // one page cites is used, however many pages leave it alone.
-    for w in site.validate_shared_bibliography() {
         out.push(("_site.yml".to_string(), w));
     }
     out

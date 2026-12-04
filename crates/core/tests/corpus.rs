@@ -509,7 +509,7 @@ fn includes_are_resolved_with_origin_files() {
 /// the read sites that note it: one that stopped noting would silently stop that page
 /// updating. So on every corpus document, what a render records must hold every file
 /// another reader says the page uses: each `{{< include >}}` that put a block on the page,
-/// each `.bib` it resolves (the project's shared one too), each local image it shows.
+/// each `.bib` it resolves, each local image it shows.
 #[test]
 fn every_corpus_doc_records_the_files_its_render_reads() {
     let mut files = Vec::new();

@@ -186,8 +186,7 @@ pub fn cell_label<'a>(info: &str, literal: &'a str) -> Option<&'a str> {
 /// Like [`render_document`], but first expands `{{< include >}}` shortcodes relative to
 /// `base_dir`, mapping each block back to its origin file, and resolves citations and
 /// cross-references against the doc's bibliography. `site` carries what the page inherits from its project's `_site.yml` ([`SiteDefaults`]): the
-/// project-wide `bibliography:` laid under the page's own, and the `author:` a dated
-/// page's byline falls back to (`None`: no project). What the
+/// `author:` a dated page's byline falls back to (`None`: no project). What the
 /// site build, the live preview and the project's passes render each page with.
 pub fn render_document_scoped_with_site(
     src: &str,
@@ -209,12 +208,10 @@ pub fn render_document_scoped_with_site(
 /// answer the question. Route a new single-document command through here.
 pub fn render_single_doc(src: &str, base_dir: &Path) -> RenderedDoc {
     let root = crate::includes::single_doc_root(base_dir);
-    // A page of a project inherits its project-wide `bibliography:` and `author:` even when
-    // invoked on its own, so `build post.tmd` and `build <dir>` render the same document
-    // (see `site::shared_for_single_doc`). Those two are all a page inherits from its
-    // project, so there is no other project state to reproduce here.
+    // A page of a project inherits its project's `author:` even when invoked on its own, so
+    // `build post.tmd` and `build <dir>` render the same document. That is all a page
+    // inherits from its project, so there is no other project state to reproduce here.
     let site = SiteDefaults {
-        bibliography: crate::site::shared_for_single_doc(&root),
         author: crate::site::author_for_single_doc(&root),
     };
     render_doc_with_includes_impl(src, base_dir, Some(&root), Some(&site))
@@ -1155,7 +1152,6 @@ fn render_internal_impl(
     let bib_line = crate::frontmatter::bibliography_line(src);
     let bib = load_bibliography(
         &bib_paths,
-        site.map(|s| s.bibliography.as_slice()).unwrap_or(&[]),
         base_dir,
         include_root,
         bib_line,
@@ -1373,33 +1369,17 @@ fn title_block_html(
 /// block are the reference template for a community theme.
 const DARK_CSS: &str = include_str!("../../assets/css/dark.css");
 
-/// Load and merge the bibliography file(s) named in the front matter, resolved
-/// relative to `base_dir`, laid **over** the project-wide `shared` files (already resolved
-/// to absolute paths by `Site::discover`). Returns an empty bibliography when none is found
-/// (citations still de-leak; cross-references still resolve).
-///
-/// Layer order is the feature: `shared` is read first so a page's own entry with the same
-/// key wins, which is how a post corrects a shared reference without editing the shared
-/// file. `shared`'s own diagnostics (unreadable path, duplicate key, dead entry) are NOT
-/// raised here — they belong to `_site.yml`, and raising them per page would print one
-/// project-level mistake once per page (`Site::validate_shared_bibliography`).
+/// Load the bibliography file(s) named in the front matter, resolved relative to
+/// `base_dir`. Returns an empty bibliography when none is found (citations still de-leak;
+/// cross-references still resolve).
 fn load_bibliography(
     paths: &[String],
-    shared: &[PathBuf],
     base_dir: Option<&Path>,
     root: Option<&Path>,
     bib_line: Option<u32>,
     warnings: &mut Vec<Warning>,
 ) -> crate::cite::Bibliography {
     let mut bib = crate::cite::Bibliography::default();
-    let shared: Vec<(String, PathBuf)> = shared
-        .iter()
-        .map(|p| (p.display().to_string(), p.clone()))
-        .collect();
-    // One `@string` table for both layers, read shared first: a page's `.bib` may use a
-    // macro the project's defines, as `\bibliography{shared,page}` would let it.
-    let mut strings = HashMap::new();
-    crate::cite::read_bib_files(&mut bib, &shared, &mut strings);
     let Some(base) = base_dir else {
         return bib;
     };
@@ -1413,10 +1393,8 @@ fn load_bibliography(
     let mut refused = Vec::new();
     let files = page_bib_files(paths, base, root, &mut refused);
     warnings.extend(refused.into_iter().map(locate));
-    let mut page_bib = crate::cite::Bibliography::default();
-    let bib_warnings = crate::cite::read_bib_files(&mut page_bib, &files, &mut strings);
+    let bib_warnings = crate::cite::read_bib_files(&mut bib, &files);
     warnings.extend(bib_warnings.into_iter().map(|m| locate(Warning::new(m))));
-    bib.overlay(page_bib);
     bib
 }
 
@@ -1462,20 +1440,17 @@ fn page_bib_files(
 }
 
 /// The `.bib` files [`render_single_doc`] reads for the document `src` in `base_dir`, in
-/// the order it reads them: the project's shared `bibliography:`, then the page's own, so a
-/// later file's entry wins a key two files define. For the editor, whose citation hover,
-/// go-to-definition and key completion must search the files the page cites from.
+/// the order it reads them, so a later file's entry wins a key two files define. For the
+/// editor, whose citation hover, go-to-definition and key completion must search the files
+/// the page cites from.
 pub fn bibliography_files(src: &str, base_dir: &Path) -> Vec<PathBuf> {
     let root = crate::includes::single_doc_root(base_dir);
     let src = crate::includes::normalize_line_endings(src);
     let paths = crate::frontmatter::FrontMatter::of(&src).bibliography();
-    let mut files = crate::site::shared_for_single_doc(&root);
-    files.extend(
-        page_bib_files(&paths, base_dir, Some(&root), &mut Vec::new())
-            .into_iter()
-            .map(|(_, file)| file),
-    );
-    files
+    page_bib_files(&paths, base_dir, Some(&root), &mut Vec::new())
+        .into_iter()
+        .map(|(_, file)| file)
+        .collect()
 }
 
 /// A top-level block plus its line in the (post-include, post-blank) buffer,

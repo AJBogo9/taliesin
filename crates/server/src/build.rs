@@ -794,7 +794,7 @@ fn build_page_executing(
         // The located diagnostics, structured, for `--format json`: the same set the human log
         // prints.
         let mut diagnostics: Vec<crate::lint::Diagnostic> = Vec::new();
-        // The project's own diagnostics: its `_site.yml` (whose `python:` and `bibliography:`
+        // The project's own diagnostics: its `_site.yml` (whose `python:` and `author:`
         // this page is built with) and this page's front matter as discovery reads
         // it, counted as the site build counts them. A malformed `_site.yml` fails the build
         // like a malformed front matter: nothing in it was read.

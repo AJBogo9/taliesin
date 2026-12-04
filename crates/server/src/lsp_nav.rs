@@ -391,9 +391,9 @@ pub(crate) fn definition_site(text: &str, id: &str) -> Option<(u32, u32)> {
         .map(|(_, line, col)| (line, col))
 }
 
-/// The `.bib` files a citation in the buffer at `uri` resolves against: the page's own and
-/// its project's shared `bibliography:`, in the order the render reads them, so a later
-/// file's entry wins a key two files define.
+/// The `.bib` files a citation in the buffer at `uri` resolves against: the page's own
+/// `bibliography:`, in the order the render reads them, so a later file's entry wins a key
+/// two files define.
 pub(crate) fn bib_files(uri: &lsp_types::Url, text: &str) -> Vec<std::path::PathBuf> {
     let Some(dir) = uri
         .to_file_path()

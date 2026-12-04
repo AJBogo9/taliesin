@@ -57,7 +57,6 @@ the regression net.
 | `agent/executed-read.tmd` | machine | The lone-document fixture: `standalone_document_chrome.rs` (preview and build must agree on a single document's page chrome) and the project-refusal message both name it. |
 | `posts/born-machines.tmd` | machine | Pure prose, no math and no code: the simplest render target in the tree. |
 | `posts/cite-coverage/` | machine | `.bib` edge cases: LaTeX accents → Unicode, a brace-protected corporate author, `@string` substitution, `@incollection` `booktitle`+`pages`, and a manual `# References` heading suppressing the generated one. |
-| `shared-bib/` | machine | A project-wide `bibliography:` in `_site.yml`, merged **under** a page's own `.bib` (same key → the page wins). |
 | `journal/` | machine | A small cell-free site: the site `author:` in a dated page's byline, the Scholar tags and the feed, and a page with its own bibliography. The parallel-build determinism fixture. |
 | `layout/` | machine | `escapes.tmd` (both width escapes), `dense-output.tmd` (the three overflow shapes, and the raw-HTML root that opens in one block and closes in a later one). |
 | `media/` | machine | A `layout-ncol` figure grid, intrinsic `width`/`height` read from the file with the LCP exception, and a theme-adaptive figure. |

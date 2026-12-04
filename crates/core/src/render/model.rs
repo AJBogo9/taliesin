@@ -407,18 +407,10 @@ pub struct ExternalAssets<'a> {
 /// again. `None` at a render entry point means "no project": a single `.tmd` invoked
 /// directly, which is byte-identical to the pre-existing behaviour.
 ///
-/// `bibliography` is inherited as a *layer*, not a fallback: a page's own `bibliography:`
-/// is merged on top of it, so a post can cite a shared key and still add or correct entries
-/// locally (`cite::Bibliography::overlay`).
-///
 /// `author` is the byline of a dated page (2026-11-13), the same name the Scholar
 /// `citation_author` tag carries, so the head and the visible page agree on who wrote it.
 #[derive(Debug, Clone, Default)]
 pub struct SiteDefaults {
-    /// Readable absolute paths to the project-wide `.bib` file(s), already resolved
-    /// against the site root by `Site::discover` — so the render pass neither re-derives
-    /// "relative to what?" nor repeats a bad-path diagnostic once per page.
-    pub bibliography: Vec<std::path::PathBuf>,
     /// The `_site.yml` `author:`, for the byline of a dated page.
     pub(crate) author: Option<String>,
 }

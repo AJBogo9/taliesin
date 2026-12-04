@@ -6,7 +6,7 @@
 //! measured or checked. A file it looked for and did not find is a dependency too, since
 //! creating it changes the page. Re-deriving that set from the source (a second parse of the
 //! includes, a second read of the front matter) had to agree with the readers and did not:
-//! a shared `bibliography:` declared before its file existed, an image added or re-exported
+//! a `bibliography:` declared before its file existed, an image added or re-exported
 //! at a new size, each was a file the page read that no second reader named (audit
 //! 2026-09-24 C4, C7).
 //!

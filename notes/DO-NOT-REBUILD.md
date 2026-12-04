@@ -182,8 +182,16 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 2026-08-08), `taliesin new` (cut 2026-08-17), books (cut 2026-12-04), cross-page references
 (cut 2026-12-04), Mermaid diagrams (cut 2026-12-04), subtitles and page authors (cut
 2026-12-04), the `hero:` banner (cut 2026-12-04), `#| include` (cut 2026-12-04),
-`execute:` with `#| cache` (cut 2026-12-04) and nav `right:`, footer `center:` and four social
-icons (cut 2026-12-04).
+`execute:` with `#| cache` (cut 2026-12-04), nav `right:`, footer `center:` and four social
+icons (cut 2026-12-04) and the project-wide `bibliography:` (cut 2026-12-04).
+
+- **2026-12-04 the project-wide `bibliography:` in `_site.yml` was cut** (owner ruling
+  2026-12-04: build the smallest product; ten blog posts cite, and each names its own
+  `references.bib`). It is an unknown config key, and a page that cites declares its own
+  `.bib`. Gone with it: `site/bibliography.rs` (`resolve_shared`, `shared_for_single_doc`,
+  `validate_shared_bibliography`), `Site::bibliography`, `SiteDefaults::bibliography`,
+  `Bibliography::overlay`, the "nothing in the project's `.bib` loaded" advice and
+  `corpus/shared-bib`. **Do not re-add a bibliography layer a page inherits.**
 
 - **2026-12-04 nav `right:`, footer `center:` and the x/twitter, mastodon, bluesky and email
   icons were cut** (owner ruling 2026-12-04: build the smallest product; the blog's `_site.yml`,

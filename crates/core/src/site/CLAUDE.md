@@ -16,9 +16,6 @@ Module map:
 - `frontmatter.rs` what discovery keeps of a page's front matter (`FrontInfo`, read from
                   `crate::frontmatter::FrontMatter`)
 - `config/`       `_site.yml` → `SiteConfig` (flat native schema; the only path)
-- `bibliography.rs` the project-wide `bibliography:`, resolved once at discovery against the
-                  site root and laid **under** each page's own; plus the hygiene check of
-                  the shared files (`validate_shared_bibliography`)
 - `xref.rs`       the anchors one page's source defines (`scan_page_anchors`), for the editor
 - `feed.rs` `meta.rs` `seo.rs`
 
