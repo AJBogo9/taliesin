@@ -542,6 +542,13 @@ impl KernelSpec {
                     // NOT `PR_SET_PDEATHSIG`: that fires on a parent *thread* exit,
                     // which a tokio worker can do mid-session, killing a live kernel.
                     format!("--IPKernelApp.parent_handle={}", std::process::id()),
+                    // History stays in this kernel's memory (In/Out and %history still
+                    // work). The profile's shared history.sqlite raced between kernels
+                    // started at once: IPython reads "database is locked" as corruption,
+                    // renames the shared file, and its is_file/stat/rename sequence
+                    // killed a racing kernel at init. It also wrote every cell into the
+                    // user's own IPython history.
+                    "--HistoryManager.hist_file=:memory:".into(),
                 ]
             },
             preambles: &[
@@ -670,10 +677,11 @@ pub struct Kernel {
 /// missing interpreter / kernel module is permanent: retrying only delays the honest
 /// error. Default to transient (retry) for unrecognized failures, since the harm being
 /// fixed is a *silent* drop from a recoverable race, and the permanent cases are named.
+/// A missing program is matched by the spawn error's own "cannot launch" wording, not by
+/// "no such file": a kernel that dies in init on any missing file says that too.
 pub(crate) fn start_error_is_transient(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
     !(m.contains("cannot launch") // spawn failed: the interpreter binary is missing
-        || m.contains("no such file") // ditto (the OS error for a missing program)
         || m.contains("no module named")) // the kernel module (ipykernel) is absent
 }
 
@@ -2373,6 +2381,17 @@ mod tests {
             ),
             "a missing interpreter is permanent"
         );
+        // A kernel that died in init on a missing file is not a missing interpreter:
+        // IPython's history-db rename race raised exactly this under concurrent starts,
+        // and reading it as permanent dropped the retry that would have succeeded.
+        assert!(
+            start_error_is_transient(
+                "`python` exited at startup:     return os.stat(self, follow_symlinks=follow_symlinks); \
+                 FileNotFoundError: [Errno 2] No such file or directory: \
+                 '/home/u/.ipython/profile_default/history.sqlite'"
+            ),
+            "a FileNotFoundError inside kernel init is transient"
+        );
         assert!(
             !start_error_is_transient(
                 "`python` exited at startup: ModuleNotFoundError: No module named 'ipykernel'"
@@ -3315,6 +3334,18 @@ mod tests {
         assert!(
             !args.iter().any(|a| a == "--IPKernelApp.parent_handle=1"),
             "parent_handle=1 is disabled in ipykernel 7; pass the real pid"
+        );
+    }
+
+    #[test]
+    fn python_kernel_argv_keeps_history_off_the_shared_sqlite_file() {
+        // the race this closes is described at the flag in `KernelSpec::python`
+        let py = KernelSpec::python(Path::new("python3"));
+        let args = (py.argv)(Path::new("/tmp/tali-kernel-x/connection.json"));
+        assert!(
+            args.iter()
+                .any(|a| a == "--HistoryManager.hist_file=:memory:"),
+            "python kernel argv must keep history in memory; got {args:?}"
         );
     }
 
