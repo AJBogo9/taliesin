@@ -107,6 +107,13 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
        branch deletes `hero.rs`, `xref_cell_label_targets.rs` and `out_dir_mermaid.rs` and edits
        about twenty more test files, so re-count before starting.
 
+233. **`corpus/tech-blog/index.tmd` has drifted from the blog's home page** (found 2026-12-04).
+     The corpus copy is a title only; the blog's `site/index.tmd` sets `title-block-style: none`,
+     lists the four newest posts (`listing:` with `max-items: 4`) and opens with an `.intro` div
+     and a photo. So the home page's listing is not under test. Bring the front matter and the
+     listing across, leave the photo out (the corpus carries no large media), and check what
+     `crates/core/tests/tech_blog.rs` asserts about the home page.
+
 ## Code cells: kept by review, not built yet
 
 From the 2026-09-24 code-cell DX brainstorm, whose parked ideas (each with a revive trigger)
