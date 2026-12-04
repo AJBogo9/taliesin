@@ -370,8 +370,8 @@ pub struct RenderedDoc {
     pub warnings: Vec<Warning>,
     /// Cross-reference anchor → its rendered number (`fig-x`→"3", `tbl-x`, `eq-x`,
     /// `lst-x`). Only the RENDER knows figure/equation numbers (they're
-    /// assigned during emission), so a site build harvests this map per page to give
-    /// CROSS-PAGE `@ref`s their number — the source-scan xref pass can't.
+    /// assigned during emission), so `cite::resolve_xref_markers` reads this map to
+    /// number the page's own `@ref`s, and the LSP reads it for hover and completion.
     pub xref_numbers: std::collections::HashMap<String, String>,
     pub blocks: Vec<Block>,
 }

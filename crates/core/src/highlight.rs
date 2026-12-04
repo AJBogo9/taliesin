@@ -151,9 +151,9 @@ pub fn highlight(code: &str, lang: Option<&str>) -> String {
     };
     let k = key(code, token);
     // The value is an `Arc<str>` so the clone taken under the lock is a refcount bump
-    // and the string copy happens outside it. That matters because the whole-project
-    // render loops (`Site::harvest_xref_numbers` and friends) run pages concurrently,
-    // so this mutex is on several threads' hot path at once.
+    // and the string copy happens outside it. That matters because renders run on a pool
+    // of worker threads (`render/workers.rs`), so this mutex can be on several threads'
+    // hot path at once.
     let hit = CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner())

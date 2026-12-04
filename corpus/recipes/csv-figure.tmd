@@ -26,6 +26,4 @@ ax.set_xlabel("month")
 ax.set_ylabel("sales")
 ```
 
-@fig-sales shows the trend. Swap `{python}` + pandas for `{r}` + readr
-(`read_csv("data.csv")`) to do the same against the R kernel: the `#| label:`
-and `@fig-` reference are identical.
+@fig-sales shows the trend.
