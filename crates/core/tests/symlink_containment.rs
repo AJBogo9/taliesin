@@ -4,7 +4,8 @@
 //! Two rules are pinned here, and they pull in opposite directions:
 //!
 //! * A symlink whose target leaves the enclosing repository is refused, and that
-//!   refusal must not depend on how the document was addressed on the command line.
+//!   refusal must not depend on how the document was addressed on the command line
+//!   (the bare-filename case moves the working directory, so it is in `cwd.rs`).
 //! * A symlink to a sibling directory *inside* the same repository resolves, which is
 //!   how a book shares one `references.bib` with the `paper/` next to it. A symlink is
 //!   a filesystem fact placed by whoever owns the checkout, not something the document
@@ -13,7 +14,7 @@
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use taliesin_core::render_document_scoped_with_site;
 
@@ -31,38 +32,6 @@ fn html(doc: &taliesin_core::RenderedDoc) -> String {
         .map(|b| b.html.as_str())
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-#[test]
-fn an_escaping_symlink_is_refused_when_the_doc_is_addressed_by_bare_filename() {
-    // `taliesin build index.tmd` (no directory component) makes the doc's base dir the
-    // EMPTY path. `std::path::absolute("")` is an error, so the base stayed relative,
-    // the containment root came out empty, and `"".canonicalize()` failed — which the
-    // symlink check treated as "nothing to compare" and let the read through. The same
-    // include was correctly refused as `./index.tmd`, so a `cd` decided whether an
-    // out-of-repo file was inlined into the page.
-    let dir = tmp("bare-filename");
-    let proj = dir.join("proj");
-    fs::create_dir_all(&proj).unwrap();
-    fs::create_dir_all(dir.join("outside")).unwrap();
-    fs::write(proj.join(".git"), b"").unwrap(); // project-root marker
-    let secret = dir.join("outside/secret.txt");
-    fs::write(&secret, b"SECRET-LEAKED-CONTENT").unwrap();
-    symlink(&secret, proj.join("leak.tmd")).unwrap();
-
-    let prev = std::env::current_dir().unwrap();
-    std::env::set_current_dir(&proj).unwrap();
-    let doc = render_document_scoped_with_site("{{< include leak.tmd >}}\n", Path::new(""), None);
-    std::env::set_current_dir(prev).unwrap();
-
-    assert!(
-        !html(&doc).contains("SECRET-LEAKED-CONTENT"),
-        "an out-of-repo symlink target must not be inlined just because the doc was \
-         addressed by bare filename; got: {}",
-        html(&doc)
-    );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

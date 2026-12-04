@@ -810,12 +810,10 @@ mod tests {
 
     #[test]
     fn probe_reports_ipykernel_against_a_real_python() {
-        // Kernel-gated: without TALIESIN_PYTHON this asserts nothing (no live interp).
-        let Some(py) = std::env::var_os("TALIESIN_PYTHON") else {
-            eprintln!("SKIPPED (no live interpreter): set TALIESIN_PYTHON to probe ipykernel");
+        let Some(py) = crate::testutil::live_python() else {
             return;
         };
-        let r = Resolved::fixed(PathBuf::from(py), Provenance::Env);
+        let r = Resolved::fixed(py, Provenance::Env);
         let p = probe(&r);
         assert!(p.runs, "a real python should run --version");
         assert!(p.version.is_some(), "version string captured");
