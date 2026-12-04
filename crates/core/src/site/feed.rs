@@ -25,7 +25,7 @@ impl Site {
     /// would expect rather than in filesystem order.
     pub(crate) fn nav_ordered(&self) -> Vec<&Page> {
         let mut out: Vec<&Page> = Vec::new();
-        for item in self.config.nav.left.iter().chain(&self.config.nav.right) {
+        for item in &self.config.nav.left {
             let Some(href) = item.href.as_deref() else {
                 continue;
             };

@@ -49,7 +49,6 @@
   .tali-brand-logo { display: block; max-height: 1.75rem; width: auto;
     max-width: min(14rem, 45vw, 100%); object-fit: contain; }
   .tali-nav-links { display: flex; align-items: center; gap: .35rem; flex: 1; }
-  .tali-nav-spacer { flex: 1 1 auto; }
   .tali-nav-link { display: inline-flex; flex-direction: column; align-items: flex-start;
     color: var(--tali-muted); text-decoration: none; padding: .35rem .6rem;
     border-radius: var(--tali-radius); white-space: nowrap;
@@ -159,7 +158,6 @@
     /* The button toggles this class (see the inline nav script); replaces the old
        `.tali-nav-toggle:checked ~ .tali-nav-links` checkbox-hack selector. */
     .tali-nav-links.tali-nav-open { display: flex; }
-    .tali-site-nav .tali-nav-spacer { display: none; }
     .tali-nav-link { padding: .7rem 1.15rem; border-radius: 0; }
 
     /* The panel holds two kinds of navigation now: links that LEAVE the page and a TOC
@@ -192,9 +190,8 @@
     display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;
     font: var(--tali-font-body); font-size: .85rem; line-height: 1.2;
     color: var(--tali-muted); }
-  .tali-foot-left, .tali-foot-center, .tali-foot-right { display: inline-flex; align-items: center; gap: 1.1rem; }
-  .tali-foot-left:empty, .tali-foot-center:empty, .tali-foot-right:empty { display: none; }
-  .tali-foot-center { flex: 1 1 auto; justify-content: center; }
+  .tali-foot-left, .tali-foot-right { display: inline-flex; align-items: center; gap: 1.1rem; }
+  .tali-foot-left:empty, .tali-foot-right:empty { display: none; }
   .tali-foot-right { margin-left: auto; }
   .tali-foot-item { color: var(--tali-muted); text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; }
   /* Only actual links highlight on hover — the copyright span is not a link. */

@@ -8,9 +8,9 @@
 //! url: "https://…"            # site URL
 //! favicon: favicon.svg
 //! logo: logo.svg             # brand image in the navbar
-//! nav:                       # a list ⇒ left side; or { left: […], right: […] }
+//! nav:                       # a list, or { left: […] }
 //!   - { text: Blog, href: blog.tmd }
-//! footer:                    # a string ⇒ left text; or { left/center/right }
+//! footer:                    # a string ⇒ left text; or { left, right }
 //!   right: [{ icon: github, href: "…" }]
 //! ```
 //!
@@ -59,18 +59,16 @@ pub struct SiteConfig {
 #[derive(Debug, Clone, Default)]
 pub struct Navbar {
     pub left: Vec<NavItem>,
-    pub right: Vec<NavItem>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Footer {
     pub left: Vec<NavItem>,
-    pub center: Vec<NavItem>,
     pub right: Vec<NavItem>,
 }
 
 /// A navbar/footer entry. `text` is the label; `href` the link; `icon` a bundled
-/// social glyph name (github / linkedin / rss / …) rendered as an inline SVG.
+/// social glyph name (github, linkedin or rss) rendered as an inline SVG.
 #[derive(Debug, Clone, Default)]
 pub struct NavItem {
     pub text: Option<String>,
@@ -111,11 +109,11 @@ pub(crate) const NATIVE_KEYS: &[&str] = &[
     "bibliography",
 ];
 
-/// `nav:` section keys (the `{ left, right }` mapping form). A typo here silently drops
-/// the whole side, so it warns.
-const NAV_SECTION_KEYS: &[&str] = &["left", "right"];
-/// `footer:` section keys (the `{ left, center, right }` mapping form).
-const FOOTER_SECTION_KEYS: &[&str] = &["left", "center", "right"];
+/// `nav:` section keys (the `{ left }` mapping form). A typo here silently drops the
+/// whole nav, so it warns.
+const NAV_SECTION_KEYS: &[&str] = &["left"];
+/// `footer:` section keys (the `{ left, right }` mapping form).
+const FOOTER_SECTION_KEYS: &[&str] = &["left", "right"];
 /// The keys of a single nav/footer item (`{ text, href, icon }`).
 const NAV_ITEM_KEYS: &[&str] = &["text", "href", "icon"];
 
@@ -348,7 +346,7 @@ fn validate_keys(value: &serde_yaml::Value, warnings: &mut Vec<Warning>, src: Co
     }
 }
 
-/// Validate a `nav:`/`footer:` value: a `{ left/right/center }` mapping (section keys
+/// Validate a `nav:`/`footer:` value: a `{ left/right }` mapping (section keys
 /// checked, then each section's items), a bare list of items, or a string label
 /// (nothing to check).
 fn validate_nav_like(
@@ -452,28 +450,25 @@ fn validate_items(
     }
 }
 
-/// `nav:` is a list of items (the left side) or `{ left: […], right: […] }`.
+/// `nav:` is a list of items or `{ left: […] }`.
 fn nav_from(v: Option<&serde_yaml::Value>) -> Navbar {
     match v {
         Some(v) if v.is_mapping() => Navbar {
             left: items(v.get("left")),
-            right: items(v.get("right")),
         },
         Some(v) => Navbar {
             left: items(Some(v)),
-            right: Vec::new(),
         },
         None => Navbar::default(),
     }
 }
 
-/// `footer:` is a string (a single left label) or `{ left/center/right }`, each of
+/// `footer:` is a string (a single left label) or `{ left/right }`, each of
 /// which is a string, a single item, or a list.
 fn footer_from(v: Option<&serde_yaml::Value>) -> Option<Footer> {
     match v {
         Some(v) if v.is_mapping() => Some(Footer {
             left: items(v.get("left")),
-            center: items(v.get("center")),
             right: items(v.get("right")),
         }),
         Some(v) => Some(Footer {
@@ -854,25 +849,47 @@ mod config_tests {
             "nav item typo: {w:?}"
         );
 
-        // A `footer:` center is valid; a bogus footer section warns.
-        let w = cfg_warnings("footer:\n  centre:\n    - text: hi\n");
+        // A bogus footer section warns.
+        let w = cfg_warnings("footer:\n  rigth:\n    - text: hi\n");
         assert!(
             w.iter()
-                .any(|w| w.contains("footer section `centre`") && w.contains("`center`")),
+                .any(|w| w.contains("footer section `rigth`") && w.contains("`right`")),
             "footer section typo: {w:?}"
         );
     }
 
     #[test]
     fn valid_nested_nav_footer_have_no_warnings() {
-        // The real corpus shape: `{ left: [...], right: [...] }` with text/href items and
-        // a footer with left/center/right. Neither may warn.
+        // The real corpus shape: `nav: { left: [...] }` with text/href items and a footer
+        // with left/right. Neither may warn.
         let w = cfg_warnings(concat!(
             "title: Site\n",
-            "nav:\n  left:\n    - text: Blog\n      href: blog.tmd\n  right:\n    - icon: github\n      href: 'https://x'\n",
-            "footer:\n  left:\n    - text: © 2026\n  center:\n    - text: mid\n  right:\n    - text: end\n",
+            "nav:\n  left:\n    - text: Blog\n      href: blog.tmd\n",
+            "footer:\n  left:\n    - text: © 2026\n  right:\n    - icon: github\n      href: 'https://x'\n",
         ));
         assert!(w.iter().all(|w| !w.contains("unknown")), "{w:?}");
+    }
+
+    /// Nav `right:`, footer `center:` and the x/twitter, mastodon, bluesky and email icons
+    /// were cut on 2026-12-04 at zero use. None is read: each is diagnosed, and what it
+    /// named renders nothing.
+    #[test]
+    fn nav_right_footer_center_and_the_cut_icons_are_not_read() {
+        let mut w = Vec::new();
+        let v: serde_yaml::Value = serde_yaml::from_str(
+            "nav:\n  right:\n    - { text: A, href: a.tmd }\nfooter:\n  center:\n    - text: mid\n  right:\n    - { icon: mastodon, href: 'https://m' }\n",
+        )
+        .unwrap();
+        let cfg = parse_native(&v, &mut w, ConfigSource(None));
+        assert!(cfg.nav.left.is_empty(), "{:?}", cfg.nav);
+        let footer = cfg.footer.expect("a footer");
+        assert!(footer.left.is_empty() && footer.right.len() == 1, "{footer:?}");
+        let w: Vec<String> = w.iter().map(|w| w.message.clone()).collect();
+        for needle in ["nav section `right`", "footer section `center`", "icon `mastodon`"] {
+            assert!(w.iter().any(|m| m.contains(needle)), "{needle}: {w:?}");
+        }
+        assert!(super::super::chrome::social_icon("x").is_none());
+        assert!(super::super::chrome::social_icon("email").is_none());
     }
 
     #[test]

@@ -56,7 +56,7 @@ fn site_value(key: &str, p: &str) -> Option<String> {
         "logo" => yq(&format!("logo{p}.svg")),
         "bibliography" => yq(&format!("refs{p}.bib")),
         "nav" => format!(
-            "\n  left:\n    - text: {}\n      href: {}\n  right:\n    - {{ icon: github, href: {} }}",
+            "\n  left:\n    - text: {}\n      href: {}\n    - {{ icon: github, href: {} }}",
             yq(&format!("Nav {p}")),
             yq(&format!("posts{p}/p{p}.tmd")),
             yq(&format!("https://ex.com/g{p}"))

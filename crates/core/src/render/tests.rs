@@ -5291,7 +5291,6 @@ fn the_burger_and_the_on_page_toc_collapse_at_one_breakpoint() {
         ".tali-nav-burger",
         ".tali-nav-links",
         ".tali-nav-links.tali-nav-open",
-        ".tali-nav-spacer",
     ] {
         assert!(
             wide.contains(needle),
