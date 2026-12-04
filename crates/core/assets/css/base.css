@@ -739,12 +739,6 @@
   figure.tali-figure video { display: block; width: 100%; height: auto;
     border: 1px solid var(--tali-border); border-radius: var(--tali-radius);
     background: var(--tali-code-bg); }
-  /* A `dark=` figure ships a light + dark <img> pair; show the one matching the theme.
-     Figure images render inline (centred by `text-align`), so the shown variant reverts
-     to inline, not block. */
-  figure.tali-figure img.tali-img-dark { display: none; }
-  html[data-theme="dark"] figure.tali-figure img.tali-img-light { display: none; }
-  html[data-theme="dark"] figure.tali-figure img.tali-img-dark { display: inline; }
   figure.tali-figure figcaption { margin-top: calc(.5 * var(--tali-u)); }
   /* A `#| label: tbl-` cell whose output is NOT an HTML table (an R `kable()` string
      printed as text, a fixed-width data.frame repr, a cell that never ran) carries its

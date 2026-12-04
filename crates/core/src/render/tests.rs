@@ -1805,7 +1805,7 @@ fn headings_get_deduped_anchor_ids() {
 
 #[test]
 fn standalone_image_becomes_a_numbered_figure() {
-    let doc = render_document("![Scree plot](scree.png){#fig-scree width=50%}\n");
+    let doc = render_document("![Scree plot](scree.png){#fig-scree}\n");
     let h = &doc.blocks[0].html;
     assert!(h.starts_with("<figure"), "got: {h}");
     assert!(h.contains("id=\"fig-scree\""), "got: {h}");
@@ -1815,7 +1815,6 @@ fn standalone_image_becomes_a_numbered_figure() {
         "got: {h}"
     );
     assert!(h.contains("<img src=\"scree.png\""), "got: {h}");
-    assert!(h.contains("style=\"width:50%\""), "got: {h}");
     assert!(
         h.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;1</span>: Scree plot</figcaption>"),
         "got: {h}"
@@ -1891,70 +1890,21 @@ fn a_captionless_figure_has_no_dangling_colon_and_alt_keeps_its_line_breaks() {
 /// escaping "Adjacent").
 #[test]
 fn a_figure_keeps_its_images_title() {
-    let doc = render_document("![A loss curve.](loss.png \"Hover text\"){#fig-t dark=\"d.png\"}\n");
+    let doc = render_document("![A loss curve.](loss.png \"Hover text\"){#fig-t}\n");
     let h = &doc.blocks[0].html;
-    assert_eq!(
-        h.matches("title=\"Hover text\"").count(),
-        2,
-        "both theme variants carry the title: {h}"
-    );
+    assert!(h.contains("title=\"Hover text\""), "{h}");
 }
 
+/// `width=`, `height=` and `dark=` on a figure were cut on 2026-12-04 at zero use: none is
+/// read, so the image keeps its intrinsic size and there is one `<img>`.
 #[test]
-fn figure_with_dark_attr_emits_a_theme_swapped_image_pair() {
-    // A `dark=` source ships a light + dark <img> pair (like `{{< video dark= >}}`); CSS
-    // shows the one matching html[data-theme]. Both variants carry the shared alt + dims.
-    let doc =
-        render_document("![A model fit.](fit-b.png){#fig-fit dark=\"fit-c.png\" width=60%}\n");
+fn a_figure_reads_no_width_height_or_dark() {
+    let doc = render_document(
+        "![A model fit.](fit.png){#fig-fit dark=\"fit-dark.png\" width=60% height=\"40%\"}\n",
+    );
     let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("<img class=\"tali-img-light\" src=\"fit-b.png\""),
-        "light variant: {h}"
-    );
-    assert!(
-        h.contains("<img class=\"tali-img-dark\" src=\"fit-c.png\""),
-        "dark variant: {h}"
-    );
-    assert_eq!(
-        h.matches("alt=\"\"").count(),
-        2,
-        "both variants are presentational beside the caption: {h}"
-    );
-    assert!(h.contains("</span>: A model fit.</figcaption>"), "{h}");
-    assert_eq!(
-        h.matches("style=\"width:60%\"").count(),
-        2,
-        "width on both: {h}"
-    );
-    // No `dark=` → a single <img>, unchanged (no variant classes).
-    let plain = render_document("![Plain.](p.png){#fig-p}\n");
-    assert!(
-        !plain.blocks[0].html.contains("tali-img-"),
-        "no variant class without dark=: {}",
-        plain.blocks[0].html
-    );
-}
-
-#[test]
-fn figure_honors_both_width_and_height() {
-    // `height=` must land in the inline style alongside `width=` (it was silently
-    // dropped before), each escaped like width.
-    let doc = render_document("![Plot](p.png){#fig-p width=50% height=200px}\n");
-    let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("style=\"width:50%;height:200px\""),
-        "both width and height must be in the style: {h}"
-    );
-}
-
-#[test]
-fn figure_height_only_emits_height_style() {
-    let doc = render_document("![Plot](p.png){#fig-p height=200px}\n");
-    let h = &doc.blocks[0].html;
-    assert!(
-        h.contains("style=\"height:200px\""),
-        "a height-only figure must emit a height style: {h}"
-    );
+    assert_eq!(h.matches("<img").count(), 1, "{h}");
+    assert!(!h.contains("fit-dark.png") && !h.contains("style="), "{h}");
 }
 
 #[test]
@@ -4496,24 +4446,6 @@ fn unterminated_fence_warns_located() {
             .iter()
             .any(|w| w.message.contains("unterminated")),
         "a closed fence must not warn"
-    );
-}
-
-#[test]
-fn quoted_figure_width_survives_smart_punctuation() {
-    // Batch 5: comrak's smart-punctuation rewrites the straight quotes in a figure's
-    // `{width="60%"}` to curly quotes in the rendered text, and the attr parser only
-    // stripped straight quotes — leaving `style="width:“60%”"` (invalid CSS, silent
-    // no-op). The value must come out clean.
-    let doc = render_document("![Cap](x.png){#fig-q width=\"60%\" height=\"40%\"}\n");
-    let body = doc.body_html();
-    assert!(
-        body.contains("style=\"width:60%;height:40%\""),
-        "quoted width/height must render clean CSS, got: {body}"
-    );
-    assert!(
-        !body.contains('\u{201c}') && !body.contains('\u{201d}'),
-        "no curly quotes should leak into the style, got: {body}"
     );
 }
 

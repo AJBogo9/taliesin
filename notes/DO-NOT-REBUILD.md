@@ -184,8 +184,16 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 2026-12-04), the `hero:` banner (cut 2026-12-04), `#| include` (cut 2026-12-04),
 `execute:` with `#| cache` (cut 2026-12-04), nav `right:`, footer `center:` and four social
 icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
-`warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04) and
-`{layout-ncol=N}` (cut 2026-12-04) and the `number` and `text` inputs (cut 2026-12-04).
+`warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04),
+`{layout-ncol=N}` (cut 2026-12-04), the `number` and `text` inputs (cut 2026-12-04) and figure
+`width=`, `height=` and `dark=` (cut 2026-12-04).
+
+- **2026-12-04 figure `width=`, `height=` and `dark=` were cut** (owner ruling 2026-12-04:
+  build the smallest product; no figure on any blog branch sets one). None is read: a figure is
+  its image at its intrinsic size (which the build still measures for `width`/`height`
+  attributes), one `<img>`, centred. Gone with them: the inline `style`, the
+  `tali-img-light`/`tali-img-dark` pair and its CSS, `corpus/media/themed-figure.tmd` and
+  `corpus/render-fixes/`. **Do not re-add a per-figure size or theme variant.**
 
 - **2026-12-04 the `number` and `text` input types were cut** (owner ruling 2026-12-04: build
   the smallest product; the blog's one `{{< input >}}` page uses `slider`, `select` and
