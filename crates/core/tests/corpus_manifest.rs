@@ -35,7 +35,6 @@ const CORPUS_DOCS: &[&str] = &[
     "journal/paper.tmd",
     "layout/dense-output.tmd",
     "layout/escapes.tmd",
-    "media/gallery.tmd",
     "media/optimized-images.tmd",
     "media/themed-figure.tmd",
     "native-tmd.tmd",

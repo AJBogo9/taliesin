@@ -4,14 +4,14 @@
 //! The defect: `build_container` (`render/divs.rs`) folds a div's children into one HTML
 //! string and returns a composite `Block` whose `cell` is `None`, while
 //! `Executor::run_through` (`server/src/exec.rs`) only scans **top-level** blocks for a
-//! cell to run. So a `{python}` cell inside a `.callout-note`, a `layout-ncol` grid or a
-//! `.column-page` was dead source: it rendered, and it never ran. Silent, and it
+//! cell to run. So a `{python}` cell inside a `.callout-note` or a `.column-page` was dead
+//! source: it rendered, and it never ran. Silent, and it
 //! contradicts the tool's core promise — a first user who puts a cell in a callout
 //! concludes execution is broken.
 //!
 //! Placement is half the fix and is pinned here too. Splicing the output as a sibling
-//! *after* the container would be visibly wrong for a two-column `layout-ncol` grid (both
-//! cells' outputs stacked below the grid instead of under the cell that produced each),
+//! *after* the container would be visibly wrong for a container holding two cells (both
+//! cells' outputs stacked below the container instead of under the cell that produced each),
 //! so the renderer leaves an empty `data-tali-out-for` slot after each folded cell and the
 //! executor fills that in place.
 //!
@@ -122,7 +122,7 @@ fn a_cell_inside_a_callout_runs_and_its_output_lands_inside_the_callout() {
 }
 
 #[test]
-fn each_cell_of_a_two_column_grid_runs_its_output_into_its_own_column() {
+fn each_cell_of_a_container_runs_its_output_under_its_own_cell() {
     let Some(py) = python_or_skip() else {
         return;
     };
@@ -131,7 +131,7 @@ fn each_cell_of_a_two_column_grid_runs_its_output_into_its_own_column() {
     fs::write(
         &src,
         "---\ntitle: Grid\n---\n\n\
-         ::: {layout-ncol=2}\n\
+         ::: {.column-page}\n\
          ```{python}\n\
          print(\"COL-\" + \"ONE\")\n\
          ```\n\n\
@@ -139,7 +139,7 @@ fn each_cell_of_a_two_column_grid_runs_its_output_into_its_own_column() {
          print(\"COL-\" + \"TWO\")\n\
          ```\n\
          :::\n\n\
-         After the grid.\n",
+         After the container.\n",
     )
     .unwrap();
     let html = build(&src, &dir.join("out.html"), &py);
@@ -152,15 +152,15 @@ fn each_cell_of_a_two_column_grid_runs_its_output_into_its_own_column() {
         html.contains("COL-TWO"),
         "the second column's cell never ran:\n{html}"
     );
-    // Both outputs are INSIDE the grid, not spliced in as siblings after it — which is
-    // what the defect produced, and what would stack both under the grid instead of
+    // Both outputs are INSIDE the container, not spliced in as siblings after it — which is
+    // what the defect produced, and what would stack both under the container instead of
     // under the cell that made each.
-    let grid = between(&html, "class=\"tali-layout\"", "After the grid.");
+    let grid = between(&html, "class=\"column-page\"", "After the container.");
     assert!(
         grid.contains("COL-ONE") && grid.contains("COL-TWO"),
-        "an output landed outside the grid it belongs to:\n{grid}"
+        "an output landed outside the container it belongs to:\n{grid}"
     );
-    // And each output sits in ITS OWN column, which is an ORDERING claim: the grid runs
+    // And each output sits under ITS OWN cell, which is an ORDERING claim: the container runs
     // cell1-source, slot1, cell2-source, slot2 — so the SECOND cell's `<pre>` falls
     // between the two outputs. Both slots stacked at the end of the grid (the shape a
     // sibling splice produces) would leave nothing between them.

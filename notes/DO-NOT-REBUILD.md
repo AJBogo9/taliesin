@@ -184,7 +184,15 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 2026-12-04), the `hero:` banner (cut 2026-12-04), `#| include` (cut 2026-12-04),
 `execute:` with `#| cache` (cut 2026-12-04), nav `right:`, footer `center:` and four social
 icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
-`warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04).
+`warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04) and
+`{layout-ncol=N}` (cut 2026-12-04).
+
+- **2026-12-04 `{layout-ncol=N}` was cut** (owner ruling 2026-12-04: build the smallest
+  product; no branch of the blog writes one). A `layout-ncol` div is a plain div now, its
+  children stacked. It had replaced `.columns`/`.column` on 2026-08-02. Gone with it: the
+  grid arm of `render/divs.rs`, `.tali-layout` and the editor's one generic-div attribute (with
+  `DivScope::Generic`). `corpus/media/gallery.tmd` went with it. **Do not re-add a column
+  grid.**
 
 - **2026-12-04 the `tip` and `warning` callout kinds, callout `title=` and `collapse="false"`
   were cut** (owner ruling 2026-12-04: build the smallest product; every blog callout on every

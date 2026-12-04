@@ -124,9 +124,10 @@ fn js_reactive_graph_flags_dangling_input() {
 /// never reported.
 #[test]
 fn js_reactive_graph_sees_cells_folded_into_a_container() {
-    // The producer is folded into a grid, the consumer is top level. Nothing is wrong here.
+    // The producer is folded into a container, the consumer is top level. Nothing is wrong
+    // here.
     let doc = render_document(
-        "::: {layout-ncol=2}\n```{js}\n//| viewof: n\nreturn html`<input type=range>`;\n```\n\n\
+        "::: {.column-page}\n```{js}\n//| viewof: n\nreturn html`<input type=range>`;\n```\n\n\
          Side.\n:::\n\n```{js}\n//| input: n\nreturn n * 2;\n```\n",
     );
     let m = msgs(&validate_js_reactive_graph(&doc.blocks));

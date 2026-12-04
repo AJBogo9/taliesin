@@ -374,13 +374,9 @@ fn completion_offers_div_attributes_narrowed_to_the_classes_on_the_fence() {
     );
 
     // The other side of the narrowing: a div carrying no callout class falls through to
-    // the generic arm, which reads `layout-ncol=` and nothing else.
+    // the generic arm, which reads no attribute.
     let generic = labels(&response(&stdout, 3));
-    assert!(
-        generic.iter().any(|l| l == "layout-ncol"),
-        "`layout-ncol=` reaches a plain div: {generic:?}"
-    );
-    for absent in ["title", "collapse"] {
+    for absent in ["title", "collapse", "layout-ncol"] {
         assert!(
             !generic.iter().any(|l| l == absent),
             "`{absent}=` is a callout attribute; the generic arm never reads it, so \

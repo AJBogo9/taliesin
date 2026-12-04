@@ -19,16 +19,16 @@ print("from inside a callout")
 ```
 :::
 
-## A cell in a layout grid
+## Two cells in a custom-class div
 
-::: {layout-ncol=2}
+::: {.side-by-side}
 
 ```{python}
-print("left column")
+print("first cell")
 ```
 
 ```{python}
-print("right column")
+print("second cell")
 ```
 
 :::

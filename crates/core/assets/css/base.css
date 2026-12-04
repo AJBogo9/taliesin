@@ -825,7 +825,6 @@
     /* custom multi-column layouts collapse to one column (inline style ⇒ !important).
        minmax(0,1fr), not 1fr: the 0 floor lets wide children (figures/images) shrink
        to the column instead of forcing their intrinsic width and overflowing the page. */
-    .tali-layout { grid-template-columns: minmax(0, 1fr) !important; }
   }
   /* Under 480px the body steps 20px -> 16px, a factor of 0.8, and every serif size steps with
      it so the ladder keeps its desktop proportions. It did not before: `h1` had no override at

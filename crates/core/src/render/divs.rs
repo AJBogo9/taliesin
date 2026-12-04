@@ -608,7 +608,7 @@ fn build_container(
     // only place their per-block identity survives. A folded cell would therefore have
     // rendered and never run, because `Executor::run_through` (crates/server/src/exec.rs)
     // only scans TOP-LEVEL blocks for a `Cell`. So every folded cell — a `{python}` cell
-    // in a `.callout-note`, a `.column-page` escape or a `layout-ncol` grid — is collected onto
+    // in a `.callout-note`, a `.column-page` escape or a custom-class div — is collected onto
     // `Block::nested` here, each with an empty output slot left after it in the folded
     // HTML, so the executor can run them in document order and put each output back where
     // its cell sits. There is no exception to this rule (`.debug` was the one, and it is
@@ -689,11 +689,6 @@ fn build_container(
                 "<div class=\"callout callout-{kind}\"{data}><div class=\"{title_class}\"{title_id_attr}>{title}</div><div class=\"callout-body\">{body}</div></div>"
             ),
         }
-    } else if let Some(ncol) = attrs.get("layout-ncol").and_then(|n| n.parse::<u32>().ok()) {
-        let body = concat(&inner);
-        format!(
-            "<div class=\"tali-layout\" style=\"display:grid;grid-template-columns:repeat({ncol},minmax(0,1fr));gap:1rem\"{data}>{body}</div>"
-        )
     } else {
         // Generic div: any class the author wants (styled by their own CSS). A class that is a
         // near-miss of a known feature class is almost certainly a typo that silently

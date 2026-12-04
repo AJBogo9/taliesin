@@ -14,11 +14,10 @@ pulled toward the global mean in proportion to how little it says on its own, so
 sparse region gets a usable estimate instead of a wide one [@gelman2007multilevel].
 
 ## Non-hierarchical models
-::: {layout-ncol=2}
+
 ![No pooling: one independent parameter per region](images/pooling-none.svg){#fig-model-no-pooling}
 
 ![Complete pooling: one parameter shared by every region](images/pooling-complete.svg){#fig-model-complete-pooling}
-:::
 
 The two non-hierarchical alternatives sit at either end of that behaviour.
 @fig-model-no-pooling fits each region alone and shares nothing, so `ap-south` is

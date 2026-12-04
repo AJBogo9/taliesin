@@ -59,9 +59,9 @@ the regression net.
 | `posts/cite-coverage/` | machine | `.bib` edge cases: LaTeX accents → Unicode, a brace-protected corporate author, `@string` substitution, `@incollection` `booktitle`+`pages`, and a manual `# References` heading suppressing the generated one. |
 | `journal/` | machine | A small cell-free site: the site `author:` in a dated page's byline, the Scholar tags and the feed, and a page with its own bibliography. The parallel-build determinism fixture. |
 | `layout/` | machine | `escapes.tmd` (both width escapes), `dense-output.tmd` (the three overflow shapes, and the raw-HTML root that opens in one block and closes in a later one). |
-| `media/` | machine | A `layout-ncol` figure grid, intrinsic `width`/`height` read from the file with the LCP exception, and a theme-adaptive figure. |
+| `media/` | machine | Intrinsic `width`/`height` read from the file with the LCP exception, and a theme-adaptive figure. |
 | `callouts/kinds.tmd` | machine | The note callout: the 2px left rule and the kind word, an authored heading staying in the author's voice, and a `collapse="true"` fold. |
-| `nested-cells.tmd` | machine | One executable cell per container kind (callout, grid column, width escape, two deep), pinning the output slots' order and depth. |
+| `nested-cells.tmd` | machine | One executable cell per container kind (callout, custom div, width escape, two deep), pinning the output slots' order and depth. |
 | `reactive/` | machine | The `{js}` graph: `//\| viewof`/`name`/`input` chains, the `{{< input >}}` control set, and the error box a throwing cell shows. |
 | `reader/` | machine | Read-only reader enhancers: pre-paint theme, display preferences, the TOC scrollspy. |
 | `highlight.tmd` | machine | Per-language `tali-hl-` scope classes, including the highlighted-but-never-executed languages. Why `ts` and `toml` are the load-bearing cases is in `highlight_langs.rs`. |

@@ -492,20 +492,11 @@ fn a_callout_reads_no_title_attribute_and_folds_only_on_collapse_true() {
 }
 
 #[test]
-fn layout_ncol_div_becomes_grid() {
-    let doc = render_document("::: {layout-ncol=2}\n![](a.png)\n\n![](b.png)\n:::\n");
-    assert_eq!(doc.blocks.len(), 1);
-    let h = &doc.blocks[0].html;
-    assert!(h.contains("tali-layout"), "got: {h}");
-    assert!(h.contains("repeat(2,"), "got: {h}");
-}
-
-#[test]
-fn a_leftover_columns_div_builds_no_grid_and_layout_ncol_still_works() {
+fn a_leftover_columns_or_layout_ncol_div_builds_no_grid() {
     // `.columns`/`.column` were withdrawn on 2026-08-02: two mechanisms for one job, and
     // six weeks of daily writing adopted the other one. What matters is that the classes
     // stopped being READ — a leftover one is a custom class like any other now, styled by
-    // whatever CSS the author brings.
+    // whatever CSS the author brings. `{layout-ncol=N}` followed on 2026-12-04, at zero use.
     let doc = render_document(
         "::: {.columns}\n::: {.column}\nLeft\n:::\n\n::: {.column}\nRight\n:::\n:::\n",
     );
@@ -515,18 +506,11 @@ fn a_leftover_columns_div_builds_no_grid_and_layout_ncol_still_works() {
         "`.columns` no longer builds a grid: {h}"
     );
 
-    // The control: the surviving spelling still lays out side by side, so this test
-    // cannot pass by the grid having broken everywhere.
-    let kept = render_document("::: {layout-ncol=2}\nLeft\n\nRight\n:::\n");
-    let kh: String = kept.blocks.iter().map(|b| b.html.as_str()).collect();
+    let ncol = render_document("::: {layout-ncol=2}\nLeft\n\nRight\n:::\n");
+    let nh: String = ncol.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
-        kh.contains("tali-layout") && kh.contains("repeat(2,"),
-        "`{{layout-ncol=2}}` is still the two-column grid: {kh}"
-    );
-    assert!(
-        kept.warnings.is_empty(),
-        "and it is silent: {:?}",
-        kept.warnings
+        !nh.contains("tali-layout") && !nh.contains("grid-template-columns"),
+        "`{{layout-ncol=2}}` no longer builds a grid: {nh}"
     );
 }
 
@@ -539,7 +523,7 @@ fn a_leftover_columns_div_builds_no_grid_and_layout_ncol_still_works() {
 #[test]
 fn a_block_open_above_a_div_marker_ends_at_it() {
     let doc = render_document(
-        "::: {layout-ncol=2}\n::: {}\n- Alpha item\n:::\n::: {}\n- Beta item\n:::\n:::\n\n\
+        "::: {.column-page}\n::: {}\n- Alpha item\n:::\n::: {}\n- Beta item\n:::\n:::\n\n\
          ::: {.callout-note}\n    code one\n:::\n::: {.callout-note}\n    code two\n:::\n",
     );
     let h: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
@@ -608,8 +592,7 @@ fn a_block_after_an_empty_div_nested_in_a_container_keeps_its_own_wrapper() {
     //
     // Nothing reports it: the callout has content, so the empty-div check skips it, and
     // `.foo` is a custom class, so its own check is silent. The published page loses the
-    // callout's wrapper, its title bar and its class. The same shape breaks a `layout-ncol`
-    // grid whose first column is an empty placeholder.
+    // callout's wrapper, its title bar and its class.
     let doc =
         render_document("::: {.outer}\n::: {.foo}\n:::\n::: {.callout-note}\nInside.\n:::\n:::\n");
     let h: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
@@ -1017,7 +1000,7 @@ fn a_labelled_non_executable_lang_never_phantoms_a_figure_number() {
 
 /// A `tbl-` cell's number is assigned by `apply_table_captions`, which runs AFTER
 /// `group_divs` has folded containers — and it read `blocks[i].cell`, which a folded cell no
-/// longer has. So a `#| label: tbl-x` cell inside a `.callout-note` or a `layout-ncol` grid
+/// longer has. So a `#| label: tbl-x` cell inside a `.callout-note` or a `.column-page`
 /// kept `number: ""`: the executor (which reads the NESTED copy) injected a caption reading
 /// "Table&nbsp;: Latencies", `@tbl-x` never resolved, and the resulting error-severity broken
 /// cross-reference failed `build --strict` on a document that is perfectly valid.

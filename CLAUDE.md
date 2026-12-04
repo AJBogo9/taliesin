@@ -53,7 +53,7 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
     model.rs         the block-model data types (Cell, Block, RenderedDoc, SiteDefaults)
     tests.rs         render unit + corpus-invariant tests
     emit.rs          per-block HTML (server-side highlighting, the `code-fold` <details>)
-    divs.rs          `:::` fenced divs (callouts, the `layout-ncol` grid, width escapes)
+    divs.rs          `:::` fenced divs (callouts, width escapes)
     figure.rs        numbered figures + captions
     extension/       shortcode expansion: `{{< input >}}` only (`{{< include >}}` is
                      resolved a pass earlier). No format-extension mechanism, no `format:`

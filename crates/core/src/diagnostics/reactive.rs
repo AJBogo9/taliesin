@@ -170,7 +170,7 @@ pub fn validate_js_reactive_graph(blocks: &[Block]) -> Vec<Warning> {
     // check off.
     //
     // Asked through `Block::cells()`, not `b.cell`: a bridge cell inside a `.callout-note`
-    // or a `layout-ncol` grid executes and publishes its name at runtime exactly like a
+    // or a `.column-page` executes and publishes its name at runtime exactly like a
     // top-level one, but reading `cell` alone forgets every cell a container folded away
     // (`Block::cells`: "reading `self.cell` directly instead is the bug"), leaving the
     // dangling-input check armed and the page drawing a false error. A KERNEL cell is

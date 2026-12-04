@@ -3009,7 +3009,7 @@ mod project_tests {
             ".callout-note",
             ".panel-tabset",
             ".column-page",
-            "layout-ncol=2",
+            ".custom",
         ] {
             let src = format!(
                 "---\ntitle: T\n---\n\n::: {{{wrapper}}}\n\n\

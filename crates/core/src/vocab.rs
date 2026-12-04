@@ -95,11 +95,6 @@ pub fn div_classes() -> Vec<Named> {
 
 /// Which classes read a given fenced-div attribute.
 enum DivScope {
-    /// A div carrying no feature class. `layout-ncol` also wins over the width escapes in
-    /// the dispatch chain (it is tested second, right after the callout arm), but offering it
-    /// on a `.column-page` would recommend silently replacing the escape with a grid — a
-    /// footgun, not a feature — so it is offered only where it is the intended gesture.
-    Generic,
     /// Every `callout-<kind>`.
     Callouts,
 }
@@ -113,10 +108,6 @@ enum DivScope {
 /// recommend a no-op. Front matter had its own version of that failure until 2026-08-20,
 /// when the one recognized-but-inert key (`csl:`) was withdrawn rather than kept
 /// offered-but-excluded, and `UNSUPPORTED_KEYS` went with it.
-///
-/// `width` is deliberately ABSENT. `validate::validate_column_width` warns that the
-/// equal-width grid ignores it, so completing it would recommend the exact thing `check`
-/// flags.
 pub struct DivAttribute {
     pub name: &'static str,
     pub description: &'static str,
@@ -145,24 +136,14 @@ const DIV_ATTRIBUTES: &[DivAttribute] = &[
         scope: &[DivScope::Callouts],
         probe: "true",
     },
-    DivAttribute {
-        name: "layout-ncol",
-        description: "Lay the div's content out as an N-column grid.",
-        value: "$1",
-        scope: &[DivScope::Generic],
-        probe: "3",
-    },
 ];
 
 impl DivAttribute {
-    /// The class names this attribute is offered on. **Empty means "a div with no feature
-    /// class"** ([`DivScope::Generic`]), which is how the editor reads it — no entry below
-    /// mixes `Generic` with a named class, so the two readings cannot collide.
+    /// The class names this attribute is offered on.
     pub fn classes(&self) -> Vec<String> {
         let mut out = Vec::new();
         for s in self.scope {
             match s {
-                DivScope::Generic => {}
                 DivScope::Callouts => out.extend(
                     crate::render::CALLOUT_KINDS
                         .names()
@@ -415,15 +396,7 @@ mod tests {
     #[test]
     fn every_div_attribute_is_live() {
         for a in DIV_ATTRIBUTES {
-            let classes = a.classes();
-            // An empty scope is `Generic`: a div with no feature class, where the dispatch
-            // chain falls through to the generic arm.
-            let targets = if classes.is_empty() {
-                vec!["tali-probe-generic".to_string()]
-            } else {
-                classes
-            };
-            for class in targets {
+            for class in a.classes() {
                 let plain = div_html(&class, "");
                 let with = div_html(&class, &format!(" {}=\"{}\"", a.name, a.probe));
                 assert_ne!(
@@ -442,9 +415,6 @@ mod tests {
     #[test]
     fn narrowed_div_attributes_are_no_ops_off_their_class() {
         for (class, attr, probe) in [
-            // `layout-ncol` is offered on a plain div only: the callout arm is tested FIRST
-            // in the dispatch chain, so it wins and the grid never fires.
-            ("callout-note", "layout-ncol", "3"),
             // Callout attributes on a width escape: it falls through to the generic arm,
             // which reads neither.
             ("column-page", "collapse", "true"),

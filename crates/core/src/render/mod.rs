@@ -2285,7 +2285,7 @@ fn apply_table_captions(
         // **The folded cells count too**, and they come FIRST — this pass runs after
         // `group_divs`, and a container's children are inside it, which is the order
         // `Block::cell_blocks` defines. Asked as `blocks[i].cell` alone, a `tbl-` cell inside
-        // a `.callout-note` or a `layout-ncol` grid kept `number: ""`: the executor reads the
+        // a `.callout-note` or a `.column-page` kept `number: ""`: the executor reads the
         // NESTED copy, so it injected a caption reading "Table&nbsp;: Latencies", `@tbl-x`
         // never resolved, and the broken cross-reference that followed is error severity —
         // `build --strict` failing on a valid document. `cell_blocks` itself cannot serve
