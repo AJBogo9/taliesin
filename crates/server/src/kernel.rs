@@ -3186,22 +3186,14 @@ mod tests {
             let mut k = Kernel::start_with_retry(&KernelSpec::python(&py), None)
                 .await
                 .expect("kernel should start");
-            // A short per-cell cap so the runaway case below trips fast. Set on the kernel,
-            // NOT via `TALIESIN_CELL_TIMEOUT`: `cell_timeout()` memoizes in a `OnceLock`, so
-            // the env var only ever took effect when this test happened to be the first in
-            // the binary to touch that lock. When it was not, the cap stayed at the 120 s
-            // default, the runaway ran for two minutes, and the 20 s assertion below failed —
-            // which read as "flaky under load" but was purely test-ordering. Nothing about
-            // the assertion is timing-sensitive once the cap is deterministic.
-            k.cell_cap = Some(Duration::from_secs(3));
-
             // stdout stream + a bare expression result
             let html = render_outputs(&k.execute("print('hello'); 6 * 7").await.unwrap());
             assert!(html.contains("hello"), "missing stdout: {html}");
             assert!(html.contains("42"), "missing result: {html}");
 
             // warmth: kernel state persists across executions
-            k.execute("x = 21").await.unwrap();
+            let set = render_outputs(&k.execute("x = 21").await.unwrap());
+            assert!(!set.contains("tali-error"), "x = 21 failed: {set}");
             let warm = render_outputs(&k.execute("print(x * 2)").await.unwrap());
             assert!(warm.contains("42"), "kernel state not retained: {warm}");
 
@@ -3211,6 +3203,12 @@ mod tests {
 
             // A *streaming* runaway cell (the case a per-message timeout never
             // catches) is interrupted at the cap, then the warm kernel recovers.
+            // The short cap is set on the kernel, NOT via `TALIESIN_CELL_TIMEOUT`:
+            // `cell_timeout()` memoizes in a `OnceLock`, so the env var only took effect
+            // when this test was the first in the binary to touch that lock. It is armed
+            // for this cell alone: on a loaded machine a 3 s cap over the cells above cut
+            // ordinary cells short (`1 / 0` came back as a Timeout).
+            k.cell_cap = Some(Duration::from_secs(3));
             let t = std::time::Instant::now();
             let runaway = render_outputs(
                 &k.execute("import time\nwhile True:\n    print('x'); time.sleep(0.05)")
@@ -3226,6 +3224,7 @@ mod tests {
                 runaway.contains("interrupt") || runaway.contains("KeyboardInterrupt"),
                 "runaway cell should report an interrupt: {runaway}"
             );
+            k.cell_cap = None;
             // The kernel survived the interrupt and still holds warm state (x == 21).
             let recovered = render_outputs(&k.execute("print(x * 2)").await.unwrap());
             assert!(
