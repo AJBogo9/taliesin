@@ -250,11 +250,6 @@ pub enum Severity {
     /// a retired class, a missing `alt`).
     #[default]
     Warning,
-    /// Advice, never a defect: printed like any other diagnostic and **never** counted
-    /// against a gate. This is what lets a rule whose fix is "consider rewording" exist at
-    /// all: as anything higher it turned a green gate red, so the only way to keep the gate
-    /// green was to leave the rule off.
-    Suggestion,
 }
 
 /// A non-fatal render warning, optionally carrying a click-to-source location.

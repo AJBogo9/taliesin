@@ -946,10 +946,7 @@ fn single_doc_build_json_emits_structured_diagnostics() {
         // and its `docs_url` were here until 2026-08-08; both went with the catalogue, so a
         // consumer keying on `code` would break loudly rather than reading a stale token.
         assert!(
-            matches!(
-                d["severity"].as_str(),
-                Some("error" | "warning" | "suggestion")
-            ),
+            matches!(d["severity"].as_str(), Some("error" | "warning")),
             "each carries a severity: {d}"
         );
         assert!(d["code"].is_null(), "no code survives the catalogue: {d}");

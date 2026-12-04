@@ -322,7 +322,7 @@ pub(crate) fn cmd_build(args: &[String]) -> ExitCode {
     // executed. Dispatched here, ahead of the project/single-doc split, because
     // `lint::collect_diagnostics` already handles both.
     if check_only {
-        return crate::lint::cmd_check_only(Path::new(path), format, strict);
+        return crate::lint::cmd_check_only(Path::new(path), format);
     }
     // A directory is a multi-page site project (`_site.yml` + `.tmd` pages);
     // a single `.tmd` keeps the original self-contained-page behaviour.
@@ -465,7 +465,7 @@ pub(crate) fn cmd_build(args: &[String]) -> ExitCode {
             log_located(w, path);
             diagnostics.push(crate::lint::diag_from(w, path));
         }
-        problems += crate::lint::blocking(&bundled.problems);
+        problems += bundled.problems.len();
         // A folder always says what it holds; a single file mentions its copies only when
         // it made some, so an in-place build (whose assets are already beside it) is quiet.
         let assets = if out_dir.is_some() || bundled.copied > 0 {
@@ -799,7 +799,7 @@ fn build_page_executing(
         // it, counted as the site build counts them. A malformed `_site.yml` fails the build
         // like a malformed front matter: nothing in it was read.
         let config = crate::lint::project_label(label, page, site);
-        let mut problems = crate::lint::blocking(&site.warnings);
+        let mut problems = site.warnings.len();
         let mut unparseable = site
             .warnings
             .iter()
@@ -1868,7 +1868,7 @@ async fn build_site_async(
     // `--check-only` fails on. They were logged as advice and counted not at all, and a
     // `_site.yml` that dropped a book part built green under `--strict` (audit 2026-09-24
     // NEW-B). Located relative to the site root, like every other line this build prints.
-    let config_problems = crate::lint::blocking(&site.warnings);
+    let config_problems = site.warnings.len();
     // A malformed `_site.yml` is also unparseable: with the config unread the site has no
     // title, no nav and no `url:`, so the feed/sitemap surface silently vanishes. That
     // fails the build with no `--strict`, like an unparseable front matter.
@@ -2231,9 +2231,9 @@ async fn build_site_async(
     }
     // The site-wide half of the check-superset: rules only the whole page registry can
     // judge. A broken cross-page link is exactly the defect a `--strict` build used to
-    // deploy with exit 0. Counted as a page's findings are: advice reported, never counted.
+    // deploy with exit 0. Counted as a page's findings are.
     for (rel, w) in crate::lint::site_wide_warnings(&site) {
-        problems += usize::from(!crate::lint::is_advice(&w));
+        problems += 1;
         log_located(&w, &rel);
         diagnostics.push(crate::lint::diag_from(&w, &rel));
     }

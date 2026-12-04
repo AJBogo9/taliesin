@@ -215,9 +215,8 @@ const COMMANDS: &[Command] = &[
              \x20              gate. Never starts a kernel, so --no-exec is implied, and it\n\
              \x20              refuses --out/--stdout/--jobs (nothing is written)\n\
              \x20 --strict     exit non-zero on any located warning, and on a cell error\n\
-             \x20              (CI gate). A --check-only run is STATIC and starts no kernel,\n\
-             \x20              so there it can only be the warning half — and it additionally\n\
-             \x20              fails on advice (suggestions)\n\
+             \x20              (CI gate). --check-only already fails on every warning and\n\
+             \x20              starts no kernel, so there it changes nothing\n\
              \x20 --jobs <N>   max parallel pages (default: auto, memory- and core-capped;\n\
              \x20              --jobs 1 forces sequential; --jobs 0 same as auto)\n\
              \x20 --no-exec    render code cells as source instead of running them. A build\n\

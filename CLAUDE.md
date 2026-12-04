@@ -135,8 +135,7 @@ crates/server    taliesin-server, bin `taliesin`: CLI + websocket dev server
                    pass every verb wraps (`build`, `--check-only`, the preview, the LSP:
                    render, front matter, static checks, cells when the verb runs them,
                    the project's finish); `Diagnostic`, the one diagnostic type (the
-                   preview's wire carries it too); `blocking` (what fails `--strict`);
-                   `page_static_diagnostics`; `buffer_diagnostics_in_site` (the LSP's
+                   preview's wire carries it too); `page_static_diagnostics`; `buffer_diagnostics_in_site` (the LSP's
                    seam); `cmd_check_only`. **Severity is a field on `render::Warning`**,
                    set by the validator that found the defect; there is no code catalogue
   src/lsp*.rs      `taliesin lsp`, the offline, kernel-free LSP server: ALL editor

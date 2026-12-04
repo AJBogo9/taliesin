@@ -8,7 +8,7 @@
 //!
 //! **How to use:** it is a library with four consumers, not a verb. [`PagePass`] is the one
 //! page pass every verb runs (render, the static checks, the cells when a verb runs them,
-//! the project's finish), and [`blocking`] is what `--strict` counts; `build` and the
+//! the project's finish), and its `problems` are what `--strict` counts; `build` and the
 //! preview wrap the pass around their executors, `build --check-only` ([`cmd_check_only`])
 //! is the front door that reports without writing, and `lsp` reaches it through
 //! [`buffer_diagnostics_in_site`].
@@ -138,7 +138,6 @@ impl Diagnostic {
         let severity = Some(match self.severity {
             Severity::Error => DiagnosticSeverity::ERROR,
             Severity::Warning => DiagnosticSeverity::WARNING,
-            Severity::Suggestion => DiagnosticSeverity::HINT,
         });
         // Carry a one-click fix on `data` (the client echoes it back in a codeAction request)
         // ONLY when a suggestion has a precise column span — then `range` above is exactly the
@@ -220,17 +219,6 @@ fn beside(page: &str, file: &str) -> String {
         }
     }
     out.to_string_lossy().into_owned()
-}
-
-/// Whether a render warning is **advice** rather than a defect, so `build --strict` reports
-/// it and does not fail on it.
-pub(crate) fn is_advice(w: &taliesin_core::render::Warning) -> bool {
-    w.severity == Severity::Suggestion
-}
-
-/// How many of `warnings` block a `--strict` build (i.e. all but the advice).
-pub(crate) fn blocking(warnings: &[taliesin_core::render::Warning]) -> usize {
-    warnings.iter().filter(|w| !is_advice(w)).count()
 }
 
 /// Serialize just the diagnostics as `{ "diagnostics": [...] }`: the shape `build` emits
@@ -453,7 +441,7 @@ pub(crate) struct PagePass {
     /// Every located finding, in one order for every verb: the front matter, the static
     /// checks, what executing found, then the render's and the finish's warnings.
     pub(crate) diags: Vec<Diagnostic>,
-    /// What `--strict` fails on: everything but advice, and every cell that failed.
+    /// What `--strict` fails on: every warning, and every cell that failed.
     pub(crate) problems: usize,
     /// What fails a build with no `--strict`: a front matter that did not parse.
     pub(crate) unparseable: usize,
@@ -592,7 +580,7 @@ impl PagePass {
 
     /// Report `warnings` found on this page, counting what `--strict` fails on.
     pub(crate) fn add(&mut self, warnings: &[taliesin_core::render::Warning]) {
-        self.problems += blocking(warnings);
+        self.problems += warnings.len();
         let label = &self.label;
         self.diags
             .extend(warnings.iter().map(|w| diag_from(w, label)));
@@ -870,7 +858,6 @@ pub(crate) fn severity_word(s: Severity) -> &'static str {
     match s {
         Severity::Error => "error",
         Severity::Warning => "warning",
-        Severity::Suggestion => "suggestion",
     }
 }
 
@@ -888,9 +875,8 @@ fn format_human(diags: &[Diagnostic], color: bool, root: Option<&Path>) -> Strin
         let word = severity_word(d.severity);
         let sev = if color {
             let code = match d.severity {
-                Severity::Error => "\x1b[31m",      // red
-                Severity::Warning => "\x1b[33m",    // yellow
-                Severity::Suggestion => "\x1b[90m", // grey
+                Severity::Error => "\x1b[31m",   // red
+                Severity::Warning => "\x1b[33m", // yellow
             };
             format!("{code}{word}\x1b[0m")
         } else {
@@ -936,55 +922,26 @@ fn human_summary(diags: &[Diagnostic], kernel_cells: usize) -> String {
     let count = |s: Severity| diags.iter().filter(|d| d.severity == s).count();
     let errors = count(Severity::Error);
     let warnings = count(Severity::Warning);
-    let suggestions = count(Severity::Suggestion);
     let mut parts = Vec::new();
-    for (n, word) in [
-        (errors, "error"),
-        (warnings, "warning"),
-        (suggestions, "suggestion"),
-    ] {
+    for (n, word) in [(errors, "error"), (warnings, "warning")] {
         if n > 0 {
             parts.push(format!("{n} {word}{}", plural(n)));
         }
     }
     let n = diags.len();
-    // Don't call advice a "problem". When nothing above `suggestion` fired, the run passed;
-    // saying "3 problems" and then exiting 0 reads like the exit code is broken.
-    let mut s = if errors + warnings == 0 && suggestions > 0 {
-        format!(
-            "{suggestions} suggestion{} (advice; nothing here fails the run)",
-            plural(suggestions)
-        )
-    } else {
-        let mut s = format!("{n} problem{}", plural(n));
-        if !parts.is_empty() {
-            s.push_str(&format!(" ({})", parts.join(", ")));
-        }
-        s
-    };
-    s.push('\n');
-    s
-}
-
-/// Which reported diagnostics **fail** the run: everything but advice, or everything at all
-/// under `--strict`. Advice is always printed (advice you cannot see is advice you cannot act
-/// on) and only gates when the run asks for it, which is the whole point of the third severity.
-fn gating(diags: &[Diagnostic], strict: bool) -> usize {
-    diags
-        .iter()
-        .filter(|d| strict || d.severity != Severity::Suggestion)
-        .count()
+    format!("{n} problem{} ({})\n", plural(n), parts.join(", "))
 }
 
 /// `build <file|dir> --check-only`: render in memory, report every located diagnostic, write
-/// nothing, and exit non-zero if any of them gates (a CI / pre-publish gate). Static only:
+/// nothing, and exit non-zero if there is any (a CI / pre-publish gate). Static only:
 /// no kernel is started and no cell runs, so `--no-exec` is implied rather than needed.
 ///
 /// This is the front door the retired `check` verb was: ~40 lines over the same
 /// [`collect_diagnostics`] kernel `build` itself uses, instead of a second subcommand with
 /// its own flag set, interpreter probe and code catalogue. `--format json` is the tool's one
-/// machine-readable surface; `--strict` widens the gate to include advice.
-pub(crate) fn cmd_check_only(target: &Path, format: &str, strict: bool) -> ExitCode {
+/// machine-readable surface. `--strict` is accepted and changes nothing here: every
+/// diagnostic already fails the run.
+pub(crate) fn cmd_check_only(target: &Path, format: &str) -> ExitCode {
     // `--check-only` dispatches ahead of `build`'s own single-file refusal, so a
     // non-source file needs the same answer here: reporting "no problems found" for a
     // `note.md` the site walker can never discover is the T11 silence in another spelling.
@@ -1030,7 +987,7 @@ pub(crate) fn cmd_check_only(target: &Path, format: &str, strict: bool) -> ExitC
         eprint!("{}", format_human(&diags, color, human_root(target)));
         eprint!("{}", human_summary(&diags, kernel_cells));
     }
-    if gating(&diags, strict) == 0 {
+    if diags.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -2234,41 +2191,6 @@ mod tests {
             "unknown front-matter key `x`",
         )
     }
-    /// NOTE: no validator emits `Suggestion` since the uncited-entry lint was cut on
-    /// 2026-08-20, so this is a hand-built value. The tier's PLUMBING is what these tests
-    /// pin — printed always, gates only under `--strict` — and it is kept dormant
-    /// deliberately; whether to delete the tier outright is a separate scope question.
-    fn suggestion_diag() -> Diagnostic {
-        at(taliesin_core::Severity::Suggestion, "advice, not a defect")
-    }
-
-    /// Advice is always printed and only gates when the run asks. That is the whole point of
-    /// the third severity: a rule whose fix is "consider rewording" must not turn a green CI
-    /// gate red, or the only way to stay green is to leave the rule off.
-    #[test]
-    fn advice_is_always_printed_and_only_gates_under_strict() {
-        let all = vec![error_diag(), warning_diag(), suggestion_diag()];
-        // Printed: `format_human` shows everything at either setting, because advice you cannot
-        // see is advice you cannot act on, so `--strict` changes the GATE, not the output.
-        assert_eq!(format_human(&all, false, None).lines().count(), 3);
-        assert_eq!(gating(&all, false), 2, "default: the error and the warning");
-        assert_eq!(gating(&all, true), 3, "--strict: the advice too");
-    }
-
-    #[test]
-    fn an_advice_only_document_passes_the_default_gate_but_fails_strict() {
-        let advice = vec![suggestion_diag(), suggestion_diag()];
-        assert_eq!(gating(&advice, false), 0);
-        assert_eq!(gating(&advice, true), 2);
-        // …and the summary says so rather than calling advice a "problem" beside an exit 0.
-        let s = human_summary(&advice, 0);
-        assert!(s.contains("2 suggestions"), "counts the advice: {s}");
-        assert!(
-            s.contains("nothing here fails the run"),
-            "explains the exit code: {s}"
-        );
-        assert!(!s.contains("problem"), "advice is not a problem: {s}");
-    }
 
     /// A clean run on a document with executable cells must not claim more than it checked.
     ///
@@ -2344,28 +2266,11 @@ mod tests {
     /// validator (an unreadable path, malformed YAML, a cell that raised), so the constructor
     /// is an ERROR and gates by default. Until 2026-08-08 that came from an unclassified
     /// message falling through to `(GENERIC, ERROR)`; it is explicit now, and this pins it,
-    /// because a constructor that defaulted to `Warning` would silently stop failing a
-    /// `--check-only` run on a page it could not read.
+    /// because a constructor that defaulted to `Warning` would report a page it could not
+    /// read as a mere warning.
     #[test]
     fn a_hard_failure_gates_without_being_classified() {
         let d = Diagnostic::new("a.tmd".into(), None, "cannot read a.tmd".into());
         assert_eq!(d.severity, taliesin_core::Severity::Error);
-        assert_eq!(gating(std::slice::from_ref(&d), false), 1);
-    }
-
-    #[test]
-    fn build_strict_counts_defects_and_ignores_advice() {
-        use taliesin_core::Severity;
-        use taliesin_core::render::Warning;
-        let ws = vec![
-            Warning::new("broken cross-reference: @fig-x".to_string()).severity(Severity::Error),
-            Warning::new("unknown front-matter key `x`".to_string()),
-            Warning::new("advice, not a defect".to_string()).severity(Severity::Suggestion),
-        ];
-        // `--strict` fails on the broken ref and the unknown key, never on the advice.
-        // Hand-built: nothing emits this severity since the uncited-entry lint was cut on
-        // 2026-08-20, and this pins the arithmetic that would gate the next one.
-        assert_eq!(blocking(&ws), 2);
-        assert!(is_advice(&ws[2]) && !is_advice(&ws[0]) && !is_advice(&ws[1]));
     }
 }
