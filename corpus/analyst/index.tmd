@@ -158,7 +158,7 @@ above their solid counterparts, and by week 39 they have converged. That is the 
 we would expect if the canary build started with a regression that was fixed
 incrementally, and it is the claim @sec-model is written to test.
 
-::: {.callout-warning}
+::: {.callout-note}
 ## Week 33 is an outage, not a data point
 
 The storage layer in `ap-south` degraded for most of week 33 and the queue backed up

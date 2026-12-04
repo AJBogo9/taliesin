@@ -15,7 +15,7 @@ fn typos_doc_warns_exactly_on_each_unknown_key() {
     let expected = [
         "unknown front-matter key `descripton` (did you mean `description`?)",
         "unknown listing key `max-itemz` (did you mean `max-items`?)",
-        "unknown callout kind `warnign` (did you mean `warning`?)",
+        "unknown callout kind `nate` (did you mean `note`?)",
         "unknown cell option `labl` (did you mean `label`?)",
         "unknown div class `column-margn` (did you mean `column-margin`?)",
         // No near neighbour, so no guess: `theorems` is far from every live key, and a
@@ -55,7 +55,7 @@ fn typos_doc_warns_exactly_on_each_unknown_key() {
     let callout = doc
         .warnings
         .iter()
-        .find(|w| w.message.contains("`warnign`"))
+        .find(|w| w.message.contains("`nate`"))
         .unwrap();
     assert!(
         callout.line.is_some(),

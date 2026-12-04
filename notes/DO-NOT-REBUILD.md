@@ -183,7 +183,16 @@ wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut 
 (cut 2026-12-04), Mermaid diagrams (cut 2026-12-04), subtitles and page authors (cut
 2026-12-04), the `hero:` banner (cut 2026-12-04), `#| include` (cut 2026-12-04),
 `execute:` with `#| cache` (cut 2026-12-04), nav `right:`, footer `center:` and four social
-icons (cut 2026-12-04) and the project-wide `bibliography:` (cut 2026-12-04).
+icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and the `tip` and
+`warning` callouts with callout `title=` and `collapse="false"` (cut 2026-12-04).
+
+- **2026-12-04 the `tip` and `warning` callout kinds, callout `title=` and `collapse="false"`
+  were cut** (owner ruling 2026-12-04: build the smallest product; every blog callout on every
+  branch is `.callout-note`, titled by a leading `## ` heading, folded with `collapse="true"` or
+  not at all). `note` is the one kind; another kind renders with its class and the
+  unknown-kind diagnostic. A title is a leading heading, and only `collapse="true"` folds. The
+  `--tali-callout-tip`/`-warning` tokens stay: the status colours and `.tali-stderr` use them.
+  **Do not re-add a callout kind or a second way to title one.**
 
 - **2026-12-04 the project-wide `bibliography:` in `_site.yml` was cut** (owner ruling
   2026-12-04: build the smallest product; ten blog posts cite, and each names its own

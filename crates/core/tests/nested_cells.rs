@@ -123,7 +123,7 @@ fn a_cell_two_containers_deep_surfaces_on_the_outer_block() {
     let outer = doc
         .blocks
         .iter()
-        .find(|b| b.html.contains("class=\"column-page\"") && b.html.contains("callout-tip"))
+        .find(|b| b.html.contains("class=\"column-page\"") && b.html.contains("callout-note"))
         .expect("the two-level container");
     assert_eq!(
         outer.nested.len(),

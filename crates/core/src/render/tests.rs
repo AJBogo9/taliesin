@@ -463,21 +463,32 @@ fn callout_wraps_content_using_leading_heading_as_title() {
 }
 
 #[test]
-fn callout_uses_explicit_title_and_default_title() {
-    let titled = render_document("::: {.callout-tip title=\"Pro tip\"}\nDo this.\n:::\n");
-    assert!(titled.blocks[0].html.contains("callout-tip"));
+fn callout_takes_its_title_from_a_leading_heading_else_its_kind() {
+    let titled = render_document("::: {.callout-note}\n## Pro tip\n\nDo this.\n:::\n");
     assert!(
         titled.blocks[0].html.contains(">Pro tip</div>"),
         "got: {}",
         titled.blocks[0].html
     );
 
-    let bare = render_document("::: {.callout-warning}\nBe careful.\n:::\n");
+    let bare = render_document("::: {.callout-note}\nBe careful.\n:::\n");
     assert!(
-        bare.blocks[0].html.contains(">Warning</div>"),
+        bare.blocks[0].html.contains(">Note</div>"),
         "got: {}",
         bare.blocks[0].html
     );
+}
+
+/// `title=` and `collapse="false"` were cut on 2026-12-04 at zero use: neither is read. A
+/// title is a leading heading, and only `collapse="true"` folds a callout.
+#[test]
+fn a_callout_reads_no_title_attribute_and_folds_only_on_collapse_true() {
+    let h = &render_document("::: {.callout-note title=\"Pro tip\"}\nBody.\n:::\n").blocks[0].html;
+    assert!(!h.contains("Pro tip") && h.contains(">Note</div>"), "{h}");
+    let h = &render_document("::: {.callout-note collapse=\"false\"}\nBody.\n:::\n").blocks[0].html;
+    assert!(!h.contains("<details"), "{h}");
+    let h = &render_document("::: {.callout-note collapse=\"true\"}\nBody.\n:::\n").blocks[0].html;
+    assert!(h.contains("<details><summary"), "{h}");
 }
 
 #[test]
@@ -529,7 +540,7 @@ fn a_leftover_columns_div_builds_no_grid_and_layout_ncol_still_works() {
 fn a_block_open_above_a_div_marker_ends_at_it() {
     let doc = render_document(
         "::: {layout-ncol=2}\n::: {}\n- Alpha item\n:::\n::: {}\n- Beta item\n:::\n:::\n\n\
-         ::: {.callout-note}\n    code one\n:::\n::: {.callout-tip}\n    code two\n:::\n",
+         ::: {.callout-note}\n    code one\n:::\n::: {.callout-note}\n    code two\n:::\n",
     );
     let h: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     let columns: Vec<&str> = h.split("<div class=\"tali-div\"").skip(1).collect();
@@ -4279,8 +4290,9 @@ fn mix_over(fg: &str, pct: f64, bg: &str) -> String {
 /// understand" scope. It is held to 3:1 anyway as a quality bar, but only the two floors below
 /// are compliance.)
 ///
-/// Three kinds, not five: `important` and `caution` stopped being author-reachable callout
-/// kinds on 2026-08-03 (`CALLOUT_KINDS`), so this loop no longer scores them here.
+/// `important` and `caution` stopped being author-reachable callout kinds on 2026-08-03,
+/// and `tip` and `warning` on 2026-12-04 (`CALLOUT_KINDS`). The `tip` and `warning` tokens
+/// stay scored here: the status colours, the copy confirmation and `.tali-stderr` use them.
 /// `--tali-callout-important` still exists (`.tali-error`/`.tali-js-error` derive their
 /// surface from it) and is scored separately, below.
 #[test]
@@ -6041,16 +6053,12 @@ fn only_a_generated_callout_kind_label_is_marked_as_the_machine_speaking() {
     );
     for (what, src) in [
         (
-            "a title= attribute",
-            "::: {.callout-note title=\"Why two accent variables\"}\nBody.\n:::\n",
-        ),
-        (
             "a leading heading",
             "::: {.callout-note}\n## Why two accent variables\n\nBody.\n:::\n",
         ),
         (
             "an authored title on a collapsible callout",
-            "::: {.callout-note collapse=\"true\" title=\"Why two accent variables\"}\nBody.\n:::\n",
+            "::: {.callout-note collapse=\"true\"}\n## Why two accent variables\n\nBody.\n:::\n",
         ),
     ] {
         let h = &render_document(src).blocks[0].html;
@@ -6367,7 +6375,7 @@ fn a_callout_is_a_left_rule_and_a_kind_word() {
     // The knobs stop being READ, not merely undocumented — the half that actually changes
     // what the page does, and the only half left now that the registers are gone.
     let html = render_html_page(
-        "---\ntitle: T\n---\n\n::: {.callout-tip appearance=\"simple\" icon=\"false\"}\nBody.\n:::\n",
+        "---\ntitle: T\n---\n\n::: {.callout-note appearance=\"simple\" icon=\"false\"}\nBody.\n:::\n",
         "ca",
     );
     assert!(
@@ -7332,16 +7340,15 @@ fn every_line_pass_agrees_with_comrak_about_what_is_code() {
 
 /// Audit 2026-09-24, scanners #8: a `:::` div opened inside a list item or block quote is
 /// text there, and says so once, at the opening marker. It used to lose its wrapper with
-/// an "empty `.callout-warning` block" diagnostic (the wrong cause, failing the gate) in a
+/// an "empty `.callout-note` block" diagnostic (the wrong cause, failing the gate) in a
 /// list item, and ship as literal text with no diagnostic at all in a block quote.
 #[test]
 fn a_div_inside_a_list_item_or_quote_is_text_with_one_located_warning() {
-    let src = "- First step.\n\n  ::: {.callout-warning}\n  Careful here.\n  :::\n\n\
+    let src = "- First step.\n\n  ::: {.callout-note}\n  Careful here.\n  :::\n\n\
 > ::: {.callout-note}\n> In a quote.\n> :::\n";
     let doc = render_document(src);
     let html = doc.body_html();
-    assert!(html.contains("::: {.callout-warning}"), "{html}");
-    assert!(html.contains("::: {.callout-note}"), "{html}");
+    assert_eq!(html.matches("::: {.callout-note}").count(), 2, "{html}");
     assert!(!html.contains("class=\"callout"), "no wrapper: {html}");
     let lines: Vec<(Option<u32>, &str)> = doc
         .warnings
@@ -7359,7 +7366,7 @@ fn a_div_inside_a_list_item_or_quote_is_text_with_one_located_warning() {
     // The closing marker of such a div, as the last line of its list item, is inside the
     // item too: it must not close the div the list sits in.
     let doc = render_document(
-        "::: {.callout-note}\n- step\n\n  ::: {.callout-warning}\n  Careful.\n  :::\n\n\
+        "::: {.callout-note}\n- step\n\n  ::: {.callout-note}\n  Careful.\n  :::\n\n\
 Still in the note.\n:::\n",
     );
     let html = doc.body_html();

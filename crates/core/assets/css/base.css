@@ -292,8 +292,6 @@
      This is the one place in the furniture with a hue, and spec §5 keeps it deliberately —
      the rule plus the kind word are what distinguish three kinds from each other. */
   .callout-note { border-left-color: var(--tali-callout-note); }
-  .callout-tip { border-left-color: var(--tali-callout-tip); }
-  .callout-warning { border-left-color: var(--tali-callout-warning); }
   .callout-collapse > details > summary.callout-title { cursor: pointer; }
   .callout-collapse > details[open] > summary.callout-title { margin-bottom: 0; }
   /* A folded cell's disclosure label, `#| code-summary:` or the "Code" fallback, set as a

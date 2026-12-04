@@ -108,11 +108,10 @@ fn project(tag: &str, poison: &Poison) -> PathBuf {
         .filter(|(_, v)| !v.is_empty())
         .map(|(k, v)| format!("{k}: {v}\n"))
         .collect();
-    let title = format!("\"T {}\"", p.replace('"', "\\\""));
     let js = format!("{prose}{}", poison.js).replace('"', "\\\"");
     let post = format!(
         "---\n{post_fm}---\n\n## Heading {prose} {{#sec-one}}\n\nText [@key] and \
-         [home](../index.tmd) and [up](#sec-one).\n\n::: {{.callout-note title={title}}}\n\
+         [home](../index.tmd) and [up](#sec-one).\n\n::: {{.callout-note}}\n\
          Body.\n:::\n\n::: {{.x{p}}}\nDiv.\n:::\n\n![Alt {prose}](img{p}.png)\n\n\
          ```{{js}}\nconst s = \"{js}\";\n```\n\n## Two\n\nx\n\n## Three\n\ny\n",
     );

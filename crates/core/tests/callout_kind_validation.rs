@@ -6,7 +6,7 @@ use common::TempProj;
 #[test]
 fn unknown_callout_kind_warns_and_still_renders() {
     let proj = TempProj::new();
-    let src = "# T\n\nIntro.\n\n::: {.callout-warnign}\nBody.\n:::\n";
+    let src = "# T\n\nIntro.\n\n::: {.callout-nate}\nBody.\n:::\n";
     let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let w = doc
         .warnings
@@ -15,7 +15,7 @@ fn unknown_callout_kind_warns_and_still_renders() {
         .expect("a warning for the unknown callout kind");
     assert_eq!(
         w.message,
-        "unknown callout kind `warnign` (did you mean `warning`?)"
+        "unknown callout kind `nate` (did you mean `note`?)"
     );
     assert_eq!(
         w.line,
@@ -24,7 +24,7 @@ fn unknown_callout_kind_warns_and_still_renders() {
     );
     // Render is unchanged: the class is still emitted verbatim.
     assert!(
-        doc.body_html().contains("callout-warnign"),
+        doc.body_html().contains("callout-nate"),
         "callout still renders"
     );
 }
@@ -58,7 +58,7 @@ fn a_callout_kind_the_tool_does_not_define_warns_and_still_renders() {
 #[test]
 fn recognized_callout_kind_does_not_warn() {
     let proj = TempProj::new();
-    let src = "# T\n\n::: {.callout-tip}\nUse the thing.\n:::\n";
+    let src = "# T\n\n::: {.callout-note}\nUse the thing.\n:::\n";
     let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     assert!(
         !doc.warnings

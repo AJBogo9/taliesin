@@ -139,16 +139,9 @@ pub struct DivAttribute {
 /// [`tests::every_div_attribute_is_live`] enforces by rendering every pair below.
 const DIV_ATTRIBUTES: &[DivAttribute] = &[
     DivAttribute {
-        name: "title",
-        description: "Heading text for the box (else a leading heading, else the kind).",
-        value: "$1",
-        scope: &[DivScope::Callouts],
-        probe: "T",
-    },
-    DivAttribute {
         name: "collapse",
-        description: "Fold into a `<details>`: `true` starts closed, `false` starts open.",
-        value: "${1|true,false|}",
+        description: "Fold into a `<details>` that starts closed.",
+        value: "true",
         scope: &[DivScope::Callouts],
         probe: "true",
     },

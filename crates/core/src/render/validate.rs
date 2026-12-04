@@ -79,14 +79,10 @@ pub fn option_acts_on_language(key: &str, lang: &str) -> bool {
 ///
 /// Five kinds shrank to three on 2026-08-03 (visual minimalism pass, task 12):
 /// `important` and `caution` were a coloured box with a different word in it, the same
-/// as `warning`, and no reader could reliably tell the three apart. A document that still
-/// writes one gets the same unknown-kind diagnostic as any other name this tool does not
-/// define.
-pub(crate) const CALLOUT_KINDS: Vocab = Vocab(&[
-    Term::new("note", "Informational callout."),
-    Term::new("tip", "Helpful tip callout."),
-    Term::new("warning", "Warning callout."),
-]);
+/// as `warning`, and no reader could reliably tell the three apart. `tip` and `warning`
+/// went on 2026-12-04: no page used either. A document that still writes one gets the same
+/// unknown-kind diagnostic as any other name this tool does not define.
+pub(crate) const CALLOUT_KINDS: Vocab = Vocab(&[Term::new("note", "Informational callout.")]);
 
 /// Structural feature classes a `:::` fenced div can carry. This is **not** a closed
 /// vocabulary — a div may carry any custom class (styled by the author's own CSS) — so this list
@@ -688,8 +684,8 @@ mod tests {
         );
         assert_eq!(
             CALLOUT_KINDS.names(),
-            ["note", "tip", "warning"],
-            "callout vocabulary should be exactly 3"
+            ["note"],
+            "callout vocabulary should be exactly `note`"
         );
     }
 
@@ -721,10 +717,10 @@ mod tests {
 
     #[test]
     fn unknown_callout_kind_is_flagged_and_located() {
-        let w = validate_callout_kind("warnign", 7, None).expect("an unknown-kind warning");
+        let w = validate_callout_kind("nate", 7, None).expect("an unknown-kind warning");
         assert_eq!(
             w.message,
-            "unknown callout kind `warnign` (did you mean `warning`?)"
+            "unknown callout kind `nate` (did you mean `note`?)"
         );
         assert_eq!(w.line, Some(7));
         assert!(

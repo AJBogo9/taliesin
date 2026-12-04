@@ -191,7 +191,7 @@ fn a_nested_cell_shares_the_kernel_with_the_top_level_cells_around_it() {
          ```{python}\n\
          a = 1\n\
          ```\n\n\
-         ::: {.callout-tip}\n\
+         ::: {.callout-note}\n\
          ```{python}\n\
          b = a + 1\n\
          ```\n\

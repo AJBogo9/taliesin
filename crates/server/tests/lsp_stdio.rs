@@ -349,23 +349,19 @@ fn completion_offers_div_attributes_narrowed_to_the_classes_on_the_fence() {
 
     let callout = response(&stdout, 2);
     let got = labels(&callout);
-    for expected in ["title", "collapse"] {
-        assert!(
-            got.iter().any(|l| l == expected),
-            "`{expected}=` should be offered on a callout: {got:?}"
-        );
-    }
-    for absent in ["ncol", "layout-ncol"] {
+    assert!(
+        got.iter().any(|l| l == "collapse"),
+        "`collapse=` should be offered on a callout: {got:?}"
+    );
+    for absent in ["title", "ncol", "layout-ncol"] {
         assert!(
             !got.iter().any(|l| l == absent),
             "`{absent}=` is inert on a callout (the callout arm is tested FIRST and never \
              reads it) and must not be offered: {got:?}"
         );
     }
-    // The value half comes with the key, and as a snippet, so a closed-set attribute lands
-    // on a value the renderer recognizes instead of an empty pair of quotes. This used to be
-    // checked on `appearance=`, which was retired on 2026-08-15 with the callout's box and
-    // title tint; `collapse=` is the surviving closed set and makes the same point.
+    // The value half comes with the key, so a closed-set attribute lands on a value the
+    // renderer recognizes instead of an empty pair of quotes. `collapse=` reads one value.
     let items = callout.as_array().expect("items");
     let collapse = items
         .iter()
@@ -373,8 +369,8 @@ fn completion_offers_div_attributes_narrowed_to_the_classes_on_the_fence() {
         .expect("collapse is offered");
     assert_eq!(collapse["insertTextFormat"], 2, "{collapse:?}");
     assert_eq!(
-        collapse["insertText"], "collapse=\"${1|true,false|}\"",
-        "the closed value set should be offered as a snippet choice: {collapse:?}"
+        collapse["insertText"], "collapse=\"true\"",
+        "the one value the renderer reads comes with the key: {collapse:?}"
     );
 
     // The other side of the narrowing: a div carrying no callout class falls through to
