@@ -31,16 +31,11 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-/// A private temp dir for this test process, wiped fresh so a prior run can't bias it.
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-repro-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 /// Write a feature-rich, **kernel-free** multi-page website that populates every
 /// aggregate output path at once:
@@ -217,7 +212,7 @@ fn assert_byte_identical(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec
 /// separate paths, are byte-identical across every emitted file.
 #[test]
 fn outputs_are_byte_reproducible_across_separate_processes() {
-    let base = tmp_dir("core");
+    let base = TempDir::new();
     let a_root = base.join("a");
     let b_root = base.join("b");
     write_repro_site(&a_root);
@@ -227,8 +222,6 @@ fn outputs_are_byte_reproducible_across_separate_processes() {
     let b = build_and_collect_all(&b_root);
 
     assert_byte_identical(&a, &b);
-
-    let _ = fs::remove_dir_all(&base);
 }
 
 /// The guard would pass vacuously if the site never populated the aggregate assets it is
@@ -237,7 +230,7 @@ fn outputs_are_byte_reproducible_across_separate_processes() {
 /// (or empties it) is caught here rather than silently narrowing the guard above.
 #[test]
 fn the_repro_site_populates_every_guarded_aggregate() {
-    let base = tmp_dir("cover");
+    let base = TempDir::new();
     let root = base.join("site");
     write_repro_site(&root);
     let out = build_and_collect_all(&root);
@@ -282,6 +275,4 @@ fn the_repro_site_populates_every_guarded_aggregate() {
         theory.contains("Figure&nbsp;1") && theory.contains("Table&nbsp;1"),
         "the refs were not numbered: {theory}"
     );
-
-    let _ = fs::remove_dir_all(&base);
 }

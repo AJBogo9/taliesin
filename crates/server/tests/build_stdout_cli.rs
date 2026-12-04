@@ -11,17 +11,18 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn write_doc(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-stdout-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+mod support;
+use support::TempDir;
+
+fn write_doc() -> (TempDir, PathBuf) {
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     fs::write(
         &doc,
         "---\ntitle: CLI Doc\n---\n\n# Heading\n\nA paragraph.\n",
     )
     .unwrap();
-    doc
+    (dir, doc)
 }
 
 fn build(args: &[&str]) -> (bool, String, String) {
@@ -39,8 +40,7 @@ fn build(args: &[&str]) -> (bool, String, String) {
 
 #[test]
 fn stdout_prints_a_full_html_page_and_writes_no_file() {
-    let doc = write_doc("page");
-    let dir = doc.parent().unwrap().to_path_buf();
+    let (dir, doc) = write_doc();
     let (ok, html, stderr) = build(&[doc.to_str().unwrap(), "--stdout", "--no-exec"]);
 
     assert!(ok, "build --stdout exited non-zero: {stderr}");
@@ -64,14 +64,13 @@ fn stdout_prints_a_full_html_page_and_writes_no_file() {
         !dir.join("doc.html").exists(),
         "--stdout must not also write a file"
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// The human log stays on stderr so the HTML pipes cleanly — the property that makes
 /// `build … --stdout > page.html` a usable replacement for `render … > page.html`.
 #[test]
 fn only_the_page_reaches_stdout() {
-    let doc = write_doc("clean");
+    let (_dir, doc) = write_doc();
     let (ok, html, _stderr) = build(&[doc.to_str().unwrap(), "--stdout", "--no-exec"]);
     assert!(ok);
     assert!(
@@ -79,7 +78,6 @@ fn only_the_page_reaches_stdout() {
         "stdout opens with the page, with no log line ahead of it: {:.120}",
         html
     );
-    let _ = fs::remove_dir_all(doc.parent().unwrap());
 }
 
 /// Two flags that each claim stdout, or each claim a destination, are a contradiction the
@@ -87,9 +85,8 @@ fn only_the_page_reaches_stdout() {
 /// (or, for `--format json`, interleave two streams on one fd).
 #[test]
 fn stdout_conflicts_are_loud() {
-    let doc = write_doc("conflict");
+    let (dir, doc) = write_doc();
     let path = doc.to_str().unwrap().to_string();
-    let dir = doc.parent().unwrap().to_path_buf();
 
     for (args, needle) in [
         (vec![path.as_str(), "out.html", "--stdout"], "Pick one"),
@@ -112,8 +109,6 @@ fn stdout_conflicts_are_loud() {
     let (ok, _out, err) = build(&[dir.to_str().unwrap(), "--stdout"]);
     assert!(!ok, "--stdout on a directory must fail");
     assert!(err.contains("many"), "got: {err}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// A document built on its own is the same page its preview shows, because both verbs
@@ -122,9 +117,7 @@ fn stdout_conflicts_are_loud() {
 /// rather than show an empty list (WP11 leftover).
 #[test]
 fn a_lone_document_names_its_dropped_listing() {
-    let dir = std::env::temp_dir().join(format!("tali-stdout-{}-listing", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     let doc = dir.join("land.tmd");
     fs::write(
         &doc,
@@ -132,7 +125,6 @@ fn a_lone_document_names_its_dropped_listing() {
     )
     .unwrap();
     let (ok, html, stderr) = build(&[doc.to_str().unwrap(), "--stdout", "--no-exec"]);
-    let _ = fs::remove_dir_all(&dir);
     assert!(ok, "build --stdout exited non-zero: {stderr}");
     let classes: Vec<String> = taliesin_core::render::tags(&html)
         .flat_map(|t| {

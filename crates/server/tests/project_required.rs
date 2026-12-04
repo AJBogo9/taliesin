@@ -10,9 +10,12 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+mod support;
+use support::TempDir;
 
 fn run(args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
@@ -103,10 +106,10 @@ fn build_of_a_subdirectory_of_a_project_names_the_project() {
 fn build_of_a_real_project_still_works() {
     // build into a temp dir: a default `_site/` inside the corpus outlives the document
     // when a cut deletes it, and corpus.rs then reads the leftover folder as a document
-    let out = std::env::temp_dir().join(format!("tali-real-project-{}", std::process::id()));
+    let base = TempDir::new();
+    let out = base.join("out");
     let out_s = out.to_string_lossy().into_owned();
     let (ok, _out, stderr) = run(&["build", &corpus("journal"), "--out", &out_s, "--no-exec"]);
-    let _ = std::fs::remove_dir_all(&out);
     assert!(
         ok,
         "a directory WITH _site.yml still builds; stderr: {stderr}"
@@ -162,9 +165,7 @@ fn build_and_preview_report_the_same_path_for_the_same_directory() {
 /// walker's own constant.
 #[test]
 fn build_and_preview_refuse_a_non_source_file_identically() {
-    let dir = std::env::temp_dir().join(format!("tali-md-refusal-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     fs::write(dir.join("note.md"), "# A markdown note\n").unwrap();
     let dir_s = dir.to_string_lossy().into_owned();
     let expected_line = "note.md is not a Taliesin source document.";
@@ -193,15 +194,11 @@ fn build_and_preview_refuse_a_non_source_file_identically() {
         "preview must refuse with the SAME message as build: {preview_err}"
     );
     assert_continuations_hang_under_the_gutter(&preview_err, "is not a Taliesin source document");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn check_only_refuses_a_non_source_file_too() {
-    let dir = std::env::temp_dir().join(format!("tali-md-checkonly-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     fs::write(dir.join("note.md"), "# A markdown note\n").unwrap();
     let dir_s = dir.to_string_lossy().into_owned();
 
@@ -224,8 +221,6 @@ fn check_only_refuses_a_non_source_file_too() {
         out.contains("is not a Taliesin source document"),
         "refusal reaches the json error object on stdout: {out}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// The other half of Defect B: the subject path was already fixed to echo as typed, but
@@ -310,14 +305,6 @@ fn port_from(log: &Path) -> Option<u16> {
     digits.parse().ok()
 }
 
-/// A log file outside every project a test previews, so its writes are no save.
-fn log_path(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "tali-project-required-{}-{name}.log",
-        std::process::id()
-    ))
-}
-
 /// One loopback HTTP/1.1 GET: `(status, body)`.
 fn http_get(port: u16, path: &str) -> Option<(u16, String)> {
     let mut sock = TcpStream::connect(("127.0.0.1", port)).ok()?;
@@ -381,21 +368,20 @@ fn start(target: &Path, log: &Path) -> (Server, u16) {
 /// the document, after the banner, where it is still on screen.
 #[test]
 fn preview_of_a_document_the_project_does_not_publish_says_so() {
-    let dir = std::env::temp_dir().join(format!("tali-unlisted-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let base = TempDir::new();
+    let dir = base.join("site");
     fs::create_dir_all(dir.join("_parts")).unwrap();
     fs::write(dir.join("_site.yml"), "title: B\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
     fs::write(dir.join("_parts/b.tmd"), "A partial.\n").unwrap();
 
-    let log = log_path("unlisted");
+    // outside the project, so its writes are no save
+    let log = base.join("preview.log");
     let (server, _port) = start(&dir.join("_parts/b.tmd"), &log);
     // The server answers only once its startup log is written, so the warning, if any, is
     // already in the log.
     drop(server);
     let stderr = fs::read_to_string(&log).unwrap_or_default();
-    let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_file(&log);
     assert!(
         stderr.contains("_parts/b.tmd is not a page of this project"),
         "the log names the document it could not open: {stderr}"
@@ -413,15 +399,12 @@ fn a_standalone_document_builds_and_previews_without_site_chrome() {
 
     // Control: `build <file.tmd>` constructs no `SiteCtx`, so this half was never able to
     // regress the way `preview` did; it stays green throughout as the reference point.
-    let out = std::env::temp_dir().join(format!(
-        "tali-standalone-chrome-{}.html",
-        std::process::id()
-    ));
+    let base = TempDir::new();
+    let out = base.join("standalone.html");
     let out_s = out.to_string_lossy().into_owned();
     let (ok, _o, stderr) = run(&["build", &doc, &out_s, "--no-exec"]);
     assert!(ok, "single-document build; stderr: {stderr}");
     let built = std::fs::read_to_string(&out).expect("built page");
-    let _ = std::fs::remove_file(&out);
     // Read through the tag walker, never a substring scan: the inlined base CSS names
     // `.tali-site-nav` in its print rules, so the class name is on every page as TEXT.
     let classes: Vec<String> = taliesin_core::render::tags(&built)
@@ -473,10 +456,9 @@ fn a_standalone_document_builds_and_previews_without_site_chrome() {
     // (confirmed empirically: it matches this exact page's CSS bundle even on the
     // correctly-fixed build). Only the markup-level open tags/ids appear exclusively
     // when the elements are actually emitted.
-    let log = log_path("standalone");
+    let log = base.join("preview.log");
     let (_server, port) = start(Path::new(&doc), &log);
     let (status, served) = get(port, "/");
-    let _ = fs::remove_file(&log);
     assert_eq!(status, 200, "the standalone document's own page");
     for marker in [
         "<header class=\"tali-site-nav\"",

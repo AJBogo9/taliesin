@@ -24,35 +24,13 @@
 //! turns the skip into a hard failure so the coverage can't silently regress to zero.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-210-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::{TempDir, live_python};
 
-/// The python interpreter to test against, or `None` to skip (unless the CI canary is set,
-/// in which case a missing interpreter is a hard failure so the gap can't hide).
-fn python_or_skip() -> Option<String> {
-    match std::env::var("TALIESIN_PYTHON") {
-        Ok(p) if !p.is_empty() => Some(p),
-        _ => {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL=1 but TALIESIN_PYTHON is unset: the nested-cell \
-                 execution pin would silently skip. Point TALIESIN_PYTHON at a python with \
-                 ipykernel."
-            );
-            eprintln!("skipping: TALIESIN_PYTHON not set (no kernel)");
-            None
-        }
-    }
-}
-
-fn build(src: &Path, dest: &Path, py: &str) -> String {
+fn build(src: &Path, dest: &Path, py: &Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
         .arg("build")
         .arg(src)
@@ -86,10 +64,10 @@ fn between<'a>(html: &'a str, open_marker: &str, end_marker: &str) -> &'a str {
 
 #[test]
 fn a_cell_inside_a_callout_runs_and_its_output_lands_inside_the_callout() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("callout");
+    let dir = TempDir::new();
     let src = dir.join("doc.tmd");
     fs::write(
         &src,
@@ -123,10 +101,10 @@ fn a_cell_inside_a_callout_runs_and_its_output_lands_inside_the_callout() {
 
 #[test]
 fn each_cell_of_a_container_runs_its_output_under_its_own_cell() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("grid");
+    let dir = TempDir::new();
     let src = dir.join("doc.tmd");
     fs::write(
         &src,
@@ -176,10 +154,10 @@ fn each_cell_of_a_container_runs_its_output_under_its_own_cell() {
 
 #[test]
 fn a_nested_cell_shares_the_kernel_with_the_top_level_cells_around_it() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("order");
+    let dir = TempDir::new();
     let src = dir.join("doc.tmd");
     // The nested cell sits between two top-level ones and must run in document order
     // against the same warm kernel: it reads what the first defined and the third reads

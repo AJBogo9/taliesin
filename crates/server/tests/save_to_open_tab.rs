@@ -17,9 +17,12 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+mod support;
+use support::TempDir;
 
 /// The post `tools/live-edit-bench` measures, inside its project.
 const PAGE: &str = "posts/em-algorithm/index.tmd";
@@ -44,20 +47,11 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// A fresh temporary directory named after `tag`.
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-{tag}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// A project of `{js}` pages and the modules they import, in a fresh directory: post `a`
+/// A project of `{js}` pages and the modules they import, written into `dir`: post `a`
 /// imports `a-mod.js`, which imports `a-dep.js`; post `b` imports `b-mod.js`; the listing
 /// imports nothing. Beside post `a` sits a Node test of its module, which no page imports.
 /// No `{python}` cell, so a preview of it needs no kernel.
-fn js_project(tag: &str) -> PathBuf {
-    let dir = scratch(tag);
+fn js_project(dir: &Path) {
     for (path, text) in [
         ("_site.yml", "title: T\n"),
         (
@@ -87,7 +81,6 @@ fn js_project(tag: &str) -> PathBuf {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    dir
 }
 
 /// A spawned preview, always reaped.
@@ -284,9 +277,10 @@ fn median(mut v: Vec<Duration>) -> Duration {
 #[test]
 fn a_save_reaches_the_open_tab() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/tech-blog");
-    let dir = scratch("save-to-tab");
+    let base = TempDir::new();
+    let dir = base.join("blog");
     copy_tree(&corpus, &dir);
-    let log = dir.with_extension("log");
+    let log = base.join("preview.log");
     let (_preview, port) = start(&dir, &log, true);
     let mut tab = connect(port, &format!("/ws?page={PAGE}"));
     // The opening snapshot, then the page's first build.
@@ -326,8 +320,6 @@ fn a_save_reaches_the_open_tab() {
         median(in_place).as_secs_f64() * 1e3,
         median(renamed).as_secs_f64() * 1e3,
     );
-    let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_file(&log);
 }
 
 /// Assert that the tab at `want`, if any, is told to reload, at least once and at most
@@ -388,8 +380,10 @@ fn save(path: &Path, text: &str) {
 /// touch reloads a tab.
 #[test]
 fn a_module_save_reloads_the_tabs_whose_page_imports_it() {
-    let dir = js_project("module-save");
-    let log = dir.with_extension("log");
+    let base = TempDir::new();
+    let dir = base.join("site");
+    js_project(&dir);
+    let log = base.join("preview.log");
     let (_preview, port) = start(&dir, &log, false);
     let urls = ["posts/a/index.html", "posts/b/index.html", "index.html"];
     let mut tabs: Vec<TcpStream> = urls.iter().map(|url| open_tab(port, url)).collect();
@@ -493,21 +487,20 @@ fn a_module_save_reloads_the_tabs_whose_page_imports_it() {
     );
     // Its reload's visit renders the state again, and it opens normally.
     open_tab(port, urls[0]);
-
-    let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_file(&log);
 }
 
 /// The same for a document previewed on its own (`preview note.tmd`, no `_site.yml`), a
 /// project of one page served at `/`.
 #[test]
 fn a_module_save_reloads_a_single_document_preview() {
-    let dir = scratch("module-single");
+    let base = TempDir::new();
+    let dir = base.join("note");
+    fs::create_dir_all(&dir).unwrap();
     let note = dir.join("note.tmd");
     let cell = "```{js}\nconst m = await import(\"./m.js\");\n```\n";
     fs::write(&note, format!("---\ntitle: Note\n---\n\nProse.\n\n{cell}")).unwrap();
     fs::write(dir.join("m.js"), "export const a = 1;\n").unwrap();
-    let log = dir.with_extension("log");
+    let log = base.join("preview.log");
     let (_preview, port) = start(&note, &log, false);
     let mut tab = open_tab(port, "");
 
@@ -530,6 +523,4 @@ fn a_module_save_reloads_a_single_document_preview() {
             break;
         }
     }
-    let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_file(&log);
 }

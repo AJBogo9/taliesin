@@ -4,6 +4,9 @@
 
 use std::process::Command;
 
+mod support;
+use support::TempDir;
+
 fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_taliesin")
 }
@@ -15,10 +18,9 @@ const MARKER_BASE: &str = ".tali-title-block";
 
 #[test]
 fn site_build_externalizes_shared_assets() {
-    let root = std::env::temp_dir().join(format!("tali-ab-src-{}", std::process::id()));
-    let out = std::env::temp_dir().join(format!("tali-ab-out-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
+    let base = TempDir::new();
+    let root = base.join("src");
+    let out = base.join("out");
     std::fs::create_dir_all(root.join("sub")).unwrap();
     std::fs::write(root.join("_site.yml"), "title: AB\n").unwrap();
     std::fs::write(root.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
@@ -108,9 +110,6 @@ fn site_build_externalizes_shared_assets() {
         not_found.len(),
         index.len()
     );
-
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
 }
 
 /// Same behavior, pinned against the REAL `corpus/tech-blog` instead of a synthetic
@@ -119,8 +118,8 @@ fn site_build_externalizes_shared_assets() {
 #[test]
 fn tech_blog_shares_one_hashed_css_across_pages() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/tech-blog");
-    let out = std::env::temp_dir().join(format!("tali-ab-techblog-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&out);
+    let base = TempDir::new();
+    let out = base.join("out");
 
     let ok = Command::new(bin())
         .args(["build"])
@@ -241,8 +240,6 @@ fn tech_blog_shares_one_hashed_css_across_pages() {
         !post.contains("_assets/tali-js") && !post.contains("_assets/talijs"),
         "the {{js}}-cell runtime must not be externalized into an _assets/ file"
     );
-
-    let _ = std::fs::remove_dir_all(&out);
 }
 
 /// Regression pin for the #17 blocker: in an External (`build <dir>`) page, an author script
@@ -260,10 +257,9 @@ fn tech_blog_shares_one_hashed_css_across_pages() {
 /// ordering assert catches any change that moves the definition after the content.
 #[test]
 fn external_inlines_enhancer_registry_before_an_author_script() {
-    let root = std::env::temp_dir().join(format!("tali-ab-reg-src-{}", std::process::id()));
-    let out = std::env::temp_dir().join(format!("tali-ab-reg-out-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
+    let base = TempDir::new();
+    let root = base.join("src");
+    let out = base.join("out");
     std::fs::create_dir_all(root.join("sub")).unwrap();
     // The page carries an extension script as raw HTML in its own body — the surviving
     // raw-injection route now that the per-document `include-*` family (2026-08-02) and
@@ -339,9 +335,6 @@ fn external_inlines_enhancer_registry_before_an_author_script() {
         index.contains(&format!("<script src=\"_assets/{app_js}\" defer></script>")),
         "app.js must stay deferred + external alongside the inline registry"
     );
-
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
 }
 
 /// Item 150: the body typeface was 160 KB of base64 sitting inside the render-blocking
@@ -354,10 +347,9 @@ fn external_inlines_enhancer_registry_before_an_author_script() {
 /// this by breaking that promise. Still self-hosted, still offline, still no CDN either way.
 #[test]
 fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
-    let root = std::env::temp_dir().join(format!("tali-ab-font-src-{}", std::process::id()));
-    let out = std::env::temp_dir().join(format!("tali-ab-font-out-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
+    let base = TempDir::new();
+    let root = base.join("src");
+    let out = base.join("out");
     std::fs::create_dir_all(root.join("sub")).unwrap();
     std::fs::write(root.join("_site.yml"), "title: Fonts\n").unwrap();
     std::fs::write(root.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
@@ -451,8 +443,7 @@ fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
     assert!(p < s, "the font preload must precede the stylesheet link");
 
     // The single-file promise is untouched: `build <file.tmd>` is ONE file, so it inlines.
-    let solo = std::env::temp_dir().join(format!("tali-ab-font-solo-{}.html", std::process::id()));
-    let _ = std::fs::remove_file(&solo);
+    let solo = base.join("solo.html");
     let ok = Command::new(bin())
         .args(["build"])
         .arg(root.join("index.tmd"))
@@ -473,10 +464,6 @@ fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
         !one.contains(".woff2\" crossorigin"),
         "a single-file build has nothing to preload"
     );
-
-    let _ = std::fs::remove_file(&solo);
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
 }
 
 /// Item 137: `jslibs.js` (487 KB) and `katex.css` (369 KB) were written into every site
@@ -489,13 +476,10 @@ fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
 /// the weight. So this asserts absence on the prose site AND presence on the feature site.
 #[test]
 fn the_conditional_bundles_are_written_only_when_a_page_links_them() {
-    let names = |kind: &str, body: &str| -> Vec<String> {
-        let root =
-            std::env::temp_dir().join(format!("tali-ab-cond-src-{kind}-{}", std::process::id()));
-        let out =
-            std::env::temp_dir().join(format!("tali-ab-cond-out-{kind}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&out);
+    let names = |body: &str| -> Vec<String> {
+        let base = TempDir::new();
+        let root = base.join("src");
+        let out = base.join("out");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("_site.yml"), "title: Cond\n").unwrap();
         std::fs::write(
@@ -522,15 +506,13 @@ fn the_conditional_bundles_are_written_only_when_a_page_links_them() {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         got.sort();
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&out);
         got
     };
     let has = |assets: &[String], stem: &str| assets.iter().any(|n| n.starts_with(stem));
 
     // A second prose page, so the project shape matches the feature build exactly and the
     // only difference between the two runs is what the page CONTAINS.
-    let prose = names("prose", "---\ntitle: More\n---\n\nStill just prose.\n");
+    let prose = names("---\ntitle: More\n---\n\nStill just prose.\n");
     for stem in ["jslibs.", "katex."] {
         assert!(
             !has(&prose, stem),
@@ -549,10 +531,7 @@ fn the_conditional_bundles_are_written_only_when_a_page_links_them() {
     );
 
     // The other direction, which is the one that would be a live 404 if it broke.
-    let feature = names(
-        "feature",
-        "---\ntitle: More\n---\n\nMath $x=1$.\n\n```{js}\n1 + 1;\n```\n",
-    );
+    let feature = names("---\ntitle: More\n---\n\nMath $x=1$.\n\n```{js}\n1 + 1;\n```\n");
     for stem in ["jslibs.", "katex."] {
         assert!(
             has(&feature, stem),
@@ -577,10 +556,9 @@ fn the_conditional_bundles_are_written_only_when_a_page_links_them() {
 /// this by breaking that promise.
 #[test]
 fn a_site_build_links_the_katex_faces_instead_of_inlining_260kb_of_base64() {
-    let root = std::env::temp_dir().join(format!("tali-ab-kfont-src-{}", std::process::id()));
-    let out = std::env::temp_dir().join(format!("tali-ab-kfont-out-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
+    let base = TempDir::new();
+    let root = base.join("src");
+    let out = base.join("out");
     std::fs::create_dir_all(root.join("sub")).unwrap();
     std::fs::write(root.join("_site.yml"), "title: KFonts\n").unwrap();
     std::fs::write(root.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
@@ -665,8 +643,7 @@ fn a_site_build_links_the_katex_faces_instead_of_inlining_260kb_of_base64() {
 
     // The single-file promise is untouched: `build <file.tmd>` is ONE file, so the math
     // faces stay base64 inside it.
-    let solo = std::env::temp_dir().join(format!("tali-ab-kfont-solo-{}.html", std::process::id()));
-    let _ = std::fs::remove_file(&solo);
+    let solo = base.join("solo.html");
     let ok = Command::new(bin())
         .args(["build"])
         .arg(root.join("sub/math.tmd"))
@@ -683,8 +660,4 @@ fn a_site_build_links_the_katex_faces_instead_of_inlining_260kb_of_base64() {
         one.matches("url(data:font/woff2;base64,").count() >= 1,
         "a single-file math build must still inline the KaTeX faces"
     );
-
-    let _ = std::fs::remove_file(&solo);
-    let _ = std::fs::remove_dir_all(&root);
-    let _ = std::fs::remove_dir_all(&out);
 }

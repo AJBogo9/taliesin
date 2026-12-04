@@ -17,37 +17,15 @@
 //! regress to zero.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-ap8-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// The python interpreter to test against, or `None` to skip (unless the CI canary is set,
-/// in which case a missing interpreter is a hard failure so the gap can't hide).
-fn python_or_skip() -> Option<String> {
-    match std::env::var("TALIESIN_PYTHON") {
-        Ok(p) if !p.is_empty() => Some(p),
-        _ => {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL=1 but TALIESIN_PYTHON is unset: the executed-output \
-                 reproducibility pin would silently skip. Point TALIESIN_PYTHON at a python \
-                 with ipykernel."
-            );
-            eprintln!("skipping: TALIESIN_PYTHON not set (no kernel)");
-            None
-        }
-    }
-}
+mod support;
+use support::{TempDir, live_python};
 
 /// Build `src` to `dest` with a fresh kernel every time (`TALIESIN_NO_CACHE=1`), returning
 /// the produced HTML bytes.
-fn build(src: &Path, dest: &Path, py: &str) -> Vec<u8> {
+fn build(src: &Path, dest: &Path, py: &Path) -> Vec<u8> {
     let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
         .arg("build")
         .arg(src)
@@ -67,10 +45,10 @@ fn build(src: &Path, dest: &Path, py: &str) -> Vec<u8> {
 
 #[test]
 fn a_cell_warning_builds_byte_identically_twice_and_leaks_no_temp_path() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("warn");
+    let dir = TempDir::new();
     let src = dir.join("warn.tmd");
     fs::write(
         &src,
@@ -106,8 +84,6 @@ fn a_cell_warning_builds_byte_identically_twice_and_leaks_no_temp_path() {
         first.len(),
         second.len(),
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// exec #14: a warning or a traceback raised from a module published the absolute path of
@@ -118,10 +94,10 @@ fn a_cell_warning_builds_byte_identically_twice_and_leaks_no_temp_path() {
 /// `~`, in stderr and tracebacks alike.
 #[test]
 fn a_warning_or_traceback_from_a_project_module_publishes_no_home_path() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let home = tmp_dir("home");
+    let home = TempDir::new();
     let proj = home.join("proj");
     fs::create_dir_all(&proj).unwrap();
     fs::write(
@@ -163,5 +139,4 @@ fn a_warning_or_traceback_from_a_project_module_publishes_no_home_path() {
         html.contains("helper.py"),
         "the path should stay, relative to the project:\n{html}"
     );
-    let _ = fs::remove_dir_all(&home);
 }

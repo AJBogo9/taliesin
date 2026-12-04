@@ -4,15 +4,11 @@
 //! binary, so these shell out through `CARGO_BIN_EXE_taliesin`.
 use std::process::Command;
 
+mod support;
+use support::TempDir;
+
 fn taliesin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_taliesin"))
-}
-
-fn tmp(name: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("tali-doctor-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
 }
 
 /// The audit reports the Python interpreter unconditionally (no document needed). Run in a
@@ -23,7 +19,7 @@ fn tmp(name: &str) -> std::path::PathBuf {
 /// in the python line's provenance and `.venv` search trail.
 #[test]
 fn doctor_reports_the_interpreter_unconditionally() {
-    let dir = tmp("basic");
+    let dir = TempDir::new();
     let out = taliesin()
         .arg("doctor")
         .arg(&dir)
@@ -43,13 +39,12 @@ fn doctor_reports_the_interpreter_unconditionally() {
         stdout.contains("cells will"),
         "prints a readiness summary:\n{stdout}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `--format json` emits a parseable `{ok, checks:[{name,status,...}]}` for an agent.
 #[test]
 fn doctor_json_lists_the_checks() {
-    let dir = tmp("json");
+    let dir = TempDir::new();
     let out = taliesin()
         .arg("doctor")
         .arg(&dir)
@@ -84,7 +79,6 @@ fn doctor_json_lists_the_checks() {
         Some(out.status.success()),
         "the json verdict and the exit code must agree: {v}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The status column is a glyph, and a piped run carries no colour. Both halves are easy to
@@ -93,7 +87,7 @@ fn doctor_json_lists_the_checks() {
 /// "and stdout is a terminal", not "or").
 #[test]
 fn the_human_report_is_glyph_marked_and_uncoloured_when_piped() {
-    let dir = tmp("glyphs");
+    let dir = TempDir::new();
     let out = taliesin()
         .arg("doctor")
         .arg(&dir)
@@ -113,7 +107,6 @@ fn the_human_report_is_glyph_marked_and_uncoloured_when_piped() {
         !stdout.contains('\u{1b}'),
         "a piped run must not emit ANSI escapes:\n{stdout:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `doctor` reads its argv by the grammar every verb shares (audit 2026-09-24, leads
@@ -133,7 +126,7 @@ fn doctor_args_follow_the_grammar_every_verb_shares() {
         "is read as a flag: {err}"
     );
 
-    let (a, b) = (tmp("grammar-a"), tmp("grammar-b"));
+    let (a, b) = (TempDir::new(), TempDir::new());
     let out = taliesin()
         .arg("doctor")
         .arg(&a)
@@ -159,8 +152,6 @@ fn doctor_args_follow_the_grammar_every_verb_shares() {
         serde_json::from_str::<serde_json::Value>(&stdout).is_ok_and(|v| v["checks"].is_array()),
         "--format=json prints the JSON report: {stdout}"
     );
-    let _ = std::fs::remove_dir_all(&a);
-    let _ = std::fs::remove_dir_all(&b);
 }
 
 /// A mistyped project directory gets the did-you-mean a mistyped document gets: the refusal
@@ -168,7 +159,7 @@ fn doctor_args_follow_the_grammar_every_verb_shares() {
 /// than a hand-rolled copy of its first half.
 #[test]
 fn doctor_suggests_a_near_miss_directory() {
-    let base = tmp("nearmiss");
+    let base = TempDir::new();
     std::fs::create_dir_all(base.join("project")).unwrap();
     let out = taliesin()
         .arg("doctor")
@@ -176,7 +167,6 @@ fn doctor_suggests_a_near_miss_directory() {
         .output()
         .expect("run doctor");
     let err = String::from_utf8_lossy(&out.stderr);
-    let _ = std::fs::remove_dir_all(&base);
     assert!(
         !out.status.success(),
         "a missing directory must fail: {err}"
@@ -211,7 +201,7 @@ fn an_unknown_flag_is_rejected() {
 /// non-zero, with a ✗ naming the failure. (An absent *default* interpreter would only warn.)
 #[test]
 fn doctor_fails_on_a_broken_configured_python() {
-    let dir = tmp("broken");
+    let dir = TempDir::new();
     let out = taliesin()
         .arg("doctor")
         .arg(&dir)
@@ -227,7 +217,6 @@ fn doctor_fails_on_a_broken_configured_python() {
         stdout.contains('✗') || stdout.contains("cannot run"),
         "shows the interpreter error:\n{stdout}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `--format json` carries a package manifest, not only the interpreter checks.
@@ -241,7 +230,7 @@ fn doctor_fails_on_a_broken_configured_python() {
 /// machine it runs on, and a CI box with no Python is not a regression.
 #[test]
 fn doctor_json_carries_a_package_manifest() {
-    let dir = tmp("packages");
+    let dir = TempDir::new();
     let out = taliesin()
         .args(["doctor", dir.to_str().unwrap(), "--format", "json"])
         .output()
@@ -283,8 +272,8 @@ fn doctor_json_carries_a_package_manifest() {
 /// as "this project is ready to run code cells". `build` has always refused a missing path.
 #[test]
 fn doctor_refuses_a_directory_that_does_not_exist() {
-    let missing = std::env::temp_dir().join(format!("tali-doctor-absent-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&missing);
+    let base = TempDir::new();
+    let missing = base.join("absent");
 
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_taliesin"))
         .arg("doctor")

@@ -8,12 +8,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-sbe-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::{TempDir, live_python};
 
 fn taliesin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_taliesin"))
@@ -41,7 +37,7 @@ fn messages(v: &serde_json::Value) -> HashSet<String> {
 
 #[test]
 fn single_doc_build_json_emits_structured_diagnostics() {
-    let dir = tmp_dir("single");
+    let dir = TempDir::new();
     // A dup heading id + a missing image: both static (kernel-free), in the standalone set.
     let doc = dir.join("doc.tmd");
     fs::write(
@@ -100,7 +96,7 @@ fn single_doc_build_json_emits_structured_diagnostics() {
 /// code path, and is now the only caller of it.
 #[test]
 fn site_build_json_emits_structured_diagnostics_located_to_their_page() {
-    let dir = tmp_dir("site");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(
         dir.join("index.tmd"),
@@ -133,7 +129,7 @@ fn site_build_json_emits_structured_diagnostics_located_to_their_page() {
 
 #[test]
 fn build_rejects_a_bad_format_value() {
-    let dir = tmp_dir("badfmt");
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, "---\ntitle: T\n---\n\nHi.\n").unwrap();
     let out = taliesin()
@@ -156,7 +152,7 @@ fn build_rejects_a_bad_format_value() {
 /// cannot pass by accident: the label has to carry the directory the user actually named.
 #[test]
 fn single_doc_diagnostics_are_located_to_an_openable_path() {
-    let dir = tmp_dir("label");
+    let dir = TempDir::new();
     let sub = dir.join("chapters");
     fs::create_dir_all(&sub).unwrap();
     let doc = sub.join("intro.tmd");
@@ -214,7 +210,7 @@ fn single_doc_diagnostics_are_located_to_an_openable_path() {
 /// that hides a warning the console printed is the thing to fix, not the exit code.
 #[test]
 fn external_reference_warning_is_exempt_from_strict_but_present_in_json() {
-    let dir = tmp_dir("extref");
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     fs::write(
         &doc,
@@ -267,7 +263,7 @@ fn external_reference_warning_is_exempt_from_strict_but_present_in_json() {
 fn a_site_pages_external_reference_reaches_json_and_stays_exempt_under_strict() {
     // T9's carve-out, on the arm tools/publish.sh actually ships: an external ref on a
     // site page never fails --strict, and the same run's json still carries it.
-    let dir = tmp_dir("site-ext");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(
         dir.join("index.tmd"),
@@ -298,21 +294,15 @@ fn a_site_pages_external_reference_reaches_json_and_stays_exempt_under_strict() 
 
 #[test]
 fn an_exec_only_defect_reaches_the_writing_builds_json() {
-    // Live-kernel: skipped without an interpreter; the gate script arms
-    // TALIESIN_REQUIRE_KERNEL so a silent skip cannot pass for coverage there. The tmp
-    // dir is wiped each run, so the freeze cache starts empty and the cell executes.
-    if std::env::var_os("TALIESIN_PYTHON").is_none() {
-        assert!(
-            std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-            "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: this test \
-             needs an interpreter with ipykernel"
-        );
+    // Live-kernel. The temp dir is fresh, so the freeze cache starts empty and the cell
+    // executes.
+    if live_python().is_none() {
         return;
     }
     // A labelled figure cell that runs but emits nothing: the one execution-only
     // diagnostic class. The warn line always reached the terminal; the machine surface
     // must see what the console sees.
-    let dir = tmp_dir("exec-json");
+    let dir = TempDir::new();
     fs::write(
         dir.join("doc.tmd"),
         "---\ntitle: T\n---\n\nSee @fig-empty.\n\n```{python}\n#| label: fig-empty\n#| fig-cap: \"empty\"\nx = 1\n```\n",
@@ -340,15 +330,10 @@ fn an_exec_only_defect_reaches_the_writing_builds_json() {
 /// cached, so every build re-ran it.
 #[test]
 fn a_cell_that_prints_the_error_markup_is_neither_a_failure_nor_uncached() {
-    if std::env::var_os("TALIESIN_PYTHON").is_none() {
-        assert!(
-            std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-            "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: this test \
-             needs an interpreter with ipykernel"
-        );
+    if live_python().is_none() {
         return;
     }
-    let dir = tmp_dir("spoof");
+    let dir = TempDir::new();
     fs::write(
         dir.join("doc.tmd"),
         "---\ntitle: T\n---\n\n```{python}\n\
@@ -389,15 +374,10 @@ fn a_cell_that_prints_the_error_markup_is_neither_a_failure_nor_uncached() {
 /// The cell in flight when the kernel died is now named as the one that crashed it.
 #[test]
 fn the_cell_that_crashed_the_kernel_is_named_as_the_one() {
-    if std::env::var_os("TALIESIN_PYTHON").is_none() {
-        assert!(
-            std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-            "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: this test \
-             needs an interpreter with ipykernel"
-        );
+    if live_python().is_none() {
         return;
     }
-    let dir = tmp_dir("crash");
+    let dir = TempDir::new();
     fs::write(
         dir.join("doc.tmd"),
         "---\ntitle: T\n---\n\n```{python}\nprint('one')\n```\n\n\
@@ -451,7 +431,7 @@ fn located(v: &serde_json::Value, needle: &str) -> (String, Option<u64>) {
 /// of them (audit 2026-09-24 NEW-A, config-seam #10).
 #[test]
 fn project_diagnostics_are_located_and_reach_every_json_channel() {
-    let dir = tmp_dir("site-warnings");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\ntitel: oops\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
     fs::create_dir_all(dir.join("posts")).unwrap();
@@ -476,7 +456,6 @@ fn project_diagnostics_are_located_and_reach_every_json_channel() {
             .arg(dir.join("_out"))
             .args(["--no-exec", "--format", "json"]),
     );
-    let _ = fs::remove_dir_all(&dir);
     for v in [&check, &build] {
         assert_eq!(
             located(v, "unknown config key"),
@@ -497,7 +476,7 @@ fn project_diagnostics_are_located_and_reach_every_json_channel() {
 /// (audit 2026-09-24, images #7).
 #[test]
 fn an_include_located_diagnostic_names_the_partial_by_its_real_path() {
-    let dir = tmp_dir("include-path");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
     fs::create_dir_all(dir.join("posts/one")).unwrap();
@@ -535,7 +514,6 @@ fn an_include_located_diagnostic_names_the_partial_by_its_real_path() {
         "--format",
         "json",
     ]));
-    let _ = fs::remove_dir_all(&dir);
     for v in [&project, &site_build, &single] {
         assert_eq!(
             located(v, "gone.png"),
@@ -551,15 +529,10 @@ fn an_include_located_diagnostic_names_the_partial_by_its_real_path() {
 /// was about to write (audit 2026-09-24, WP3 residual).
 #[test]
 fn a_file_a_cell_writes_is_not_a_missing_asset() {
-    if std::env::var_os("TALIESIN_PYTHON").is_none() {
-        assert!(
-            std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-            "TALIESIN_REQUIRE_KERNEL is set but TALIESIN_PYTHON is unset: this test \
-             needs an interpreter with ipykernel"
-        );
+    if live_python().is_none() {
         return;
     }
-    let dir = tmp_dir("cell-writes");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     let page = "---\ntitle: T\n---\n\n\
         ```{python}\n#| echo: false\nopen('gen.png', 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n')\n```\n\n\
@@ -582,7 +555,6 @@ fn a_file_a_cell_writes_is_not_a_missing_asset() {
         .env("TALIESIN_NO_CACHE", "1")
         .output()
         .expect("run taliesin");
-    let _ = fs::remove_dir_all(&dir);
     for out in [&single, &site] {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(

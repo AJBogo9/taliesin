@@ -1605,6 +1605,7 @@ fn publish_diagnostics(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::TempDir;
     use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
     use lsp_types::notification::Notification as _;
     use lsp_types::notification::{
@@ -1745,18 +1746,10 @@ mod tests {
     /// A two-page project on disk plus the open-buffer map the resolvers read, for the
     /// definition tests below. `here_text` is what the editor holds for `one.tmd`.
     fn cross_page_fixture(
-        name: &str,
         other: &str,
         here_text: &str,
-    ) -> (
-        std::path::PathBuf,
-        Url,
-        std::collections::HashMap<Url, String>,
-    ) {
-        let root =
-            std::env::temp_dir().join(format!("tali-lsp-xpage-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+    ) -> (TempDir, Url, std::collections::HashMap<Url, String>) {
+        let root = TempDir::new();
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         std::fs::write(root.join("two.tmd"), other).unwrap();
         let here = root.join("one.tmd");
@@ -1768,11 +1761,8 @@ mod tests {
     }
 
     /// A project root with the given `(relative path, source)` pages. Returns the root.
-    fn symbol_fixture(name: &str, pages: &[(&str, &str)]) -> std::path::PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("tali-lsp-proj-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+    fn symbol_fixture(pages: &[(&str, &str)]) -> TempDir {
+        let root = TempDir::new();
         std::fs::write(root.join("_site.yml"), "title: t\n").unwrap();
         for (rel, src) in pages {
             let p = root.join(rel);
@@ -1787,7 +1777,6 @@ mod tests {
     #[test]
     fn go_to_definition_resolves_an_xref_defined_in_an_included_partial() {
         let (root, uri, docs) = cross_page_fixture(
-            "goto",
             "# Two\n",
             "# One\n\n{{< include _part.tmd >}}\n\nSee @fig-part.\n",
         );
@@ -1800,18 +1789,15 @@ mod tests {
         };
         assert!(loc.uri.to_file_path().unwrap().ends_with("_part.tmd"));
         assert_eq!(loc.range.start.line, 0);
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A reference resolves only on its own page, so an anchor another page defines is no
     /// definition of it.
     #[test]
     fn an_xref_another_page_defines_resolves_to_nothing() {
-        let (root, uri, docs) =
-            cross_page_fixture("other", "![t](t.png){#fig-two}\n", "See @fig-two.\n");
+        let (_root, uri, docs) = cross_page_fixture("![t](t.png){#fig-two}\n", "See @fig-two.\n");
         assert!(resolve_definition(&docs, &goto_params(&uri, 0, 6)).is_none());
         assert!(resolve_hover(&docs, &hover_params(&uri, 0, 6)).is_none());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     fn hover_params(uri: &Url, line: u32, character: u32) -> lsp_types::HoverParams {
@@ -2435,9 +2421,7 @@ mod tests {
     // only ever asks about a file that exists cannot see it inverted.
     #[test]
     fn goto_definition_on_an_include_resolves_only_a_file_that_exists() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-include-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let part = dir.join("part.tmd");
         std::fs::write(&part, "Some shared prose.\n").unwrap();
         let doc = dir.join("book.tmd");
@@ -2468,7 +2452,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // A method the server does not implement is answered with JSON-RPC MethodNotFound. The
@@ -2516,9 +2499,7 @@ mod tests {
     #[test]
     fn goto_definition_resolves_a_citation_into_the_bib() {
         // Write a doc + its .bib to a temp dir so the server can resolve across files.
-        let dir = std::env::temp_dir().join(format!("tali-lsp-cite-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(
             dir.join("refs.bib"),
             "@article{smith2020,\n  title = {A Study}\n}\n",
@@ -2559,7 +2540,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3180,9 +3160,7 @@ mod tests {
 
     #[test]
     fn hover_on_a_citation_shows_the_bib_entry() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-hovcite-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(
             dir.join("refs.bib"),
             "@article{smith2020,\n  title = {A {Deep} Study}\n}\n",
@@ -3214,7 +3192,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3509,8 +3486,7 @@ mod tests {
     // (label/kind/detail/filterText/textEdit), so descending overwrites rather than appends.
     #[test]
     fn completion_offers_a_shortcode_path_inside_a_subdirectory() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-shortcode-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/part.tmd"), "Shared prose.\n").unwrap();
         let doc = dir.join("book.tmd");
@@ -3557,7 +3533,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3594,9 +3569,7 @@ mod tests {
 
     #[test]
     fn completion_offers_citation_keys_from_the_bib() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-compcite-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(
             dir.join("refs.bib"),
             "@article{smith2020,\n  title = {A Study}\n}\n@book{jones19,\n}\n",
@@ -3623,7 +3596,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Hover, go-to-definition and key completion read a citation with the render's own group
@@ -3633,9 +3605,7 @@ mod tests {
     /// offered keys the bibliography does not store.
     #[test]
     fn every_citation_shape_the_render_cites_resolves_in_the_editor() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-citeshape-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let entries = [
             ("a1", "@misc{a1, title={First}}"),
             ("b1", "@misc{b1, title={Second}}"),
@@ -3723,7 +3693,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The editor searches the `.bib` files the render reads (audit 2026-09-24, bibtex #10),
@@ -3732,8 +3701,7 @@ mod tests {
     /// hover, no go-to-definition and no key completion.
     #[test]
     fn citations_resolve_against_every_file_of_a_flow_list_bibliography() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-flowbib-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("posts")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
         std::fs::write(dir.join("posts/a.bib"), "@misc{own1, title={Own A}}\n").unwrap();
@@ -3773,7 +3741,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4181,9 +4148,7 @@ mod tests {
     /// the watch notification.
     #[test]
     fn an_external_change_re_publishes_every_open_buffer() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-watch-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: P\n").unwrap();
         let a = dir.join("a.tmd");
         let a_src = "---\ntitle: A\n---\n\nSee [it](b.html#sec-later).\n";
@@ -4193,7 +4158,6 @@ mod tests {
             "---\ntitle: B\n---\n\nNothing here yet.\n",
         )
         .unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
         let a_uri = Url::from_file_path(dir.join("a.tmd")).unwrap();
 
         let (server, client) = Connection::memory();
@@ -4245,7 +4209,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The parent buffer includes a partial whose broken `@fig-` sits at the PARTIAL's
@@ -4256,8 +4219,7 @@ mod tests {
     /// publishes under the partial's URI: `publishDiagnostics` may target any URI.
     #[test]
     fn an_included_partials_diagnostic_publishes_on_the_partials_own_uri_and_line() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-partial-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("subsections")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: P\n").unwrap();
         let parent_src =
@@ -4268,7 +4230,6 @@ mod tests {
             "Intro prose.\n\nSee @fig-nope for details.\n",
         )
         .unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
         let parent_uri = Url::from_file_path(dir.join("index.tmd")).unwrap();
         let partial_uri = Url::from_file_path(dir.join("subsections/_intro.tmd")).unwrap();
 
@@ -4304,7 +4265,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A re-publish must retract a foreign URI that no longer carries diagnostics:
@@ -4312,8 +4272,7 @@ mod tests {
     /// would stick there forever.
     #[test]
     fn a_republish_clears_the_partials_stale_foreign_diagnostics() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-partialfix-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("subsections")).unwrap();
         std::fs::write(dir.join("_site.yml"), "title: P\n").unwrap();
         let parent_src =
@@ -4324,7 +4283,6 @@ mod tests {
             "Intro prose.\n\nSee @fig-nope for details.\n",
         )
         .unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
         let parent_uri = Url::from_file_path(dir.join("index.tmd")).unwrap();
         let partial_uri = Url::from_file_path(dir.join("subsections/_intro.tmd")).unwrap();
 
@@ -4371,7 +4329,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The created-asset half of the freshness contract: a missing image draws the
@@ -4381,13 +4338,10 @@ mod tests {
     /// guarantees editors actually send the notification for image files at all.
     #[test]
     fn creating_a_missing_asset_clears_its_squiggle_via_watched_files() {
-        let dir = std::env::temp_dir().join(format!("tali-lsp-asset-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         std::fs::write(dir.join("_site.yml"), "title: P\n").unwrap();
         let a_src = "---\ntitle: A\n---\n\n![system diagram](logo.png)\n";
         std::fs::write(dir.join("a.tmd"), a_src).unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
         let a_uri = Url::from_file_path(dir.join("a.tmd")).unwrap();
 
         let (server, client) = Connection::memory();
@@ -4431,7 +4385,6 @@ mod tests {
 
         shutdown(&client);
         thread.join().unwrap().unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The companion registers a watcher of its own (`client.ts`), which is why VS Code
@@ -4570,7 +4523,7 @@ mod tests {
     /// exactly the one written here.
     #[test]
     fn a_cancelled_request_is_answered_rather_than_run() {
-        let root = symbol_fixture("cancel", &[("a.tmd", "# Alpha\n"), ("b.tmd", "# Beta\n")]);
+        let root = symbol_fixture(&[("a.tmd", "# Alpha\n"), ("b.tmd", "# Beta\n")]);
         let (server, client) = Connection::memory();
         let uri = Url::from_file_path(root.join("a.tmd")).unwrap();
         let query = |id: i32, uri: &Url| {
@@ -4642,7 +4595,6 @@ mod tests {
             ],
             "the superseded query comes back cancelled and the live one is still answered"
         );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Cancellation is scoped to one batch, and this is the rule that keeps it so.

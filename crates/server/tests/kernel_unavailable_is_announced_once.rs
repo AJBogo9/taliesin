@@ -14,12 +14,8 @@
 use std::fs;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-kua-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 /// `taliesin` with a `python` that cannot possibly launch, and nothing else changed.
 fn taliesin() -> Command {
@@ -48,7 +44,7 @@ fn announcements(stderr: &str) -> Vec<&str> {
 
 #[test]
 fn a_single_doc_build_announces_the_missing_kernel_exactly_once() {
-    let dir = tmp_dir("single");
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, CELL).unwrap();
 
@@ -79,7 +75,7 @@ fn a_single_doc_build_announces_the_missing_kernel_exactly_once() {
 /// never printing the actionable one.
 #[test]
 fn a_site_build_announces_the_missing_kernel_once_for_the_whole_run() {
-    let dir = tmp_dir("site");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     for page in ["index", "second", "third"] {
         fs::write(

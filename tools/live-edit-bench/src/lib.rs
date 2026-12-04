@@ -209,6 +209,20 @@ pub fn e2e_markdown_report(ms: &[e2e::SaveToOp]) -> String {
             ms_(m.lsp_save_ns),
         ));
     }
+    let budget = e2e::BODY_SAVE_BUDGET_MS;
+    let over: Vec<String> = ms
+        .iter()
+        .filter(|m| m.body_ns.is_some_and(|ns| ns > budget * 1_000_000))
+        .map(|m| format!("`{}` ({} pages)", m.project, m.pages))
+        .collect();
+    s.push_str(&format!(
+        "\nA prose save has {budget} ms to reach its open page (the body column). Over it: {}.\n",
+        if over.is_empty() {
+            "none".to_string()
+        } else {
+            over.join(", ")
+        }
+    ));
     s
 }
 

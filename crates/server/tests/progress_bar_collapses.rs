@@ -18,33 +18,13 @@
 //! failure so the coverage cannot silently regress to zero.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-175b-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::{TempDir, live_python};
 
-fn python_or_skip() -> Option<String> {
-    match std::env::var("TALIESIN_PYTHON") {
-        Ok(p) if !p.is_empty() => Some(p),
-        _ => {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL=1 but TALIESIN_PYTHON is unset: the progress-bar \
-                 collapsing pin would silently skip. Point TALIESIN_PYTHON at a python \
-                 with ipykernel."
-            );
-            eprintln!("skipping: TALIESIN_PYTHON not set (no kernel)");
-            None
-        }
-    }
-}
-
-fn build(src: &Path, dest: &Path, py: &str) -> String {
+fn build(src: &Path, dest: &Path, py: &Path) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
         .arg("build")
         .arg(src)
@@ -64,10 +44,10 @@ fn build(src: &Path, dest: &Path, py: &str) -> String {
 
 #[test]
 fn a_carriage_return_progress_bar_builds_as_a_single_line() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("bar");
+    let dir = TempDir::new();
     let src = dir.join("bar.tmd");
     // Five frames of a bar, then a committed line. `end=""` and the leading `\r` are
     // what any progress-bar writer does; `flush=True` makes each frame its own
@@ -129,10 +109,10 @@ fn a_carriage_return_progress_bar_builds_as_a_single_line() {
 /// apply to what is retained after collapsing, so this bar is one item of a few bytes.
 #[test]
 fn a_progress_bar_longer_than_the_flood_caps_runs_to_completion() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
-    let dir = tmp_dir("long-bar");
+    let dir = TempDir::new();
     let src = dir.join("long.tmd");
     // 6000 flushed redraws of ~100 bytes: past the old item cap and, at 600 KB of raw
     // text, past the old byte cap too.

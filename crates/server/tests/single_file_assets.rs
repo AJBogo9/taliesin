@@ -4,15 +4,10 @@
 //! keeps working away from the source tree.
 
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-sfa-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 /// `(success, stderr)` of one `taliesin build` run.
 fn build(args: &[&std::ffi::OsStr]) -> (bool, String) {
@@ -33,7 +28,7 @@ fn build(args: &[&std::ffi::OsStr]) -> (bool, String) {
 /// And a file of the author's that happened to share a name was overwritten the same way.
 #[test]
 fn a_single_file_build_never_replaces_a_different_file_beside_its_output() {
-    let dir = tmp_dir("two-posts");
+    let dir = TempDir::new();
     for (post, bytes) in [("a", "A-PLOT"), ("b", "B-PLOT")] {
         fs::create_dir_all(dir.join(post).join("figures")).unwrap();
         fs::write(dir.join(post).join("figures/plot.png"), bytes).unwrap();
@@ -79,8 +74,6 @@ fn a_single_file_build_never_replaces_a_different_file_beside_its_output() {
         share.join("b.html").is_file(),
         "the page itself is still written"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// A page of a project may reference a project image above its own folder
@@ -91,7 +84,7 @@ fn a_single_file_build_never_replaces_a_different_file_beside_its_output() {
 /// is fine, because the file is where the page points.
 #[test]
 fn a_portable_folder_that_cannot_hold_a_referenced_file_is_an_error() {
-    let dir = tmp_dir("unbundled");
+    let dir = TempDir::new();
     let proj = dir.join("proj");
     fs::create_dir_all(proj.join("img")).unwrap();
     fs::create_dir_all(proj.join("posts")).unwrap();
@@ -126,6 +119,4 @@ fn a_portable_folder_that_cannot_hold_a_referenced_file_is_an_error() {
     let (ok, err) = build(&[page.as_os_str(), "--strict".as_ref()]);
     assert!(ok, "in place the file is where the page points:\n{err}");
     assert!(!err.contains("not bundled"), "{err}");
-
-    let _ = fs::remove_dir_all(&dir);
 }

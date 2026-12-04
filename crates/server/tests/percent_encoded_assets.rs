@@ -9,12 +9,8 @@
 use std::fs;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-pct-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 fn taliesin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_taliesin"))
@@ -22,7 +18,7 @@ fn taliesin() -> Command {
 
 #[test]
 fn a_percent_encoded_asset_ships_and_its_emitted_src_resolves() {
-    let dir = tmp_dir("ship");
+    let dir = TempDir::new();
     fs::write(dir.join("my image.png"), "png-a").unwrap();
     fs::write(dir.join("other pic.png"), "png-b").unwrap();
     fs::write(
@@ -88,7 +84,7 @@ fn a_percent_encoded_linked_source_deploys_in_a_site_build() {
     // The third resolution surface: `deploy_referenced_sources` ships source files
     // pages link to (a `.md` download). A `%20`-spelled link must find the on-disk
     // file and ship it under its decoded name, like the validator and the copier.
-    let dir = tmp_dir("site-src");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(dir.join("my notes.md"), "# notes\n").unwrap();
     fs::write(
@@ -128,7 +124,7 @@ const PNG_1X1: &[u8] = &[
 /// image lost its intrinsic size, and the LCP hint moved on to the second image.
 #[test]
 fn an_ampersand_in_an_asset_name_ships_with_its_size_and_the_lcp_hint() {
-    let dir = tmp_dir("amp");
+    let dir = TempDir::new();
     fs::create_dir_all(dir.join("img")).unwrap();
     fs::write(dir.join("img/R&D.png"), PNG_1X1).unwrap();
     fs::write(dir.join("img/plain.png"), PNG_1X1).unwrap();

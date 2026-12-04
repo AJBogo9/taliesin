@@ -10,6 +10,9 @@
 use std::fs;
 use std::process::Command;
 
+mod support;
+use support::TempDir;
+
 /// Every front door whose first positional is a single `.tmd` file *and* which routes a
 /// missing one through `lint::cannot_read`. Kept as a list because an integration test
 /// cannot reach the bin crate's `COMMANDS`; the floor below is what stops the list quietly
@@ -30,9 +33,7 @@ const FILE_COMMANDS: &[&[&str]] = &[
 
 #[test]
 fn every_file_front_door_suggests_the_near_miss() {
-    let dir = std::env::temp_dir().join(format!("tali-mis-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new();
     fs::write(dir.join("intro.tmd"), "---\ntitle: T\n---\n\nHi.\n").unwrap();
 
     assert!(
@@ -75,6 +76,4 @@ fn every_file_front_door_suggests_the_near_miss() {
         !combined.contains("did you mean"),
         "nothing is within edit distance 2, so nothing is offered:\n{combined}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }

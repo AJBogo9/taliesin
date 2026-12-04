@@ -77,6 +77,7 @@ pub(crate) fn diagnose_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     /// The line a squiggle lands on is comrak's line number read against **our** index of the
     /// buffer, so the two have to count lines the same way. CommonMark ends a line at a lone
@@ -88,7 +89,8 @@ mod tests {
         let mut sites = crate::lsp_project::SiteCache::new();
         // No `_site.yml` above it, so the buffer is linted standalone and nothing is read
         // from disk; the path only has to be a `.tmd` somewhere.
-        let path = std::env::temp_dir().join(format!("tali-lspcr-{}.tmd", std::process::id()));
+        let dir = TempDir::new();
+        let path = dir.join("doc.tmd");
         let text = "para one\r\rSee @fig-nope for details.\n";
         let diags = diagnose_file(&mut sites, &path, text).own;
         let d = diags
@@ -115,8 +117,7 @@ mod tests {
     /// an unrelated line.
     #[test]
     fn an_include_partials_diagnostic_routes_to_the_partial_at_its_own_line() {
-        let dir = std::env::temp_dir().join(format!("tali-lspdiag-inc-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = TempDir::new();
         std::fs::create_dir_all(dir.join("subsections")).unwrap();
         let text = "---\ntitle: R\n---\n\n{{< include subsections/_intro.tmd >}}\n";
         std::fs::write(dir.join("index.tmd"), text).unwrap();
@@ -149,6 +150,5 @@ mod tests {
             d.range.start.line, 2,
             "0-based line of `See @fig-nope` in the partial's own numbering"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

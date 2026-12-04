@@ -882,6 +882,7 @@ fn page_executor(site: &taliesin_core::Site, page: &taliesin_core::site::Page) -
 #[cfg(test)]
 mod single_doc_toc_tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     /// Build one standalone document the way `cmd_build` does and return its page HTML.
     fn build_one(dir: &Path, name: &str, src: &str) -> String {
@@ -914,10 +915,7 @@ mod single_doc_toc_tests {
     /// this and must keep passing, or the fix has replaced one divergence with another.
     #[test]
     fn a_single_file_build_auto_gates_its_toc_exactly_as_the_preview_does() {
-        let dir =
-            std::env::temp_dir().join(format!("tali-build-{}-single-doc-toc", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = TempDir::new();
         let toc = |html: &str| html.contains("<nav id=\"TOC\"");
 
         // Auto: at/above MIN_TOC_HEADINGS it earns one, below it does not.
@@ -938,7 +936,6 @@ mod single_doc_toc_tests {
             toc(&build_one(&dir, "on.tmd", &doc("toc: true\n", 1))),
             "an explicit `toc: true` forces it on regardless of length"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -2807,6 +2804,7 @@ fn offline_ref_warnings(html: &str) -> Vec<taliesin_core::render::Warning> {
 #[cfg(test)]
 mod mirror_tests {
     use super::*;
+    use crate::testutil::TempDir;
     use std::fs;
 
     #[test]
@@ -3130,7 +3128,7 @@ mod mirror_tests {
     /// `src="`, so the file was never copied and the portable folder shipped a broken image.
     #[test]
     fn copy_local_assets_bundles_a_single_quoted_attribute() {
-        let dir = tmp_dir("single-quote-copy");
+        let dir = TempDir::new();
         let out = dir.join("out");
         fs::create_dir_all(&out).unwrap();
         fs::write(dir.join("pic.png"), "x").unwrap();
@@ -3139,7 +3137,6 @@ mod mirror_tests {
 
         assert!(out.join("pic.png").is_file(), "a single-quoted src bundles");
         assert_eq!(copied, 1);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// `%20` in a ref is how VS Code spells a dragged-in file whose name has spaces; the
@@ -3148,7 +3145,7 @@ mod mirror_tests {
     /// folder 404s the image the preview showed.
     #[test]
     fn copy_local_assets_bundles_a_percent_encoded_src_under_its_decoded_name() {
-        let dir = tmp_dir("pct-copy");
+        let dir = TempDir::new();
         let out = dir.join("out");
         fs::create_dir_all(&out).unwrap();
         fs::write(dir.join("my image.png"), "x").unwrap();
@@ -3160,7 +3157,6 @@ mod mirror_tests {
             out.join("my image.png").is_file(),
             "the decoded file is what a static host resolves the emitted src to"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// `build post.tmd elsewhere/p.html` copies each local image beside the output, and a
@@ -3171,7 +3167,7 @@ mod mirror_tests {
     /// same folder) are not a conflict and count as bundled.
     #[test]
     fn copy_local_assets_never_overwrites_a_different_file() {
-        let dir = tmp_dir("no-clobber");
+        let dir = TempDir::new();
         let (post, desk) = (dir.join("post"), dir.join("desk"));
         fs::create_dir_all(post.join("img")).unwrap();
         fs::create_dir_all(desk.join("img")).unwrap();
@@ -3199,7 +3195,6 @@ mod mirror_tests {
         let again = copy_local_assets(html, &post, &desk);
         assert!(again.problems.is_empty(), "{:?}", again.problems);
         assert_eq!(again.copied, 1);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Two spellings of one file are one asset. The `--out` summary counted each distinct
@@ -3207,7 +3202,7 @@ mod mirror_tests {
     /// reported more assets than the folder held.
     #[test]
     fn copy_local_assets_counts_two_spellings_of_one_file_once() {
-        let dir = tmp_dir("two-spellings");
+        let dir = TempDir::new();
         let out = dir.join("out");
         fs::create_dir_all(&out).unwrap();
         fs::write(dir.join("my pic.png"), "x").unwrap();
@@ -3217,7 +3212,6 @@ mod mirror_tests {
 
         assert!(out.join("my pic.png").is_file());
         assert_eq!(got.copied, 1, "one file, however it is spelled");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A `srcset` candidate and a `<picture><source srcset>` are images the browser
@@ -3226,7 +3220,7 @@ mod mirror_tests {
     /// while the preview, which serves any file, looked right.
     #[test]
     fn copy_local_assets_bundles_every_srcset_candidate() {
-        let dir = tmp_dir("srcset-copy");
+        let dir = TempDir::new();
         let out = dir.join("out");
         fs::create_dir_all(&out).unwrap();
         for f in ["fig.png", "fig-2x.png", "dark.png"] {
@@ -3241,14 +3235,13 @@ mod mirror_tests {
             assert!(out.join(f).is_file(), "`{f}` must be bundled");
         }
         assert_eq!(got.copied, 3);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn deploy_referenced_sources_ships_a_linked_source_but_not_a_card_target() {
         // The function exists to ship a *linked* source (a `.md` download, a `.scss`
         // offered for inspection). A listing card's `data-tali-src` is not a link.
-        let dir = tmp_dir("deploy-refs");
+        let dir = TempDir::new();
         let out = dir.join("out");
         fs::create_dir_all(&out).unwrap();
         fs::write(dir.join("index.tmd"), "x").unwrap();
@@ -3274,14 +3267,6 @@ mod mirror_tests {
             "a listing card must not publish the post's source"
         );
         assert_eq!(copied, 1);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    fn tmp_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-build-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     #[test]
@@ -3421,17 +3406,10 @@ mod mirror_tests {
         }
     }
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-mirror-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     #[test]
     fn mirror_assets_skips_build_residue() {
-        let root = tmp("residue");
-        let out = tmp("residue-out");
+        let root = TempDir::new();
+        let out = TempDir::new();
         fs::write(root.join("keep.png"), b"x").unwrap();
         fs::write(root.join("notes.md"), b"x").unwrap(); // prose/planning source -> not deployed
         fs::write(root.join("theme.scss"), b"x").unwrap(); // stylesheet source -> not deployed
@@ -3476,9 +3454,6 @@ mod mirror_tests {
                 && skipped.contains(&"report_files".to_string()),
             "skipped cache dirs reported: {skipped:?}"
         );
-
-        let _ = fs::remove_dir_all(&root);
-        let _ = fs::remove_dir_all(&out);
     }
 
     #[test]
@@ -3486,8 +3461,8 @@ mod mirror_tests {
         // A page linking a `.md`/`.scss` source means an intentional download; mirror_assets
         // drops those by extension, so this second pass must ship the REFERENCED ones while
         // leaving an unreferenced stray source out (publish hygiene preserved).
-        let root = tmp("refsrc");
-        let out = tmp("refsrc-out");
+        let root = TempDir::new();
+        let out = TempDir::new();
         fs::write(root.join("notes.md"), b"# notes").unwrap();
         fs::write(root.join("stray.md"), b"stray").unwrap();
         fs::write(root.join("theme.scss"), b"x").unwrap();
@@ -3512,15 +3487,12 @@ mod mirror_tests {
             "an unreferenced source must NOT deploy"
         );
         assert_eq!(copied, 2, "exactly the two referenced sources");
-
-        let _ = fs::remove_dir_all(&root);
-        let _ = fs::remove_dir_all(&out);
     }
 
     #[test]
     fn copy_local_assets_bundles_js_cell_imports_recursively() {
-        let base = tmp("jsimp");
-        let out = tmp("jsimp-out");
+        let base = TempDir::new();
+        let out = TempDir::new();
         // A {js} cell importing a local helper + a remote module; plus a normal image.
         let html = concat!(
             "<img src=\"pic.png\">",
@@ -3558,9 +3530,6 @@ mod mirror_tests {
             "remote import must not be fetched/copied"
         );
         assert_eq!(copied, 3, "pic.png + helper.js + util.js, got {copied}");
-
-        let _ = fs::remove_dir_all(&base);
-        let _ = fs::remove_dir_all(&out);
     }
 
     /// A `{js}` import that climbs out of the document's folder has no copy in a folder
@@ -3569,8 +3538,8 @@ mod mirror_tests {
     /// copied module names it.
     #[test]
     fn copy_local_assets_reports_a_js_import_that_climbs_out_as_a_located_error() {
-        let base = tmp("jsclimb");
-        let out = tmp("jsclimb-out");
+        let base = TempDir::new();
+        let out = TempDir::new();
         let html = concat!(
             "<div data-block-id=\"b\" data-sourcepos=\"7:1-9:3\" data-source-file=\"parts/fig.md\" ",
             "class=\"cell tali-js-cell\"><script type=\"application/tali-js\" data-target=\"c\">\n",
@@ -3611,9 +3580,6 @@ mod mirror_tests {
         );
         assert_eq!(bundled.copied, 1, "the helper is still bundled");
         assert!(out.join("helper.js").is_file());
-
-        let _ = fs::remove_dir_all(&base);
-        let _ = fs::remove_dir_all(&out);
     }
 
     /// A `{js}` module the folder build cannot place, because a different file already holds
@@ -3621,8 +3587,8 @@ mod mirror_tests {
     /// refused module imports are not bundled.
     #[test]
     fn copy_local_assets_does_not_follow_a_js_module_it_could_not_place() {
-        let base = tmp("jsrefused");
-        let out = tmp("jsrefused-out");
+        let base = TempDir::new();
+        let out = TempDir::new();
         let html = concat!(
             "<script type=\"application/tali-js\" data-target=\"c\">\n",
             "const m = await import(\"./mod.js\");\n",
@@ -3648,15 +3614,12 @@ mod mirror_tests {
         );
         assert!(!out.join("dep.js").exists(), "the refused module's import");
         assert_eq!(bundled.copied, 0);
-
-        let _ = fs::remove_dir_all(&base);
-        let _ = fs::remove_dir_all(&out);
     }
 
     #[test]
     fn copy_local_assets_strips_query_and_fragment_from_refs() {
-        let base = tmp("query");
-        let out = tmp("query-out");
+        let base = TempDir::new();
+        let out = TempDir::new();
         fs::write(base.join("pic.png"), b"x").unwrap();
         fs::write(base.join("doc.pdf"), b"x").unwrap();
         // A cache-busted image and a fragment-anchored link: the file paths are
@@ -3674,9 +3637,6 @@ mod mirror_tests {
             "#fragment asset should be bundled"
         );
         assert_eq!(copied, 2, "got {copied}");
-
-        let _ = fs::remove_dir_all(&base);
-        let _ = fs::remove_dir_all(&out);
     }
 
     /// A `<video>` names its still through `poster="…"`, an attribute that is neither
@@ -3691,8 +3651,8 @@ mod mirror_tests {
     /// and `diagnostics/media.rs` validates this same attribute.
     #[test]
     fn copy_local_assets_bundles_the_video_poster() {
-        let base = tmp("video-attrs");
-        let out = tmp("video-attrs-out");
+        let base = TempDir::new();
+        let out = TempDir::new();
         for f in ["clip.mp4", "still.png"] {
             fs::write(base.join(f), b"x").unwrap();
         }
@@ -3711,9 +3671,6 @@ mod mirror_tests {
             copied, 2,
             "each file once, deduped across the pair: got {copied}"
         );
-
-        let _ = fs::remove_dir_all(&base);
-        let _ = fs::remove_dir_all(&out);
     }
 
     /// `data-tali-src="…"` is click-to-source metadata pointing at a page's `.tmd` SOURCE,
@@ -3728,8 +3685,8 @@ mod mirror_tests {
     /// separate, and always was.
     #[test]
     fn copy_local_assets_still_refuses_the_click_to_source_attribute() {
-        let base = tmp("dts");
-        let out = tmp("dts-out");
+        let base = TempDir::new();
+        let out = TempDir::new();
         fs::write(base.join("post.tmd"), b"secret source").unwrap();
         fs::write(base.join("clip.mp4"), b"x").unwrap();
         let html = "<a data-tali-src=\"post.tmd\">card</a>\
@@ -3743,9 +3700,6 @@ mod mirror_tests {
             "click-to-source metadata must NEVER be published: got {copied} copies"
         );
         assert_eq!(copied, 1, "got {copied}");
-
-        let _ = fs::remove_dir_all(&base);
-        let _ = fs::remove_dir_all(&out);
     }
 }
 
@@ -3997,6 +3951,7 @@ mod dx11_tests {
 #[cfg(test)]
 mod asset_bundle_tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     /// Every `.js` asset is written verbatim — the vendored libs because they ship already
     /// minified, and the hand-written bundles because `minify_js` was cut on 2026-08-08. That
@@ -4005,15 +3960,7 @@ mod asset_bundle_tests {
     /// against a `write_asset_bundle` that had stopped writing anything at all.
     #[test]
     fn js_assets_are_written_verbatim_and_css_is_still_minified() {
-        // pid + a stem, matching `tali-build-{pid}-{name}` / `tali-mirror-{pid}-{name}` in this
-        // file: tests in one binary share a pid and run on threads, so a bare-pid path is safe
-        // only while exactly one test uses it.
-        let dir = std::env::temp_dir().join(format!(
-            "tali-bundle-{}-vendored-verbatim",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = TempDir::new();
         let bundle = write_asset_bundle(&dir).expect("write bundle");
         // The vendored pair is conditional (item 137): named by `write_asset_bundle`, written
         // only for a build whose pages link them. This test is about the BYTES, so ask for
@@ -4045,7 +3992,6 @@ mod asset_bundle_tests {
             read(&bundle.app_css).len() < taliesin_core::shared_site_css().len(),
             "app.css should still be minified"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -4065,15 +4011,9 @@ mod asset_bundle_tests {
 #[cfg(all(test, unix))]
 mod symlink_containment_tests {
     use super::*;
+    use crate::testutil::TempDir;
     use std::fs;
     use std::os::unix::fs::symlink;
-
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-symcontain-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).expect("temp dir");
-        d
-    }
 
     #[test]
     fn mirror_assets_refuses_a_symlink_leaving_the_repository() {
@@ -4084,7 +4024,7 @@ mod symlink_containment_tests {
         //   <dir>/repo/book/shared -> ../paper/figures   in-repo: mirrored
         //   <dir>/repo/book/private -> ../../outside     out-of-repo: refused
         //   <dir>/repo/book/leak.png -> ../../outside/secret.png   likewise
-        let dir = tmp("mirror-assets");
+        let dir = TempDir::new();
         let book = dir.join("repo/book");
         fs::create_dir_all(&book).unwrap();
         fs::create_dir_all(dir.join("repo/paper/figures")).unwrap();
@@ -4115,8 +4055,6 @@ mod symlink_containment_tests {
             "a symlink to a sibling inside the repository is first-party authoring and \
              must still be mirrored; copied: {copied:?}"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The `.`/`_` privacy convention was tested on the LINK's name only, never on what the
@@ -4131,7 +4069,7 @@ mod symlink_containment_tests {
         //   <dir>/repo/_drafts/wip.png                       not mirrored wholesale
         //   <dir>/repo/paper/fig.png                         an ordinary sibling
         //   <dir>/repo/blog/_site.yml                        the site root
-        let dir = tmp("mirror-private-target");
+        let dir = TempDir::new();
         let repo = dir.join("repo");
         let blog = repo.join("blog");
         fs::create_dir_all(repo.join(".git/objects/ab")).unwrap();
@@ -4168,8 +4106,6 @@ mod symlink_containment_tests {
             out.join("paper/fig.png").exists(),
             "a link to an ordinary sibling in the repository is still mirrored; copied: {copied:?}"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4177,7 +4113,7 @@ mod symlink_containment_tests {
         // The single-doc `--out` bundle resolves each `src=`/`href=` under the doc's own
         // directory. The ref is held to the lexical rule (no absolute path, no `..`), but
         // that says nothing about what the path *resolves* to.
-        let dir = tmp("copy-local-assets");
+        let dir = TempDir::new();
         let repo = dir.join("repo");
         fs::create_dir_all(repo.join("doc")).unwrap();
         fs::create_dir_all(repo.join("paper")).unwrap();
@@ -4202,8 +4138,6 @@ mod symlink_containment_tests {
             "an asset symlinked to a sibling inside the repository must still be bundled \
              ({copied} copied)"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4212,7 +4146,7 @@ mod symlink_containment_tests {
         // download, a `.scss` offered for inspection). Those are exactly the extensions
         // `mirror_assets` deliberately keeps out of the deploy, so this pass is the one
         // that would publish a symlinked private note.
-        let dir = tmp("referenced-sources-escape");
+        let dir = TempDir::new();
         let repo = dir.join("repo");
         fs::create_dir_all(&repo).unwrap();
         fs::create_dir_all(dir.join("outside")).unwrap();
@@ -4236,8 +4170,6 @@ mod symlink_containment_tests {
             "a linked source symlinked out of the repository must not be deployed \
              ({copied} copied)"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -4245,7 +4177,7 @@ mod symlink_containment_tests {
         // Same walk shape, in the pass that ships linked `.md`/`.scss` sources: without a
         // cycle guard the deploy recursed through the mount, re-resolving the same page
         // against a longer path each time and re-copying what it had already shipped.
-        let dir = tmp("referenced-sources-loop");
+        let dir = TempDir::new();
         let root = dir.join("src");
         let out = dir.join("_site");
         fs::create_dir_all(&root).unwrap();
@@ -4267,7 +4199,5 @@ mod symlink_containment_tests {
             copied, 1,
             "the mount must be walked once, so the linked source is deployed once"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 }

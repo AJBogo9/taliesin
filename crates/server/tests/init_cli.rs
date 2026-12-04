@@ -7,20 +7,11 @@
 //! property that actually matters: the real binary writes it, the real `check` reads it
 //! back over the whole project, and nothing arrives that nobody asked for.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    // A per-call sequence (not just name+pid) so two tests reusing a name don't share one dir
-    // and clobber each other's scaffold when run in parallel.
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static SEQ: AtomicU32 = AtomicU32::new(0);
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("tali-init-{}-{}-{}", name, std::process::id(), seq));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
-}
+mod support;
+use support::TempDir;
 
 fn run(args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
@@ -48,7 +39,8 @@ fn check_is_clean(path: &Path) -> (bool, String) {
 /// The whole point: the starter must survive the tool's own preflight as a project.
 #[test]
 fn init_scaffolds_a_check_clean_project() {
-    let dir = tmp("basic");
+    let base = TempDir::new();
+    let dir = base.join("site");
     let (ok, _out, err) = run(&["init", dir.to_str().unwrap()]);
     assert!(ok, "`init` should succeed; stderr: {err}");
 
@@ -60,7 +52,6 @@ fn init_scaffolds_a_check_clean_project() {
         clean,
         "`taliesin check` must pass on a fresh `init`, got:\n{diagnostics}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The scaffold must HANG TOGETHER: `init` then `build` has to produce a homepage the
@@ -72,7 +63,8 @@ fn init_scaffolds_a_check_clean_project() {
 /// `listing:` it has to reach is unchanged.
 #[test]
 fn a_scaffolded_post_is_reachable_from_the_scaffolded_homepage() {
-    let dir = tmp("compose");
+    let base = TempDir::new();
+    let dir = base.join("site");
     let (ok, _out, err) = run(&["init", dir.to_str().unwrap()]);
     assert!(ok, "`init` should succeed; stderr: {err}");
 
@@ -96,7 +88,6 @@ fn a_scaffolded_post_is_reachable_from_the_scaffolded_homepage() {
         "the homepage must LINK the scaffolded post, not just name the command that \
          creates one:\n{index}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `init` writes the config, the homepage and the one example post, and nothing else. It
@@ -106,7 +97,8 @@ fn a_scaffolded_post_is_reachable_from_the_scaffolded_homepage() {
 /// projects.
 #[test]
 fn init_writes_nothing_the_author_did_not_ask_for() {
-    let dir = tmp("no-extras");
+    let base = TempDir::new();
+    let dir = base.join("site");
     let (ok, _out, err) = run(&["init", dir.to_str().unwrap()]);
     assert!(ok, "stderr: {err}");
 
@@ -141,14 +133,14 @@ fn init_writes_nothing_the_author_did_not_ask_for() {
         !cfg.contains("yaml-language-server"),
         "no schema modeline: {cfg}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The template menu is gone: `--template` is an unknown flag, and a rejected run never
 /// half-scaffolds.
 #[test]
 fn the_template_flag_is_rejected_and_writes_nothing() {
-    let dir = tmp("template");
+    let base = TempDir::new();
+    let dir = base.join("site");
     let (ok, _out, err) = run(&["init", dir.to_str().unwrap(), "--template", "site"]);
     assert!(!ok, "`--template` no longer exists, so it must fail");
     assert!(err.contains("--template"), "names the flag typed: {err}");
@@ -156,7 +148,6 @@ fn the_template_flag_is_rejected_and_writes_nothing() {
         !dir.join("_site.yml").exists(),
         "no partial scaffold on a rejected flag"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `init` takes one directory. A second one was silently dropped (`init ia ib` scaffolded
@@ -164,8 +155,9 @@ fn the_template_flag_is_rejected_and_writes_nothing() {
 /// cluster 10).
 #[test]
 fn a_second_directory_is_refused_and_writes_nothing() {
-    let one = tmp("first");
-    let two = tmp("second");
+    let base = TempDir::new();
+    let one = base.join("first");
+    let two = base.join("second");
     let (ok, _out, err) = run(&["init", one.to_str().unwrap(), two.to_str().unwrap()]);
     assert!(!ok, "a second directory must fail: {err}");
     assert!(
@@ -176,8 +168,6 @@ fn a_second_directory_is_refused_and_writes_nothing() {
         !one.join("_site.yml").exists() && !two.exists(),
         "a refused run scaffolds nothing"
     );
-    let _ = std::fs::remove_dir_all(&one);
-    let _ = std::fs::remove_dir_all(&two);
 }
 
 /// The wizard is gone, so a bare `init` scaffolds rather than prompting, which is the
@@ -186,7 +176,8 @@ fn a_second_directory_is_refused_and_writes_nothing() {
 #[test]
 fn a_bare_init_scaffolds_without_prompting() {
     use std::process::Stdio;
-    let dir = tmp("bare");
+    let base = TempDir::new();
+    let dir = base.join("site");
     let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
         .args(["init", dir.to_str().unwrap()])
         .stdin(Stdio::null())
@@ -198,7 +189,6 @@ fn a_bare_init_scaffolds_without_prompting() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(dir.join("_site.yml").exists() && dir.join("index.tmd").exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// `-y`/`--yes` opted out of that wizard. Both are gone, and neither may be mistaken for the
@@ -206,8 +196,7 @@ fn a_bare_init_scaffolds_without_prompting() {
 /// leading-dash token is otherwise just a positional.
 #[test]
 fn the_retired_yes_flag_is_not_read_as_a_directory() {
-    let cwd = tmp("yes");
-    std::fs::create_dir_all(&cwd).unwrap();
+    let cwd = TempDir::new();
     for flag in ["-y", "--yes"] {
         let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
             .args(["init", flag])
@@ -220,5 +209,4 @@ fn the_retired_yes_flag_is_not_read_as_a_directory() {
             "`init {flag}` must not scaffold into a directory called `{flag}`"
         );
     }
-    let _ = std::fs::remove_dir_all(&cwd);
 }

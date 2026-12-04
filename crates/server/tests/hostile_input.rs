@@ -21,6 +21,9 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod support;
+use support::TempDir;
+
 /// What happened to one case's process.
 #[derive(Debug, PartialEq)]
 enum Outcome {
@@ -44,12 +47,7 @@ enum Outcome {
 /// an 8000-block document at 647 ms release), so a trip here means a genuine hang, not a
 /// slow machine.
 fn check_case(src: &[u8], env: &[(&str, &str)], budget: Duration) -> Outcome {
-    let dir = std::env::temp_dir().join(format!(
-        "taliesin-hostile-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    std::fs::create_dir_all(&dir).expect("create case dir");
+    let dir = TempDir::new();
     let file = dir.join("case.tmd");
     // Written as raw bytes: several cases are deliberately not valid UTF-8 or carry NUL,
     // and the point is what the binary does when it reads them off disk.
@@ -69,7 +67,7 @@ fn check_case(src: &[u8], env: &[(&str, &str)], budget: Duration) -> Outcome {
     let mut child = cmd.spawn().expect("spawn the lint");
 
     let start = Instant::now();
-    let outcome = loop {
+    loop {
         match child.try_wait().expect("try_wait") {
             Some(status) => {
                 #[cfg(unix)]
@@ -88,9 +86,7 @@ fn check_case(src: &[u8], env: &[(&str, &str)], budget: Duration) -> Outcome {
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
-    };
-    let _ = std::fs::remove_dir_all(&dir);
-    outcome
+    }
 }
 
 fn assert_graceful(name: &str, src: &[u8], env: &[(&str, &str)], budget: Duration) {

@@ -16,12 +16,8 @@
 use std::fs;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-errsev-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 fn taliesin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_taliesin"))
@@ -29,7 +25,7 @@ fn taliesin() -> Command {
 
 #[test]
 fn unparseable_front_matter_fails_a_plain_build_and_still_writes_the_page() {
-    let dir = tmp_dir("frontmatter");
+    let dir = TempDir::new();
     // Unterminated double-quoted scalar: serde_yaml cannot parse it, so every key in the
     // block is dropped -- including the `title:` the page is named by.
     fs::write(
@@ -68,7 +64,7 @@ fn unparseable_front_matter_fails_a_plain_build_and_still_writes_the_page() {
 
 #[test]
 fn a_warning_only_document_still_builds_green() {
-    let dir = tmp_dir("warnonly");
+    let dir = TempDir::new();
     // An unknown front-matter key is severity `warning`: something will silently not work,
     // but the document is not wrong. This is the case `--strict` exists for, so a plain
     // build must still exit 0 or the alignment above has swallowed the distinction.

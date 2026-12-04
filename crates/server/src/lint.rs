@@ -1040,15 +1040,14 @@ pub(crate) fn cmd_check_only(target: &Path, format: &str, strict: bool) -> ExitC
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::TempDir;
 
     /// A missing input file suggests a near-miss sibling — and only when it can honestly
     /// help. `(os error 2)` alone made the user re-read their own typo; the answer was one
     /// `read_dir` away and `closest` was already in the tree.
     #[test]
     fn cannot_read_suggests_a_near_miss_sibling_and_only_then() {
-        let dir = std::env::temp_dir().join(format!("tali-cr-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         fs::write(dir.join("intro.tmd"), "x").unwrap();
         let missing = |name: &str| {
             std::fs::read_to_string(dir.join(name)).expect_err("the fixture must be absent")
@@ -1080,12 +1079,9 @@ mod tests {
             !msg.contains("did you mean"),
             "only a NotFound earns a spelling suggestion: {msg}"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     use std::fs;
-    use std::path::PathBuf;
 
     #[test]
     fn buffer_diagnostics_flags_a_front_matter_typo() {
@@ -1099,22 +1095,6 @@ mod tests {
             "expected a typo diagnostic, got: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-    }
-
-    /// A temp site project: `_site.yml` plus `(relative name, contents)` files.
-    fn tmp_project(tag: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("tali-check-proj-{tag}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        for (name, body) in files {
-            let p = dir.join(name);
-            if let Some(parent) = p.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            fs::write(p, body).unwrap();
-        }
-        dir
     }
 
     /// What the language server publishes for `path` with `src` in the buffer: the same
@@ -1136,21 +1116,18 @@ mod tests {
     /// the advice for ordinary files.
     #[test]
     fn a_citation_bearing_partial_lints_clean_without_its_parents_bibliography() {
-        let dir = tmp_project(
-            "bib-partial",
-            &[
-                ("_site.yml", "title: S\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: R\nbibliography: refs.bib\n---\n\n{{< include _cited.tmd >}}\n",
-                ),
-                (
-                    "refs.bib",
-                    "@article{smith2020, title={T}, author={S}, year={2020}}\n",
-                ),
-                ("_cited.tmd", "As shown in [@smith2020], it holds.\n"),
-            ],
-        );
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: S\n"),
+            (
+                "index.tmd",
+                "---\ntitle: R\nbibliography: refs.bib\n---\n\n{{< include _cited.tmd >}}\n",
+            ),
+            (
+                "refs.bib",
+                "@article{smith2020, title={T}, author={S}, year={2020}}\n",
+            ),
+            ("_cited.tmd", "As shown in [@smith2020], it holds.\n"),
+        ]);
         let src = fs::read_to_string(dir.join("_cited.tmd")).unwrap();
         let diags = buffer_diagnostics(&dir.join("_cited.tmd"), &src);
         assert!(
@@ -1160,7 +1137,6 @@ mod tests {
             "a partial must not carry the standalone bibliography advice: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The walker skips underscore DIRECTORIES as well as files, so `_includes/part.tmd`
@@ -1168,24 +1144,21 @@ mod tests {
     /// below the site root, not just the file name (2026-09-01 review, C6).
     #[test]
     fn a_partial_inside_an_underscore_directory_lints_clean_standalone_too() {
-        let dir = tmp_project(
-            "bib-partial-dir",
-            &[
-                ("_site.yml", "title: S\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: R\nbibliography: refs.bib\n---\n\n{{< include _includes/cited.tmd >}}\n",
-                ),
-                (
-                    "refs.bib",
-                    "@article{smith2020, title={T}, author={S}, year={2020}}\n",
-                ),
-                (
-                    "_includes/cited.tmd",
-                    "As shown in [@smith2020], it holds.\n",
-                ),
-            ],
-        );
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: S\n"),
+            (
+                "index.tmd",
+                "---\ntitle: R\nbibliography: refs.bib\n---\n\n{{< include _includes/cited.tmd >}}\n",
+            ),
+            (
+                "refs.bib",
+                "@article{smith2020, title={T}, author={S}, year={2020}}\n",
+            ),
+            (
+                "_includes/cited.tmd",
+                "As shown in [@smith2020], it holds.\n",
+            ),
+        ]);
         let path = dir.join("_includes").join("cited.tmd");
         let src = fs::read_to_string(&path).unwrap();
         let diags = buffer_diagnostics(&path, &src);
@@ -1197,7 +1170,6 @@ mod tests {
              advice: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The broken-cross-reference findings, matched on the message rather than on a code:
@@ -1215,18 +1187,15 @@ mod tests {
     /// defines is a broken reference here, as on the built page.
     #[test]
     fn a_reference_to_another_pages_anchor_is_broken() {
-        let dir = tmp_project(
-            "xpage-other",
-            &[
-                ("_site.yml", "title: Project\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n```{python}\n#| label: fig-plot\n\
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: Project\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\n---\n\n```{python}\n#| label: fig-plot\n\
                      #| fig-cap: A plot\nplot()\n```\n",
-                ),
-                ("other.tmd", "---\ntitle: Other\n---\n\nSee @fig-plot.\n"),
-            ],
-        );
+            ),
+            ("other.tmd", "---\ntitle: Other\n---\n\nSee @fig-plot.\n"),
+        ]);
         let src = fs::read_to_string(dir.join("other.tmd")).unwrap();
         let diags = buffer_diagnostics(&dir.join("other.tmd"), &src);
         assert!(
@@ -1234,24 +1203,20 @@ mod tests {
             "another page's anchor does not resolve here: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// An anchor no page in the project defines is an error, reported where the author can
     /// act on it.
     #[test]
     fn a_reference_no_page_defines_is_still_reported_as_broken() {
-        let dir = tmp_project(
-            "xpage-bad",
-            &[
-                ("_site.yml", "title: Project\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n## A topic {#sec-topic}\n",
-                ),
-                ("other.tmd", "---\ntitle: Other\n---\n\nSee @fig-ghost.\n"),
-            ],
-        );
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: Project\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\n---\n\n## A topic {#sec-topic}\n",
+            ),
+            ("other.tmd", "---\ntitle: Other\n---\n\nSee @fig-ghost.\n"),
+        ]);
         let src = fs::read_to_string(dir.join("other.tmd")).unwrap();
         let diags = buffer_diagnostics(&dir.join("other.tmd"), &src);
         assert!(
@@ -1261,25 +1226,21 @@ mod tests {
             "an anchor nothing defines is still broken: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A partial's references resolve in the page that includes it, so the partial opened
     /// on its own reports none of them: the project gate judges them in the including page.
     #[test]
     fn a_partials_cross_references_are_judged_in_the_including_page() {
-        let dir = tmp_project(
-            "xpage-partial",
-            &[
-                ("_site.yml", "title: Project\n"),
-                (
-                    "index.tmd",
-                    "---\ntitle: Home\n---\n\n![A plot](p.png){#fig-plot}\n\n\
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: Project\n"),
+            (
+                "index.tmd",
+                "---\ntitle: Home\n---\n\n![A plot](p.png){#fig-plot}\n\n\
                      {{< include _includes/note.tmd >}}\n",
-                ),
-                ("_includes/note.tmd", "See @fig-plot.\n"),
-            ],
-        );
+            ),
+            ("_includes/note.tmd", "See @fig-plot.\n"),
+        ]);
         let path = dir.join("_includes/note.tmd");
         let src = fs::read_to_string(&path).unwrap();
         let diags = buffer_diagnostics(&path, &src);
@@ -1288,7 +1249,6 @@ mod tests {
             "a partial's references are not judged on their own: {:?}",
             broken_xrefs(&diags)
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The editor's every-keystroke validator linted every buffer as a STANDALONE
@@ -1298,17 +1258,14 @@ mod tests {
     /// exact shape: `check <dir>` reported `TAL-LINK-ANCHOR`, the buffer path did not.
     #[test]
     fn a_broken_cross_page_anchor_is_reported_on_the_buffer_path() {
-        let dir = tmp_project(
-            "xlink-anchor",
-            &[
-                ("_site.yml", "title: Project\n"),
-                (
-                    "a.tmd",
-                    "---\ntitle: A\n---\n\nSee [the target](b.html#the-target).\n",
-                ),
-                ("b.tmd", "---\ntitle: B\n---\n\n## Renamed Heading\n"),
-            ],
-        );
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: Project\n"),
+            (
+                "a.tmd",
+                "---\ntitle: A\n---\n\nSee [the target](b.html#the-target).\n",
+            ),
+            ("b.tmd", "---\ntitle: B\n---\n\n## Renamed Heading\n"),
+        ]);
         let src = fs::read_to_string(dir.join("a.tmd")).unwrap();
         let diags = buffer_diagnostics(&dir.join("a.tmd"), &src);
         assert!(
@@ -1318,7 +1275,6 @@ mod tests {
             "an anchor no page in the project defines must reach the editor: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The other half of the scope flip, and the reason it is not just "add a validator":
@@ -1327,14 +1283,11 @@ mod tests {
     /// to a site page. The site-aware rule reports the same link in the site's terms.
     #[test]
     fn a_link_to_no_page_is_reported_in_the_site_s_terms() {
-        let dir = tmp_project(
-            "xlink-site-phrasing",
-            &[
-                ("_site.yml", "title: Project\n"),
-                ("a.tmd", "---\ntitle: A\n---\n\n[nowhere](nope.html)\n"),
-                ("b.tmd", "---\ntitle: B\n---\n\nBody.\n"),
-            ],
-        );
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: Project\n"),
+            ("a.tmd", "---\ntitle: A\n---\n\n[nowhere](nope.html)\n"),
+            ("b.tmd", "---\ntitle: B\n---\n\nBody.\n"),
+        ]);
         let src = fs::read_to_string(dir.join("a.tmd")).unwrap();
         let diags = buffer_diagnostics(&dir.join("a.tmd"), &src);
         let link: Vec<&str> = diags
@@ -1350,7 +1303,6 @@ mod tests {
         // The link already names its target, so "`nope.html` resolves to `nope.html`" would
         // say nothing.
         assert_eq!(link[0], "broken link: `nope.html` is no page in this site");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The buffer, not the file on disk. This is the whole point of the buffer path: an
@@ -1359,17 +1311,14 @@ mod tests {
     /// so a naive wiring of the site validator would answer about the last saved version.
     #[test]
     fn cross_page_links_are_judged_from_the_buffer_not_the_saved_file() {
-        let dir = tmp_project(
-            "xlink-unsaved",
-            &[
-                ("_site.yml", "title: Project\n"),
-                ("a.tmd", "---\ntitle: A\n---\n\nNo links yet.\n"),
-                (
-                    "b.tmd",
-                    "---\ntitle: B\n---\n\n## Real Heading {#sec-real}\n",
-                ),
-            ],
-        );
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: Project\n"),
+            ("a.tmd", "---\ntitle: A\n---\n\nNo links yet.\n"),
+            (
+                "b.tmd",
+                "---\ntitle: B\n---\n\n## Real Heading {#sec-real}\n",
+            ),
+        ]);
         // Typed but not saved: the file on disk still has no links at all.
         let unsaved = "---\ntitle: A\n---\n\nSee [gone](b.html#sec-ghost).\n";
         let diags = buffer_diagnostics(&dir.join("a.tmd"), unsaved);
@@ -1397,7 +1346,6 @@ mod tests {
             "a link fixed in the buffer must clear before saving: {:?}",
             after.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The claim `docs/guide/reference/cli.tmd` makes about `taliesin lsp`, pinned: the same
@@ -1413,24 +1361,21 @@ mod tests {
     /// on 2026-08-08; the message opening is the same partition by another name.)
     #[test]
     fn the_editor_finds_the_same_defects_on_a_page_as_a_project_lint_does() {
-        let dir = tmp_project(
-            "parity",
-            &[
-                ("_site.yml", "title: Project\n"),
-                (
-                    "page.tmd",
-                    "---\ntitle: P\ntitel: typo\n---\n\n\
+        let dir = TempDir::with_files(&[
+            ("_site.yml", "title: Project\n"),
+            (
+                "page.tmd",
+                "---\ntitle: P\ntitel: typo\n---\n\n\
                      A [missing page](ghost.html), a [bad anchor](other.html#nope), \
                      a [good anchor](other.html#sec-real).\n\n\
                      ![](missing.png)\n\n\
                      See @fig-ghost.\n",
-                ),
-                (
-                    "other.tmd",
-                    "---\ntitle: Other\n---\n\n## Real {#sec-real}\n",
-                ),
-            ],
-        );
+            ),
+            (
+                "other.tmd",
+                "---\ntitle: Other\n---\n\n## Real {#sec-real}\n",
+            ),
+        ]);
         let page = dir.join("page.tmd");
         let src = fs::read_to_string(&page).unwrap();
 
@@ -1462,15 +1407,14 @@ mod tests {
             buffer_codes, site_codes,
             "the editor and `build --check-only` disagree about what is wrong with this page"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A standalone `.tmd` with no ancestor `_site.yml` is unaffected: there is no
     /// project to resolve against, so its broken references stay broken.
     #[test]
     fn a_standalone_document_still_reports_its_broken_reference() {
-        let dir = tmp_project("xpage-solo", &[("solo.tmd", "# Solo\n\nSee @fig-nope.\n")]);
-        // `tmp_project` writes no `_site.yml` here, which is the point.
+        let dir = TempDir::with_files(&[("solo.tmd", "# Solo\n\nSee @fig-nope.\n")]);
+        // No `_site.yml` here, which is the point.
         let src = fs::read_to_string(dir.join("solo.tmd")).unwrap();
         let diags = buffer_diagnostics(&dir.join("solo.tmd"), &src);
         assert!(
@@ -1478,7 +1422,6 @@ mod tests {
             "a standalone document has no project to excuse a broken ref: {:?}",
             diags.iter().map(|d| &d.message).collect::<Vec<_>>()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// The end-to-end payoff of a columned xref diagnostic: the one-click fix appears.
@@ -1489,9 +1432,7 @@ mod tests {
     /// This runs the real editor path: buffer text in, LSP diagnostics out.
     #[test]
     fn a_broken_xref_offers_its_did_you_mean_as_a_one_click_fix() {
-        let dir = std::env::temp_dir().join(format!("tali-xref-fix-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         let path = dir.join("refs.tmd");
         let src = "---\ntitle: T\n---\n\n\
                    ![cap](a.png){#fig-results}\n\n\
@@ -1517,7 +1458,6 @@ mod tests {
             lsp.range.end.character as usize,
         );
         assert_eq!(&line[a..b], "@fig-reslts", "in line {line:?}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1643,13 +1583,6 @@ mod tests {
         assert_eq!(lsp.severity, Some(lsp_types::DiagnosticSeverity::ERROR));
     }
 
-    fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-check-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     /// A warning located in an included file names it beside the page that included it, in
     /// the page's own coordinates, climbs included: the partial of `posts/one/index.tmd`
     /// is `posts/one/_part.tmd`, and a shared one two levels up is `_includes/shared.tmd`,
@@ -1701,7 +1634,7 @@ mod tests {
 
     #[test]
     fn collect_diagnostics_flags_frontmatter_typo_and_broken_xref() {
-        let dir = tmp("check-file");
+        let dir = TempDir::new();
         let f = dir.join("doc.tmd");
         fs::write(&f, "---\ntitle: T\ntitel: oops\n---\n\nSee @fig-nope.\n").unwrap();
         let diags = collect_diagnostics(&f, &mut 0).expect("ok");
@@ -1729,7 +1662,6 @@ mod tests {
             1,
             "the broken-xref diagnostic must appear exactly once, not be duplicated: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1742,7 +1674,7 @@ mod tests {
         //
         // This pins `buffer_diagnostics_in_site`, the seam `taliesin lsp` calls on every
         // didOpen/didChange.
-        let dir = tmp("check-buffer");
+        let dir = TempDir::new();
         let f = dir.join("doc.tmd");
         fs::write(&f, "---\ntitle: Clean\n---\n\nAll good on disk.\n").unwrap();
         let buffer = "---\ntitle: T\ntitel: oops\n---\n\nUnsaved buffer.\n";
@@ -1755,7 +1687,6 @@ mod tests {
             diags.iter().all(|d| d.file.contains("doc.tmd")),
             "buffer diagnostics still locate to the real file path: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1763,7 +1694,7 @@ mod tests {
         // The live servers report a YAML parse error via frontmatter::yaml_error, but
         // `check`/`build`/`render` silently accept malformed front matter (the lenient
         // line-parser then mis-extracts fields). `check` must surface it too.
-        let dir = tmp("check-badyaml");
+        let dir = TempDir::new();
         let f = dir.join("doc.tmd");
         // Unterminated double-quoted scalar -> serde_yaml parse error.
         fs::write(&f, "---\ntitle: \"unterminated\nauthor: A\n---\n\nBody.\n").unwrap();
@@ -1774,13 +1705,12 @@ mod tests {
                 .any(|d| d.message.contains("YAML") && d.file.contains("doc.tmd")),
             "malformed YAML must be reported, located: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn collect_diagnostics_surfaces_check_superset_validators() {
         // One doc tripping each new static check; `check` must surface them all.
-        let dir = tmp("check-superset");
+        let dir = TempDir::new();
         let f = dir.join("doc.tmd");
         fs::write(
             &f,
@@ -1797,13 +1727,12 @@ mod tests {
             diags.iter().all(|d| d.file.contains("doc.tmd")),
             "located to file: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn collect_site_diagnostics_surfaces_validators_located_per_page() {
         // The site path (per-page base dir + page.rel plumbing) must trip the validators too.
-        let dir = tmp("check-site");
+        let dir = TempDir::new();
         fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
         fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nWelcome.\n").unwrap();
         fs::write(
@@ -1824,7 +1753,6 @@ mod tests {
                 .any(|d| d.message.contains("nope.png") && d.file.contains("page.tmd")),
             "missing image located to its page: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1890,7 +1818,7 @@ mod tests {
         // `//| input`, and a reactive cycle. `check` must surface them all, located, while
         // leaving an external link alone. (The missing-local-video rule was the fourth until
         // it was cut on 2026-08-20.)
-        let dir = tmp("check-links");
+        let dir = TempDir::new();
         fs::write(dir.join("real.tmd"), "x").unwrap();
         let f = dir.join("doc.tmd");
         fs::write(
@@ -1926,7 +1854,6 @@ mod tests {
             diags.iter().all(|d| d.file.contains("doc.tmd")),
             "located to file: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1936,7 +1863,7 @@ mod tests {
         // `alt`-bearing image and a single-level heading step are left alone. The doc has a
         // title block, so heading demotion renders `##`/`####` as h3/h5: the skip is preserved
         // (difference-invariant) and reported at the shipped levels.
-        let dir = tmp("lint-a11y");
+        let dir = TempDir::new();
         let f = dir.join("doc.tmd");
         fs::write(
             &f,
@@ -1971,7 +1898,6 @@ mod tests {
                 .all(|d| d.line.is_some() && d.file.contains("doc.tmd")),
             "a11y diagnostics located to file+line: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2003,7 +1929,7 @@ mod tests {
     fn collect_site_diagnostics_flags_broken_cross_page_link_and_anchor() {
         // The site path resolves links against the page registry: a `.tmd` link to a
         // missing page, and a `page.html#frag` whose anchor isn't on the target page.
-        let dir = tmp("check-site-links");
+        let dir = TempDir::new();
         fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
         fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nWelcome.\n").unwrap();
         fs::write(
@@ -2045,16 +1971,14 @@ mod tests {
                 .any(|d| d.message.contains("broken link") && d.message.contains("about.html\"")),
             "good page link must be clean: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn collect_diagnostics_clean_doc_is_empty() {
-        let dir = tmp("check-clean");
+        let dir = TempDir::new();
         let f = dir.join("ok.tmd");
         fs::write(&f, "---\ntitle: T\n---\n\nJust clean prose.\n").unwrap();
         assert!(collect_diagnostics(&f, &mut 0).expect("ok").is_empty());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2065,7 +1989,7 @@ mod tests {
         // (This test asserted the opposite until 2026-08-13. Its premise — "a bare page
         // directory is a legitimate project" — was the pre-wave-13 stance, reversed in
         // `build` and never propagated here.)
-        let dir = tmp("check-nositeyml");
+        let dir = TempDir::new();
         fs::write(
             dir.join("index.tmd"),
             "---\ntitle: Home\n---\n\nClean prose.\n",
@@ -2086,12 +2010,11 @@ mod tests {
             diags.iter().any(|d| d.message.contains("not valid YAML")),
             "malformed config must still be reported: {diags:?}"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn collect_diagnostics_empty_site_is_err() {
-        let dir = tmp("check-emptysite");
+        let dir = TempDir::new();
         fs::write(dir.join("_site.yml"), "title: Empty\n").unwrap();
         assert!(
             collect_diagnostics(&dir, &mut 0).is_err(),
@@ -2105,7 +2028,6 @@ mod tests {
         .unwrap();
         let err = collect_diagnostics(&dir, &mut 0).expect_err("all drafts -> Err");
         assert!(err.contains("all 1 are drafts (wip.tmd)"), "{err}");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2185,14 +2107,13 @@ mod tests {
         // The wiring, not the formatter: `human_root` is what decides, and with this test
         // absent a `None` for every target would leave the formatter's own tests green while
         // the shipped output went back to naming files that do not exist.
-        let dir = std::env::temp_dir().join(format!("tali-human-root-{}", std::process::id()));
+        let dir = TempDir::new();
         let file = dir.join("index.tmd");
-        fs::create_dir_all(&dir).expect("temp dir");
         fs::write(&file, "---\ntitle: x\n---\n").expect("temp file");
 
         assert_eq!(
             human_root(&dir),
-            Some(dir.as_path()),
+            Some(&*dir),
             "a project directory re-roots its diagnostics onto the target as typed"
         );
         assert_eq!(
@@ -2200,7 +2121,6 @@ mod tests {
             None,
             "a single file already reports the path as given"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2271,7 +2191,7 @@ mod tests {
     fn quarto_only_dir_gets_generic_diagnostic_not_a_breadcrumb() {
         // Neutral dir name: the diagnostic echoes the path, so a "quarto" in the dir name
         // would be a false positive for the breadcrumb we are asserting is gone.
-        let dir = tmp("legacy-config-only");
+        let dir = TempDir::new();
         fs::write(dir.join("_quarto.yml"), "project:\n  type: website\n").unwrap();
 
         let err = collect_diagnostics(&dir, &mut 0).expect_err("a page-less dir is an error");
@@ -2287,8 +2207,6 @@ mod tests {
             err.contains("no _site.yml"),
             "expected the not-a-project refusal: {err}"
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     // --- the exit gate ---
@@ -2402,7 +2320,7 @@ mod tests {
     /// skipped work would be its own false statement.
     #[test]
     fn only_kernel_language_cells_are_counted_as_not_run() {
-        let dir = tmp("check-cellcount");
+        let dir = TempDir::new();
         let f = dir.join("doc.tmd");
         fs::write(
             &f,
@@ -2419,7 +2337,6 @@ mod tests {
             cells, 1,
             "only the `{{python}}` cell is work `build` would do"
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Every direct `Diagnostic::new` call site is a hard failure the tool found outside a

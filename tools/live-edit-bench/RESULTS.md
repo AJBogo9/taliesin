@@ -90,6 +90,8 @@ edited page's own build are all inside; the language server column is the save t
 | `synthetic book` | 100 | 25 ms | 36 ms | 41 ms | 24 ms | 88 MB | 127 ms |
 | `synthetic book` | 500 | 45 ms | 105 ms | 114 ms | 45 ms | 132 MB | 138 ms |
 
+A prose save has 60 ms to reach its open page (the body column). Over it: none.
+
 What the third table shows. Every preview column includes the watcher's wait for a save's
 events to stop (15 ms of quiet); compare a row with the second table to see what the project
 adds. The body and atomic rows are the same prose edit written in place and renamed over the

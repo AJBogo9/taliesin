@@ -23,34 +23,15 @@
 //! whole point of the file is a matplotlib behaviour.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-fig-theme-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn python_or_skip() -> Option<String> {
-    match std::env::var("TALIESIN_PYTHON") {
-        Ok(p) if !p.is_empty() => Some(p),
-        _ => {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL=1 but TALIESIN_PYTHON is unset: the figure-recolour \
-                 contrast pin would silently skip."
-            );
-            eprintln!("skipping: TALIESIN_PYTHON not set (no kernel)");
-            None
-        }
-    }
-}
+mod support;
+use support::{TempDir, live_python};
 
 /// Whether `py` can import matplotlib. Under the CI canary a missing matplotlib is a hard
-/// failure, mirroring `python_or_skip`: a green run here must mean the property was checked.
-fn matplotlib_or_skip(py: &str) -> bool {
+/// failure, mirroring `live_python`: a green run here must mean the property was checked.
+fn matplotlib_or_skip(py: &Path) -> bool {
     let ok = Command::new(py)
         .args(["-c", "import matplotlib"])
         .output()
@@ -72,8 +53,8 @@ fn matplotlib_or_skip(py: &str) -> bool {
 /// The cell reaches into `_tali_recolour` directly: the function the preamble installed is
 /// the unit under test, and calling it lets the test read colours back as text instead of
 /// decoding two PNGs and comparing pixels.
-fn run_probe(tag: &str, cell: &str, py: &str) -> String {
-    let dir = tmp_dir(tag);
+fn run_probe(cell: &str, py: &Path) -> String {
+    let dir = TempDir::new();
     let src = dir.join("doc.tmd");
     fs::write(
         &src,
@@ -123,11 +104,11 @@ plt.close(fig)
 
 #[test]
 fn an_annotation_on_a_data_fill_keeps_its_own_colour() {
-    let Some(py) = python_or_skip() else { return };
+    let Some(py) = live_python() else { return };
     if !matplotlib_or_skip(&py) {
         return;
     }
-    let html = run_probe("heatmap", HEATMAP_PROBE, &py);
+    let html = run_probe(HEATMAP_PROBE, &py);
 
     // The defect: this used to read `ANNOTATION=#1a1a1a` — near-black text placed on a
     // near-black heatmap cell, in the render where the author had explicitly asked for white.
@@ -180,11 +161,11 @@ plt.close(fig)
 
 #[test]
 fn a_data_space_annotation_with_no_fill_under_it_still_follows_the_theme() {
-    let Some(py) = python_or_skip() else { return };
+    let Some(py) = live_python() else { return };
     if !matplotlib_or_skip(&py) {
         return;
     }
-    let html = run_probe("lineplot", LINEPLOT_PROBE, &py);
+    let html = run_probe(LINEPLOT_PROBE, &py);
     assert!(
         html.contains("NOTE=#1a1a1a"),
         "an annotation on the transparent page background must still track the theme -- \
@@ -224,11 +205,11 @@ plt.close(fig)
 
 #[test]
 fn a_legend_frame_follows_the_page_theme() {
-    let Some(py) = python_or_skip() else { return };
+    let Some(py) = live_python() else { return };
     if !matplotlib_or_skip(&py) {
         return;
     }
-    let html = run_probe("legend", LEGEND_PROBE, &py);
+    let html = run_probe(LEGEND_PROBE, &py);
 
     // The defect: this used to stay `#ffffff` while the labels on top of it went `#e6e6e6`.
     assert!(
@@ -296,14 +277,13 @@ fn extract_probe_lines(html: &str) -> String {
 /// exactly as in a `df.plot()` cell, without depending on pandas.
 #[test]
 fn a_figure_drawn_without_naming_matplotlib_still_follows_the_theme() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
     if !matplotlib_or_skip(&py) {
         return;
     }
     let html = run_probe(
-        "indirect",
         "import importlib\n\
          lib = importlib.import_module('mat' + 'plotlib.py' + 'plot')\n\
          figure = lib.figure()\n\
@@ -324,17 +304,13 @@ fn a_figure_drawn_without_naming_matplotlib_still_follows_the_theme() {
 /// (2026-11-13). Both variants are the same figure drawn twice, so they state one size.
 #[test]
 fn the_figure_pair_states_its_size_before_it_decodes() {
-    let Some(py) = python_or_skip() else {
+    let Some(py) = live_python() else {
         return;
     };
     if !matplotlib_or_skip(&py) {
         return;
     }
-    let html = run_probe(
-        "sized",
-        "import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])",
-        &py,
-    );
+    let html = run_probe("import matplotlib.pyplot as plt\nplt.plot([1, 2, 3])", &py);
     let size = |class: &str| {
         let open = format!("<img class=\"tali-fig {class}\"");
         let at = html

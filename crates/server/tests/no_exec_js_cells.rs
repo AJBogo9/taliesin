@@ -23,7 +23,11 @@
 //! says so in the same paragraph that documents the flag; item 88's family is what keeps
 //! those words honest.
 
+use std::path::PathBuf;
 use std::process::Command;
+
+mod support;
+use support::TempDir;
 
 fn render(path: &str, no_exec: bool) -> String {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_taliesin"));
@@ -43,12 +47,12 @@ fn render(path: &str, no_exec: bool) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-fn fixture(tag: &str, body: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-no-exec-{tag}-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+/// `body` as `doc.tmd` in a fresh dir; the dir lives as long as the returned guard.
+fn fixture(body: &str) -> (TempDir, PathBuf) {
+    let dir = TempDir::new();
     let path = dir.join("doc.tmd");
     std::fs::write(&path, body).unwrap();
-    path
+    (dir, path)
 }
 
 /// The marker `tali-js.js` dispatches on: a cell is live if and only if the page carries a
@@ -59,8 +63,7 @@ const LIVE_CELL_SCRIPT: &str = r#"type="application/tali-js""#;
 
 #[test]
 fn no_exec_renders_a_js_cell_as_source_instead_of_running_it() {
-    let doc = fixture(
-        "plain",
+    let (_dir, doc) = fixture(
         "---\ntitle: JS\n---\n\n```{js}\ndocument.title = \"PWNED\";\nreturn html`<b>x</b>`;\n```\n",
     );
     let path = doc.to_str().unwrap();
@@ -101,8 +104,7 @@ fn no_exec_does_not_number_a_js_figure_it_will_not_emit() {
     // flag it does not, so it must not burn a figure number or register `@fig-demo` —
     // otherwise `@fig-demo` points at a "Figure 1" no element carries and every later
     // figure shifts. Same rule the pass already applies to `{bash}`/`{sql}`.
-    let doc = fixture(
-        "figure",
+    let (_dir, doc) = fixture(
         "---\ntitle: F\n---\n\n```{js}\n//| label: fig-demo\n//| fig-cap: A scene\nreturn html`<b>x</b>`;\n```\n\nSee @fig-demo.\n",
     );
     let path = doc.to_str().unwrap();

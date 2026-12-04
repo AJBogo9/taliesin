@@ -950,7 +950,7 @@ mod protocol_contract {
     use super::*;
     use crate::lint::Diagnostic;
     use crate::protocol;
-    use crate::testutil::parse;
+    use crate::testutil::{TempDir, parse};
     use std::collections::HashSet;
 
     #[test]
@@ -1006,8 +1006,7 @@ mod protocol_contract {
         // under the root; a big `node_modules` alone can exhaust `max_user_watches` and
         // silently kill hot reload. `watch_tree` must enumerate only the directories a
         // rebuild can depend on, pruning generated/VCS trees whole.
-        let root = std::env::temp_dir().join(format!("tali-watchtree-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = TempDir::new();
         for d in [
             "sub",
             "sub/deep",
@@ -1020,7 +1019,7 @@ mod protocol_contract {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         let dirs: HashSet<PathBuf> = watch_tree(&root).into_iter().collect();
-        assert!(dirs.contains(&root), "the base dir itself must be watched");
+        assert!(dirs.contains(&*root), "the base dir itself must be watched");
         assert!(dirs.contains(&root.join("sub")));
         assert!(dirs.contains(&root.join("sub/deep")));
         // The pruned trees (and everything under them) must be absent.
@@ -1036,7 +1035,6 @@ mod protocol_contract {
         // watched directories (audit 2026-09-24 invalidation #14).
         assert!(!dirs.contains(&root.join(".venv")));
         assert!(!dirs.contains(&root.join(".venv/lib")));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1363,15 +1361,7 @@ mod protocol_contract {
         // command would build an unrelated project with no error at all.
         use std::os::unix::fs::symlink;
 
-        let base = std::env::temp_dir().join(format!(
-            "tali-ancestor-symlink-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&base);
+        let base = TempDir::new();
         std::fs::create_dir_all(base.join("real/a/b/leaf")).unwrap();
         std::fs::write(base.join("real/_site.yml"), b"title: T\n").unwrap();
         std::fs::create_dir_all(base.join("fake/tech-blog")).unwrap();
@@ -1399,11 +1389,9 @@ mod protocol_contract {
         // Specifically must NOT be the wrong-but-plausible directory the naive pop
         // would have produced.
         assert_ne!(
-            shown, base,
+            shown, *base,
             "must not silently name the wrong ancestor {base:?} as if it were correct"
         );
-
-        let _ = std::fs::remove_dir_all(&base);
     }
 }
 
@@ -1549,6 +1537,7 @@ mod percent_decode_tests {
 #[cfg(test)]
 mod static_asset_tests {
     use super::serve_asset_from;
+    use crate::testutil::TempDir;
     use axum::http::StatusCode;
     use std::fs;
 
@@ -1561,8 +1550,7 @@ mod static_asset_tests {
     #[test]
     #[cfg(unix)]
     fn the_preview_never_serves_a_private_path() {
-        let root = std::env::temp_dir().join(format!("tali-static-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = TempDir::new();
         for d in [".git", ".private", "_images", "img"] {
             fs::create_dir_all(root.join(d)).unwrap();
         }
@@ -1589,7 +1577,6 @@ mod static_asset_tests {
         }
         assert_eq!(status("img/a.png"), StatusCode::OK);
         assert_eq!(status("_images/hero.png"), StatusCode::OK);
-        let _ = fs::remove_dir_all(&root);
     }
 }
 

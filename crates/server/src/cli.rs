@@ -413,15 +413,10 @@ mod tests {
         assert!(err.contains("`extra`"), "names the extra argument: {err}");
     }
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tali-init-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        d
-    }
-
     #[test]
     fn init_scaffolds_a_previewable_site() {
-        let dir = tmp("scaffold");
+        let base = crate::testutil::TempDir::new();
+        let dir = base.join("site");
         // The dir doesn't exist yet — `scaffold_init` must create it.
         let written = scaffold_init(&dir).expect("scaffold succeeds into a fresh dir");
 
@@ -472,8 +467,6 @@ mod tests {
         // Re-running refuses to overwrite (never clobbers existing work).
         let err = scaffold_init(&dir).expect_err("second init refuses to overwrite");
         assert!(err.contains("already exists"), "overwrite refused: {err}");
-
-        let _ = fs::remove_dir_all(&dir);
     }
 }
 

@@ -13,18 +13,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod support;
+use support::{TempDir, live_python};
+
 /// The workspace `corpus/` dir (this crate lives two levels down at `crates/server`).
 fn corpus(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../corpus")
         .join(name)
-}
-
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-parbuild-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 /// Recursively copy `src` into `dst`, skipping any build/cache residue (`_site`, `_freeze`)
@@ -113,7 +109,7 @@ fn assert_identical(seq: &BTreeMap<String, Vec<u8>>, par: &BTreeMap<String, Vec<
 fn sequential_and_concurrent_site_build_are_byte_identical() {
     // Two independent copies of the same source, built sequentially and concurrently, so
     // a shared `_freeze` can't make the second run trivially match the first.
-    let base = tmp_dir("site");
+    let base = TempDir::new();
     let seq_root = base.join("seq");
     let par_root = base.join("par");
     copy_tree(&corpus("journal"), &seq_root);
@@ -129,8 +125,6 @@ fn sequential_and_concurrent_site_build_are_byte_identical() {
         seq.len(),
         seq.keys().collect::<Vec<_>>()
     );
-
-    let _ = fs::remove_dir_all(&base);
 }
 
 #[test]
@@ -138,15 +132,13 @@ fn concurrent_build_is_self_consistent_across_runs() {
     // The same source built concurrently twice must also be byte-identical (catches any
     // ordering nondeterminism the seq-vs-par test could miss if both happened to share a
     // bias). Second run reuses the same tree, so `_freeze` is warm — still must match.
-    let base = tmp_dir("repeat");
+    let base = TempDir::new();
     let root = base.join("site");
     copy_tree(&corpus("journal"), &root);
 
     let first = build_and_collect(&root, "_site", "4");
     let second = build_and_collect(&root, "_site", "4");
     assert_identical(&first, &second);
-
-    let _ = fs::remove_dir_all(&base);
 }
 
 /// Write a minimal website whose `index.tmd` carries a `listing:` over a `posts/`
@@ -200,7 +192,7 @@ fn write_listing_site(root: &Path, n_posts: usize) -> Vec<String> {
 /// rendered HTML — so a future change that started reading built output would break this.
 #[test]
 fn listing_index_reflects_all_siblings_jobs1_vs_jobs_n() {
-    let base = tmp_dir("listing");
+    let base = TempDir::new();
     let seq_root = base.join("seq");
     let par_root = base.join("par");
     let titles_newest_first = write_listing_site(&seq_root, 6);
@@ -237,8 +229,6 @@ fn listing_index_reflects_all_siblings_jobs1_vs_jobs_n() {
         index.contains("Summary of post 0."),
         "listing card did not carry the sibling's description"
     );
-
-    let _ = fs::remove_dir_all(&base);
 }
 
 /// Write a minimal multi-page site (`_site.yml` + N pages) whose Python cells emit
@@ -267,22 +257,6 @@ fn write_kernel_site(root: &Path, n_pages: usize) {
     fs::write(root.join("_site.yml"), nav).unwrap();
 }
 
-/// Whether the kernel-backed tests below can run. Under `TALIESIN_REQUIRE_KERNEL` (the CI
-/// kernel job and `tools/gates.sh`) a missing interpreter is a failure, not a skip, the same
-/// as every other kernel test in the suite.
-fn have_kernel() -> bool {
-    if std::env::var_os("TALIESIN_PYTHON").is_some() {
-        return true;
-    }
-    assert!(
-        std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-        "TALIESIN_REQUIRE_KERNEL=1 but TALIESIN_PYTHON is unset: the concurrent-build \
-         determinism pins would silently skip"
-    );
-    eprintln!("skipping: TALIESIN_PYTHON not set (no kernel)");
-    false
-}
-
 /// Kernel-backed determinism: a multi-page site *with real Python cells*, built
 /// sequentially and concurrently, must still match byte-for-byte — the per-page kernel +
 /// per-page `_freeze/<rel>.json` isolation is what makes concurrent kernels safe. Gated on
@@ -293,10 +267,10 @@ fn have_kernel() -> bool {
 /// figure corpus would flake regardless of the scheduler. Textual cell output is stable.
 #[test]
 fn sequential_and_concurrent_match_with_code_cells() {
-    if !have_kernel() {
+    if live_python().is_none() {
         return;
     }
-    let base = tmp_dir("cells");
+    let base = TempDir::new();
     let seq_root = base.join("seq");
     let par_root = base.join("par");
     write_kernel_site(&seq_root, 5);
@@ -310,8 +284,6 @@ fn sequential_and_concurrent_match_with_code_cells() {
         "expected >=5 kernel-built pages, got {}",
         seq.len()
     );
-
-    let _ = fs::remove_dir_all(&base);
 }
 
 /// File-isolation under concurrency (brief Step 5): two pages that export to the *same
@@ -327,10 +299,10 @@ fn sequential_and_concurrent_match_with_code_cells() {
 /// no new hazard; it is out of scope here and unchanged by this task.
 #[test]
 fn concurrent_pages_with_same_relative_export_do_not_clobber() {
-    if !have_kernel() {
+    if live_python().is_none() {
         return;
     }
-    let base = tmp_dir("figiso");
+    let base = TempDir::new();
     let root = base.join("site");
     fs::create_dir_all(root.join("alpha")).unwrap();
     fs::create_dir_all(root.join("beta")).unwrap();
@@ -389,6 +361,4 @@ fn concurrent_pages_with_same_relative_export_do_not_clobber() {
         "the two pages' same-named writes are byte-identical — one clobbered the other \
          (cwd isolation failed under concurrency)"
     );
-
-    let _ = fs::remove_dir_all(&base);
 }

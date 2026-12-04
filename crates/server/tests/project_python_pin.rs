@@ -14,8 +14,10 @@
 //! read off the `<- used` marker in the resolution report the failure prints.
 
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
+
+mod support;
+use support::TempDir;
 
 /// The interpreter the project pins. Must not exist: the test is about the choice, not
 /// about running anything.
@@ -27,9 +29,8 @@ const CELL: &str = "---\ntitle: T\n---\n\n```{python}\nprint(1)\n```\n";
 
 /// A project with a `python:` pin and one page in a subdirectory, so the single-file build
 /// has to climb to find the project at all.
-fn fixture(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-pypin-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+fn fixture() -> TempDir {
+    let dir = TempDir::new();
     fs::create_dir_all(dir.join("posts")).unwrap();
     // A boundary marker, so neither the upward `_site.yml` walk nor the upward `.venv` walk
     // can wander above the fixture and find a real one — that would resolve a working
@@ -67,7 +68,7 @@ fn interpreter_used(stderr: &str) -> String {
 
 #[test]
 fn a_single_file_build_inside_a_project_uses_its_python_pin() {
-    let dir = fixture("single");
+    let dir = fixture();
     let out = taliesin()
         .arg("build")
         .arg(dir.join("posts").join("p.tmd"))
@@ -89,7 +90,7 @@ fn the_site_build_of_the_same_project_agrees() {
     // two verbs read one project and must land on one interpreter. A green run here with a
     // red run above is exactly the divergence; a red run here would mean the pin is not
     // honoured anywhere and the other test is asserting the wrong thing.
-    let dir = fixture("site");
+    let dir = fixture();
     let out = taliesin()
         .arg("build")
         .arg(&dir)

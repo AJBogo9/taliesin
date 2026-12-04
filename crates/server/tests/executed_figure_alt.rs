@@ -16,42 +16,20 @@
 //! a raw `image/png` output, and it needs no extra install beyond what matplotlib already
 //! pulls in.
 
-use std::path::PathBuf;
 use std::process::Command;
 
-fn tmp_dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("tali-figalt-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
-}
-
-/// `Some(program)` when a Python interpreter is configured, `None` to skip — unless
-/// `TALIESIN_REQUIRE_KERNEL=1`, which makes a missing interpreter a hard failure.
-fn python_program() -> Option<String> {
-    match std::env::var("TALIESIN_PYTHON") {
-        Ok(p) if !p.is_empty() => Some(p),
-        _ => {
-            assert!(
-                std::env::var_os("TALIESIN_REQUIRE_KERNEL").is_none(),
-                "TALIESIN_REQUIRE_KERNEL=1 but TALIESIN_PYTHON is unset: the executed-figure \
-                 alt-text path would silently not run"
-            );
-            eprintln!("skip: set TALIESIN_PYTHON to a python with ipykernel + pillow");
-            None
-        }
-    }
-}
+mod support;
+use support::{TempDir, live_python};
 
 /// The image is spliced into a captioned `<figure>`, so the caption is already the
 /// accessible description. A second one reading "output" is noise a screen reader says
 /// aloud before it reaches the sentence that means something.
 #[test]
 fn an_executed_figure_carries_no_alt_text_beside_its_caption() {
-    let Some(program) = python_program() else {
+    let Some(program) = live_python() else {
         return;
     };
-    let dir = tmp_dir("alt");
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     std::fs::write(
         &doc,
@@ -82,19 +60,14 @@ fn an_executed_figure_carries_no_alt_text_beside_its_caption() {
         !html.contains(r#"<img alt="output""#),
         "`alt=\"output\"` is noise read aloud beside the caption that already describes it"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The warning a cell image nothing describes draws, as `build` prints it: once, and at the
 /// cell. A site build printed it twice, first bare while the cell ran and again located
 /// when it replayed the page's diagnostics, and `build <file>` printed only the bare line.
 fn undescribed_image_lines(site: bool) -> Option<Vec<String>> {
-    let program = python_program()?;
-    let dir = tmp_dir(if site {
-        "undescribed-site"
-    } else {
-        "undescribed-file"
-    });
+    let program = live_python()?;
+    let dir = TempDir::new();
     std::fs::write(dir.join("_site.yml"), "title: Undescribed\n").unwrap();
     std::fs::write(
         dir.join("doc.tmd"),
@@ -103,7 +76,7 @@ fn undescribed_image_lines(site: bool) -> Option<Vec<String>> {
     )
     .unwrap();
     let target = if site {
-        dir.clone()
+        dir.to_path_buf()
     } else {
         dir.join("doc.tmd")
     };
@@ -115,7 +88,6 @@ fn undescribed_image_lines(site: bool) -> Option<Vec<String>> {
         .expect("run build");
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "build failed: {stderr}");
-    let _ = std::fs::remove_dir_all(&dir);
     Some(
         stderr
             .lines()

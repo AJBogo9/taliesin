@@ -20,17 +20,13 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
-fn tmp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-oneinst-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 fn taliesin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_taliesin"))
@@ -192,7 +188,7 @@ fn write_site(dir: &Path) {
 /// root it is serving and its own pid.
 #[test]
 fn identity_endpoint_reports_the_served_root_and_pid() {
-    let dir = tmp_dir("identity");
+    let dir = TempDir::new();
     write_site(&dir);
     let port = free_run(1);
 
@@ -223,7 +219,7 @@ fn identity_endpoint_reports_the_served_root_and_pid() {
 /// exactly one server, rather than stacking on the next free port.
 #[test]
 fn second_preview_of_the_same_root_takes_over_the_port() {
-    let dir = tmp_dir("takeover");
+    let dir = TempDir::new();
     write_site(&dir);
     let port = free_run(2);
 
@@ -259,8 +255,8 @@ fn second_preview_of_the_same_root_takes_over_the_port() {
 /// the historical next-free-port fallback must survive unchanged.
 #[test]
 fn preview_of_a_different_root_still_falls_back_to_the_next_port() {
-    let one = tmp_dir("fallback-a");
-    let two = tmp_dir("fallback-b");
+    let one = TempDir::new();
+    let two = TempDir::new();
     write_site(&one);
     write_site(&two);
     let port = free_run(2);
@@ -288,7 +284,7 @@ fn preview_of_a_different_root_still_falls_back_to_the_next_port() {
 /// subtree; a graceful shutdown exits 0 instead of dying by signal.
 #[test]
 fn sighup_shuts_down_gracefully_rather_than_killing_the_process() {
-    let dir = tmp_dir("sighup");
+    let dir = TempDir::new();
     write_site(&dir);
     let port = free_run(1);
 
@@ -361,7 +357,7 @@ fn spawn_liar(band_base: u16, root: &Path, claimed_pid: i32) -> u16 {
 /// answer is checked against the OS before anything is signalled.
 #[test]
 fn a_port_holder_naming_another_process_does_not_get_it_signalled() {
-    let dir = tmp_dir("liar");
+    let dir = TempDir::new();
     write_site(&dir);
     let band_base = free_run(2);
 
@@ -401,7 +397,7 @@ fn a_port_holder_naming_another_process_does_not_get_it_signalled() {
 /// Part H). The pid is signalled only if it owns the socket listening on the probed port.
 #[test]
 fn a_port_holder_naming_another_taliesin_process_does_not_get_it_signalled() {
-    let dir = tmp_dir("liar-sibling");
+    let dir = TempDir::new();
     write_site(&dir);
     let band_base = free_run(2);
 
@@ -444,7 +440,7 @@ fn a_port_holder_naming_another_taliesin_process_does_not_get_it_signalled() {
 /// the order visible here.
 #[test]
 fn startup_findings_print_after_the_banner() {
-    let dir = tmp_dir("startup-order");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: Book\ntitel: typo\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
     // Something that is not a preview holds the requested port, so the preview falls back.
@@ -498,7 +494,7 @@ fn startup_findings_print_after_the_banner() {
 /// other startup lines (audit 2026-09-24, WP11 residual).
 #[test]
 fn a_takeover_prints_after_the_banner() {
-    let dir = tmp_dir("takeover-order");
+    let dir = TempDir::new();
     write_site(&dir);
     let port = free_run(2);
     let mut first = Server::spawn(&dir, port);

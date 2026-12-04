@@ -14,12 +14,8 @@
 use std::fs;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-robust-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 fn taliesin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_taliesin"))
@@ -27,7 +23,7 @@ fn taliesin() -> Command {
 
 #[test]
 fn malformed_site_yml_fails_strict_build() {
-    let dir = tmp_dir("malformed");
+    let dir = TempDir::new();
     // Unterminated double-quoted scalar -> serde_yaml parse error -> degraded default site.
     fs::write(dir.join("_site.yml"), "title: \"unterminated\nfoo: bar\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nWelcome.\n").unwrap();
@@ -69,7 +65,6 @@ fn malformed_site_yml_fails_strict_build() {
         .output()
         .expect("run strict build");
     let strict_err = String::from_utf8_lossy(&strict.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !strict.status.success(),
         "a malformed _site.yml must fail --strict, stderr was:\n{strict_err}"
@@ -91,7 +86,7 @@ fn a_page_the_site_build_cannot_write_fails_regardless_of_strict() {
     // the sweep kept the page's URL, so the deploy still held the PREVIOUS body. That is
     // the one outcome CI reads as "the site is current". The single-doc path has always
     // returned FAILURE here; the two verbs disagreed.
-    let dir = tmp_dir("readonly-out");
+    let dir = TempDir::new();
     let out = dir.join("_site");
     fs::write(dir.join("_site.yml"), "title: Probe\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nFirst.\n").unwrap();
@@ -141,8 +136,6 @@ fn a_page_the_site_build_cannot_write_fails_regardless_of_strict() {
         fs::read_to_string(&page).unwrap().contains("First."),
         "and the stale body is what is still deployed, which is why exit 0 was a lie"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -151,7 +144,7 @@ fn missing_site_yml_fails_regardless_of_strict() {
     // target at all (see `project_required.rs`): the failure is unconditional, so
     // `--strict` is not what decides it -- a lenient build of the same directory fails
     // exactly the same way.
-    let dir = tmp_dir("nofile");
+    let dir = TempDir::new();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nWelcome.\n").unwrap();
     let out = dir.join("_site");
     let res = taliesin()
@@ -163,7 +156,6 @@ fn missing_site_yml_fails_regardless_of_strict() {
         .output()
         .expect("run strict build");
     let err = String::from_utf8_lossy(&res.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !res.status.success(),
         "a missing _site.yml must fail even without --strict, stderr was:\n{err}"
@@ -175,7 +167,7 @@ fn missing_site_yml_fails_regardless_of_strict() {
 fn single_doc_malformed_front_matter_fails_strict() {
     // Batch 5: a single-doc `build` used to skip yaml_error(), so a typo'd `---` block
     // built clean and passed --strict. It must now be a --strict problem.
-    let dir = tmp_dir("singleyaml");
+    let dir = TempDir::new();
     let doc = dir.join("post.tmd");
     // `bad: : x` is a YAML syntax error (a mapping value that is itself a bare colon).
     fs::write(&doc, "---\ntitle: OK\nbad: : x\n---\n\nProse.\n").unwrap();
@@ -206,7 +198,6 @@ fn single_doc_malformed_front_matter_fails_strict() {
         .output()
         .expect("strict build");
     let err = String::from_utf8_lossy(&strict.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !strict.status.success(),
         "malformed single-doc front-matter must fail --strict, stderr:\n{err}"
@@ -218,7 +209,7 @@ fn single_doc_embed_counts_toward_strict() {
     // Batch 7: an unresolved `{{< embed >}}` in a single-doc build warns (its target
     // isn't built beside the page), but the warning never counted toward `problems`, so
     // `--strict` passed green despite shipping a dead iframe. It must now fail --strict.
-    let dir = tmp_dir("embedstrict");
+    let dir = TempDir::new();
     let doc = dir.join("post.tmd");
     fs::write(&doc, "---\ntitle: Post\n---\n\n{{< embed talk.tmd >}}\n").unwrap();
 
@@ -240,7 +231,6 @@ fn single_doc_embed_counts_toward_strict() {
         .output()
         .expect("strict build");
     let err = String::from_utf8_lossy(&strict.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !strict.status.success(),
         "an unresolved single-doc embed must fail --strict, stderr:\n{err}"
@@ -253,7 +243,7 @@ fn single_doc_embed_counts_toward_strict() {
 
 #[test]
 fn build_rejects_unknown_flag_with_suggestion() {
-    let dir = tmp_dir("badflag");
+    let dir = TempDir::new();
     let doc = dir.join("post.tmd");
     fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
     let res = taliesin()
@@ -263,7 +253,6 @@ fn build_rejects_unknown_flag_with_suggestion() {
         .output()
         .expect("run build");
     let err = String::from_utf8_lossy(&res.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !res.status.success(),
         "an unknown flag must fail the build, stderr was:\n{err}"
@@ -279,7 +268,7 @@ fn build_rejects_unknown_flag_with_suggestion() {
 /// mentioned `out.html` (audit 2026-09-24, leads cluster 10).
 #[test]
 fn build_of_a_project_refuses_an_output_file() {
-    let dir = tmp_dir("site-outhtml");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
     let res = taliesin()
@@ -291,7 +280,6 @@ fn build_of_a_project_refuses_an_output_file() {
         .expect("run build");
     let err = String::from_utf8_lossy(&res.stderr).into_owned();
     let built = dir.join("_site").exists();
-    let _ = fs::remove_dir_all(&dir);
     assert!(!res.status.success(), "must fail, stderr was:\n{err}");
     assert!(
         err.contains("out.html") && err.contains("--out"),
@@ -302,7 +290,7 @@ fn build_of_a_project_refuses_an_output_file() {
 
 #[test]
 fn build_rejects_value_less_out_flag() {
-    let dir = tmp_dir("noout");
+    let dir = TempDir::new();
     let doc = dir.join("post.tmd");
     fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
     // `--out` at the end of args (no directory value): a hard error, not a silent
@@ -316,7 +304,6 @@ fn build_rejects_value_less_out_flag() {
     let err = String::from_utf8_lossy(&res.stderr);
     let html = dir.join("post.html");
     let wrote_default = html.exists();
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !res.status.success(),
         "a value-less --out must fail, stderr was:\n{err}"
@@ -336,7 +323,7 @@ fn build_into_pdf_is_rejected() {
     // DX11: `build doc.tmd doc.pdf` used to write HTML bytes into `doc.pdf`, log `built
     // doc.pdf`, and exit 0 (the academic persona opens a "PDF" full of `<!DOCTYPE html>`).
     // It must now be a hard error that writes nothing and explains HTML-only + the fix.
-    let dir = tmp_dir("pdftarget");
+    let dir = TempDir::new();
     let doc = dir.join("post.tmd");
     fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
     let pdf = dir.join("post.pdf");
@@ -348,7 +335,6 @@ fn build_into_pdf_is_rejected() {
         .expect("run build");
     let err = String::from_utf8_lossy(&res.stderr);
     let wrote_pdf = pdf.exists();
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !res.status.success(),
         "a .pdf output target must fail the build, stderr was:\n{err}"
@@ -380,7 +366,7 @@ fn nonstrict_build_summarizes_problems() {
     // and exits 0 — but the per-warning lines have already scrolled past. It must print
     // a closing tally naming the count + the flag that would have failed it, so the
     // silent degradation isn't shipped with a green, wordless exit.
-    let dir = tmp_dir("nonstrict-summary");
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, "---\ntitle: Doc\n---\n\nSee @fig-nope for details.\n").unwrap();
     let res = taliesin()
@@ -389,7 +375,6 @@ fn nonstrict_build_summarizes_problems() {
         .output()
         .expect("lenient build");
     let err = String::from_utf8_lossy(&res.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         res.status.success(),
         "a non-strict build with problems still writes (exit 0): {err}"
@@ -417,7 +402,7 @@ fn nonstrict_site_build_summarizes_problems() {
     // fails unconditionally, so that fixture would exercise the failure path and this
     // assertion -- that a problem can ship green with a tally -- would test nothing.
     // `malformed_site_yml_fails_strict_build` covers the unparseable case.
-    let dir = tmp_dir("nonstrict-site-summary");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: Fine\n").unwrap();
     fs::write(
         dir.join("index.tmd"),
@@ -433,7 +418,6 @@ fn nonstrict_site_build_summarizes_problems() {
         .output()
         .expect("lenient site build");
     let err = String::from_utf8_lossy(&res.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         res.status.success(),
         "a non-strict site build with a degraded config still ships (exit 0): {err}"
@@ -446,7 +430,7 @@ fn nonstrict_site_build_summarizes_problems() {
 
 #[test]
 fn the_lint_rejects_an_unknown_flag_with_a_suggestion() {
-    let dir = tmp_dir("checkflag");
+    let dir = TempDir::new();
     let doc = dir.join("post.tmd");
     fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
     let res = taliesin()
@@ -458,7 +442,6 @@ fn the_lint_rejects_an_unknown_flag_with_a_suggestion() {
         .output()
         .expect("run the lint");
     let err = String::from_utf8_lossy(&res.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !res.status.success(),
         "an unknown flag must fail, stderr was:\n{err}"
@@ -471,7 +454,7 @@ fn the_lint_rejects_an_unknown_flag_with_a_suggestion() {
 
 #[test]
 fn preview_rejects_unknown_flag_with_suggestion() {
-    let dir = tmp_dir("previewflag");
+    let dir = TempDir::new();
     let doc = dir.join("post.tmd");
     fs::write(&doc, "---\ntitle: Post\n---\n\nProse.\n").unwrap();
     // A typo'd `--noexec` (for --no-exec) must fail fast, before the server binds a port,
@@ -483,7 +466,6 @@ fn preview_rejects_unknown_flag_with_suggestion() {
         .output()
         .expect("run preview");
     let err = String::from_utf8_lossy(&res.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !res.status.success(),
         "an unknown preview flag must fail, stderr was:\n{err}"
@@ -500,7 +482,7 @@ fn preview_rejects_unknown_flag_with_suggestion() {
 /// `lint::page_static_diagnostics` now, and this is what keeps that true end to end.
 #[test]
 fn strict_build_fails_on_everything_the_lint_fails_on() {
-    let dir = tmp_dir("strict-superset");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(
         dir.join("about.tmd"),
@@ -592,8 +574,6 @@ fn strict_build_fails_on_everything_the_lint_fails_on() {
         dir.join("_out2/index.html").is_file(),
         "and still writes the page"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// The same wiring on the single-document path, whose validator set differs by one rule
@@ -601,7 +581,7 @@ fn strict_build_fails_on_everything_the_lint_fails_on() {
 /// to `.html` and only the page registry knows the real url).
 #[test]
 fn strict_single_doc_build_fails_on_a_missing_image() {
-    let dir = tmp_dir("strict-single");
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, "---\ntitle: T\n---\n\n![img](missing.png)\n").unwrap();
 
@@ -637,8 +617,6 @@ fn strict_single_doc_build_fails_on_a_missing_image() {
         !err.contains("doc:5:"),
         "the bare-stem label must not come back: {err}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// The `Scope::InSite` carve-out. An intra-site `[x](other.tmd)` link is legitimate: it
@@ -646,7 +624,7 @@ fn strict_single_doc_build_fails_on_a_missing_image() {
 /// would report every internal link as broken, so a correct site must build green.
 #[test]
 fn strict_site_build_does_not_flag_a_working_intra_site_link() {
-    let dir = tmp_dir("strict-intrasite");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(
         dir.join("index.tmd"),
@@ -668,7 +646,6 @@ fn strict_site_build_does_not_flag_a_working_intra_site_link() {
         "a correct site must build green under --strict; stderr:\n{}",
         String::from_utf8_lossy(&strict.stderr)
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// The audit's original reproduction, isolated: a site whose *only* defect is a missing
@@ -676,7 +653,7 @@ fn strict_site_build_does_not_flag_a_working_intra_site_link() {
 /// static-validator wiring (a broken cross-page link would fail the build by itself).
 #[test]
 fn strict_site_build_fails_on_a_missing_image_alone() {
-    let dir = tmp_dir("strict-missing-img");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(
         dir.join("index.tmd"),
@@ -700,7 +677,6 @@ fn strict_site_build_fails_on_a_missing_image_alone() {
     );
     assert!(err.contains("does-not-exist.png"), "names the asset: {err}");
     assert!(err.contains("index.tmd:5:"), "located to its line: {err}");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// A `_site.yml` defect must fail `build --strict`, exactly as it fails `--check-only`. The
@@ -709,7 +685,7 @@ fn strict_site_build_fails_on_a_missing_image_alone() {
 /// (audit 2026-09-24 NEW-B).
 #[test]
 fn a_config_defect_fails_a_strict_build() {
-    let dir = tmp_dir("config-defect");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: B\nfavicn: x.svg\n").unwrap();
     fs::write(dir.join("index.tmd"), "# Home\n\nBody.\n").unwrap();
     let strict = taliesin()
@@ -721,7 +697,6 @@ fn a_config_defect_fails_a_strict_build() {
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&strict.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !strict.status.success(),
         "a config defect must not build green under --strict:\n{err}"
@@ -735,7 +710,7 @@ fn a_config_defect_fails_a_strict_build() {
 /// build failed (audit 2026-09-24 B4, config-seam #6).
 #[test]
 fn the_single_file_gate_fails_what_the_single_file_build_fails() {
-    let dir = tmp_dir("single-gate");
+    let dir = TempDir::new();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(
         dir.join("other.tmd"),
@@ -758,7 +733,6 @@ fn the_single_file_gate_fails_what_the_single_file_build_fails() {
         .args(["--stdout", "--no-exec", "--strict"])
         .output()
         .unwrap();
-    let _ = fs::remove_dir_all(&dir);
     let (check_err, build_err) = (
         String::from_utf8_lossy(&check.stderr),
         String::from_utf8_lossy(&build.stderr),
@@ -782,7 +756,7 @@ fn the_single_file_gate_fails_what_the_single_file_build_fails() {
 /// build shipped a folder whose cell failed to load (audit 2026-09-24, WP1 residual).
 #[test]
 fn a_js_import_the_folder_cannot_hold_fails_strict() {
-    let dir = tmp_dir("js-escape");
+    let dir = TempDir::new();
     fs::create_dir_all(dir.join("sub")).unwrap();
     fs::write(dir.join("lib.js"), "export const x = 1;\n").unwrap();
     let doc = dir.join("sub/doc.tmd");
@@ -801,7 +775,6 @@ fn a_js_import_the_folder_cannot_hold_fails_strict() {
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    let _ = fs::remove_dir_all(&dir);
     assert!(
         !out.status.success(),
         "a folder whose cell cannot load its import must fail --strict:\n{err}"
@@ -817,7 +790,7 @@ fn a_js_import_the_folder_cannot_hold_fails_strict() {
 /// validator, and the copier refusing the same file said it a second time.
 #[test]
 fn a_private_image_in_an_out_build_is_reported_once() {
-    let dir = tmp_dir("dot-image");
+    let dir = TempDir::new();
     fs::create_dir_all(dir.join(".hidden")).unwrap();
     fs::write(dir.join(".hidden/i.png"), "PNG").unwrap();
     let doc = dir.join("doc.tmd");
@@ -831,7 +804,6 @@ fn a_private_image_in_an_out_build_is_reported_once() {
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    let _ = fs::remove_dir_all(&dir);
     let reports = err.lines().filter(|l| l.contains(".hidden/i.png")).count();
     assert_eq!(reports, 1, "reported exactly once:\n{err}");
 }
@@ -842,7 +814,7 @@ fn a_private_image_in_an_out_build_is_reported_once() {
 /// to the raw source and `--check-only` passed it (audit 2026-09-24, config-seam #15).
 #[test]
 fn a_link_to_a_sibling_source_is_one_answer_and_reported() {
-    let dir = tmp_dir("sibling-link");
+    let dir = TempDir::new();
     let doc = dir.join("a.tmd");
     fs::write(&doc, "---\ntitle: A\n---\n\nSee [b](b.tmd).\n").unwrap();
     fs::write(dir.join("b.tmd"), "---\ntitle: B\n---\n\nB.\n").unwrap();
@@ -858,7 +830,6 @@ fn a_link_to_a_sibling_source_is_one_answer_and_reported() {
         .args(["--stdout", "--no-exec"])
         .output()
         .unwrap();
-    let _ = fs::remove_dir_all(&dir);
     let check_err = String::from_utf8_lossy(&check.stderr);
     assert!(
         !check.status.success() && check_err.contains("b.tmd"),
@@ -884,7 +855,7 @@ fn a_link_to_a_sibling_source_is_one_answer_and_reported() {
 /// passed it (audit 2026-09-24, WP7 residual).
 #[test]
 fn a_lone_cr_document_s_broken_front_matter_fails_the_build() {
-    let dir = tmp_dir("lone-cr");
+    let dir = TempDir::new();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, "---\rtitle: [unclosed\r---\r\rBody.\r").unwrap();
     let check = taliesin()
@@ -899,7 +870,6 @@ fn a_lone_cr_document_s_broken_front_matter_fails_the_build() {
         .args(["--stdout", "--no-exec"])
         .output()
         .unwrap();
-    let _ = fs::remove_dir_all(&dir);
     let check_err = String::from_utf8_lossy(&check.stderr);
     assert!(
         !check.status.success() && check_err.contains("not valid YAML"),

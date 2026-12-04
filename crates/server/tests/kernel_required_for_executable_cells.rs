@@ -16,10 +16,11 @@
 use std::fs;
 use std::process::{Command, Output};
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-krq-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+mod support;
+use support::TempDir;
+
+fn fenced_dir() -> TempDir {
+    let dir = TempDir::new();
     // A boundary marker, so the upward `.venv` walk cannot wander out of the fixture and
     // find a real venv somewhere above /tmp — that would resolve a working interpreter
     // and quietly turn every assertion here vacuous.
@@ -49,7 +50,7 @@ fn run(cmd: &mut Command) -> (Output, String) {
 
 #[test]
 fn a_single_doc_build_with_python_cells_and_no_kernel_fails() {
-    let dir = tmp_dir("single");
+    let dir = fenced_dir();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, CELL).unwrap();
 
@@ -62,7 +63,7 @@ fn a_single_doc_build_with_python_cells_and_no_kernel_fails() {
 
 #[test]
 fn a_site_build_with_python_cells_and_no_kernel_fails() {
-    let dir = tmp_dir("site");
+    let dir = fenced_dir();
     fs::write(dir.join("_site.yml"), "title: S\n").unwrap();
     fs::write(dir.join("index.tmd"), CELL).unwrap();
 
@@ -75,7 +76,7 @@ fn a_site_build_with_python_cells_and_no_kernel_fails() {
 
 #[test]
 fn the_failure_names_every_source_it_searched_in_precedence_order() {
-    let dir = tmp_dir("report");
+    let dir = fenced_dir();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, CELL).unwrap();
 
@@ -112,7 +113,7 @@ fn the_failure_names_every_source_it_searched_in_precedence_order() {
 
 #[test]
 fn no_exec_is_the_opt_out_and_still_succeeds() {
-    let dir = tmp_dir("noexec");
+    let dir = fenced_dir();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, CELL).unwrap();
 
@@ -128,7 +129,7 @@ fn a_document_with_no_executable_cells_is_unaffected() {
     // The failure is "has executable cells AND no kernel". Prose-only documents never
     // needed a kernel, so a missing one is not their problem — without this the change
     // would fail every build on a machine with no Python at all.
-    let dir = tmp_dir("prose");
+    let dir = fenced_dir();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, "---\ntitle: T\n---\n\nJust prose, and a non-executable fence:\n\n```python\nprint(1)\n```\n").unwrap();
 
@@ -145,7 +146,7 @@ fn a_document_with_no_executable_cells_is_unaffected() {
 #[test]
 fn a_failed_build_does_not_announce_that_it_built() {
     let says_built = |stderr: &str| stderr.lines().any(|l| l.trim_start().starts_with("built "));
-    let dir = tmp_dir("no-built-single");
+    let dir = fenced_dir();
     let doc = dir.join("doc.tmd");
     fs::write(&doc, CELL).unwrap();
     let outdir = dir.join("outdir");
@@ -157,7 +158,7 @@ fn a_failed_build_does_not_announce_that_it_built() {
             "a failed single-document build announced `built` ({extra:?}):\n{stderr}"
         );
     }
-    let site = tmp_dir("no-built-site");
+    let site = fenced_dir();
     fs::write(site.join("_site.yml"), "title: S\n").unwrap();
     fs::write(site.join("index.tmd"), CELL).unwrap();
     let (out, stderr) = run(taliesin().arg("build").arg(&site));

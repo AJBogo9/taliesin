@@ -8,12 +8,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-siteassets-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 /// `(success, stderr)` for `build <root> --out <out> --no-exec [extra]`.
 fn build(root: &Path, out: &Path, extra: &[&str]) -> (bool, String) {
@@ -39,7 +35,7 @@ fn build(root: &Path, out: &Path, extra: &[&str]) -> (bool, String) {
 /// an unreferenced one in the same folder still stays out.
 #[test]
 fn a_referenced_file_in_an_underscore_folder_is_deployed() {
-    let dir = tmp_dir("underscore");
+    let dir = TempDir::new();
     let root = dir.join("site");
     fs::create_dir_all(root.join("_images")).unwrap();
     fs::create_dir_all(root.join("posts/p")).unwrap();
@@ -94,7 +90,6 @@ fn a_referenced_file_in_an_underscore_folder_is_deployed() {
         err.contains("4 assets"),
         "each referenced file counted once:\n{err}"
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// A draft's text stayed out of a build, but its folder went live: the figure and data
@@ -105,7 +100,7 @@ fn a_referenced_file_in_an_underscore_folder_is_deployed() {
 /// references still ships from either.
 #[test]
 fn a_site_build_leaves_out_draft_folders_and_editor_residue() {
-    let dir = tmp_dir("residue");
+    let dir = TempDir::new();
     let root = dir.join("site");
     fs::create_dir_all(root.join("posts/draft")).unwrap();
     fs::create_dir_all(root.join("posts/live")).unwrap();
@@ -158,5 +153,4 @@ fn a_site_build_leaves_out_draft_folders_and_editor_residue() {
         out.join("posts/draft/shared.png").is_file(),
         "a file a published page references ships from a draft's folder too"
     );
-    let _ = fs::remove_dir_all(&dir);
 }

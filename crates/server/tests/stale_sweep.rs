@@ -10,12 +10,8 @@
 use std::fs;
 use std::process::Command;
 
-fn tmp_dir(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tali-sweep-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
+mod support;
+use support::TempDir;
 
 /// `(exited_zero, stderr)` for one `build <dir> --out <out>`.
 fn try_build(dir: &std::path::Path, out: &std::path::Path) -> (bool, String) {
@@ -46,7 +42,7 @@ fn project(root: &std::path::Path) {
 
 #[test]
 fn rebuild_sweeps_removed_page_and_asset_but_keeps_deploy_metadata() {
-    let dir = tmp_dir("removed");
+    let dir = TempDir::new();
     let out = dir.join("out");
     fs::write(dir.join("_site.yml"), "title: Sweep probe\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
@@ -102,15 +98,13 @@ fn rebuild_sweeps_removed_page_and_asset_but_keeps_deploy_metadata() {
         out.join("_headers").exists(),
         "_headers (deploy metadata) must survive the sweep"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn build_refuses_an_output_directory_holding_files_it_did_not_produce() {
     // The ordinary GitHub Pages shape: `public/` already holds a CNAME, an unrelated
     // file and a media folder. The sweep would delete all three and exit 0.
-    let dir = tmp_dir("foreign");
+    let dir = TempDir::new();
     let src = dir.join("blog");
     let out = dir.join("public");
     project(&src);
@@ -139,15 +133,13 @@ fn build_refuses_an_output_directory_holding_files_it_did_not_produce() {
         !out.join("index.html").exists(),
         "a refused build writes nothing: {err}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn build_refuses_an_output_directory_that_contains_the_source() {
     // `taliesin build myblog --out .` from the parent, the natural deploy-to-repo-root
     // spelling: the sweep walks down into `myblog/` and deletes the sources themselves.
-    let dir = tmp_dir("ancestor");
+    let dir = TempDir::new();
     let src = dir.join("myblog");
     project(&src);
     fs::write(src.join("post.tmd"), "---\ntitle: P\n---\n\nPost.\n").unwrap();
@@ -170,8 +162,6 @@ fn build_refuses_an_output_directory_that_contains_the_source() {
         !dir.join("index.html").exists(),
         "a refused build writes nothing: {err}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -181,7 +171,7 @@ fn an_output_directory_from_an_earlier_binary_is_still_recognised() {
     // refusing them all once would be a worse bug than the one being fixed. The asset
     // bundle is the standing evidence: nothing but a Taliesin build writes
     // `_assets/app.<hash>.css`.
-    let dir = tmp_dir("legacy");
+    let dir = TempDir::new();
     let src = dir.join("blog");
     let out = dir.join("public");
     project(&src);
@@ -198,8 +188,6 @@ fn an_output_directory_from_an_earlier_binary_is_still_recognised() {
         !out.join("gone.html").exists(),
         "and must still sweep what it no longer produces: {err}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -209,7 +197,7 @@ fn a_foreign_app_stylesheet_does_not_claim_the_output_directory() {
     // `app.min.css` is one of the most conventional stylesheet names there is, and a
     // webpack/parcel `app.<contenthash>.css` is another; matching those handed the sweep
     // a stranger's directory and deleted their files with an exit-0 build.
-    let dir = tmp_dir("foreign-bundle");
+    let dir = TempDir::new();
     let src = dir.join("blog");
     let out = dir.join("dist");
     project(&src);
@@ -235,8 +223,6 @@ fn a_foreign_app_stylesheet_does_not_claim_the_output_directory() {
         !out.join("index.html").exists(),
         "and writes nothing: {err}"
     );
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -244,7 +230,7 @@ fn a_deploy_metadata_only_output_directory_is_still_usable() {
     // The boundary the refusal turns on: `.nojekyll`, `_headers` and a `.git` worktree
     // are exactly what the sweep already promises never to touch, so a deploy folder
     // holding only those is not a stranger's directory and must still build.
-    let dir = tmp_dir("metadata-only");
+    let dir = TempDir::new();
     let src = dir.join("blog");
     let out = dir.join("public");
     project(&src);
@@ -260,6 +246,4 @@ fn a_deploy_metadata_only_output_directory_is_still_usable() {
     assert!(out.join(".git").join("HEAD").is_file(), ".git survives");
     assert!(out.join(".nojekyll").is_file(), ".nojekyll survives");
     assert!(out.join("_headers").is_file(), "_headers survives");
-
-    let _ = fs::remove_dir_all(&dir);
 }
