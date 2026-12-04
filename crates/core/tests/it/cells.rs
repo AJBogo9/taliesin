@@ -76,7 +76,7 @@ fn client_langs_never_reach_a_kernel() {
     );
 }
 
-// The `--no-exec` half lives in `crates/server/tests/no_exec_js_cells.rs`,
+// The `--no-exec` half lives in `crates/server/tests/it/cells.rs`,
 // beside the `{js}` case it generalizes. `no_exec_in_force` reads a process-wide env var,
 // so it has to be driven through a subprocess: setting it in-process would leak into every
 // other test sharing this binary and make their results depend on scheduling order.
@@ -682,7 +682,7 @@ fn a_reactive_sink_is_a_distinct_cell_kind_from_a_one_shot_cell() {
 //
 // The corpus walker renders but never executes, so this pins what render alone can prove —
 // `Block::nested`, the slots, their order, and which cells earn one. That the cells then
-// actually run is `crates/server/tests/nested_cell_executes.rs`, which needs a kernel.
+// actually run is pinned in `crates/server/tests/it/cells.rs`, which needs a kernel.
 //
 // The fixture is `corpus/nested-cells.tmd`: one executable cell per container kind
 // (callout, custom div, width escape, titled callout, two levels deep) plus a `{js}`

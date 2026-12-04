@@ -64,7 +64,7 @@ the regression net.
 | `nested-cells.tmd` | machine | One executable cell per container kind (callout, custom div, width escape, two deep), pinning the output slots' order and depth. |
 | `reactive/` | machine | The `{js}` graph: `//\| viewof`/`name`/`input` chains, the `{{< input >}}` control set, and the error box a throwing cell shows. |
 | `reader/` | machine | Read-only reader enhancers: pre-paint theme, display preferences, the TOC scrollspy. |
-| `highlight.tmd` | machine | Per-language `tali-hl-` scope classes, including the highlighted-but-never-executed languages. Why `ts` and `toml` are the load-bearing cases is in `highlight_langs.rs`. |
+| `highlight.tmd` | machine | Per-language `tali-hl-` scope classes, including the highlighted-but-never-executed languages. Why `ts` and `toml` are the load-bearing cases is in `crates/core/tests/it/page.rs`. |
 | `native-tmd.tmd` | machine | `.tmd` is the native **and only** source extension: the walker, the lint and the link rewrite recognize it, and a stray `.qmd` is not a source document. |
 | `recipes/` | machine | A data-to-figure recipe. |
 

@@ -2296,7 +2296,7 @@ fn the_reading_surface_margins_are_on_the_spacing_scale() {
     }
     // The heading ladder, with the ratios the spec's own rule asks for: 4:1 then 3:1.
     // Anchored on the newline and indent, not a bare `h2 {`, so a compound selector that ends
-    // in `h2 {` cannot match: the trap `layout_escapes.rs`'s `rule()` helper carries a comment for.
+    // in `h2 {` cannot match.
     for want in [
         "\n  h2 { font-size: 1.6rem; line-height: 1.2; margin: calc(2 * var(--tali-u)) 0 calc(.5 * var(--tali-u)); }",
         "\n  h3 { font-size: 1.3rem; line-height: 1.3; margin: calc(1.5 * var(--tali-u)) 0 calc(.5 * var(--tali-u)); }",

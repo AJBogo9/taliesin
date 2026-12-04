@@ -727,7 +727,7 @@ headings deliberately excluded).
   `assets/js` before any touch-render workaround); include symlink-loop SIGABRT does not exist;
   **decks pass path parity outright**, and `mounts:` differs from direct serving by 4 bytes.
 - **`_redirects`/`_headers` preserved, never generated** (`build.rs` treats them as author-placed
-  deploy metadata; `stale_sweep.rs` pins it).
+  deploy metadata; `crates/server/tests/it/build_output.rs` pins it).
 - **Gate the gate:** a drift test that cannot fail is worse than none. Any new drift gate must be
   mutation-checked against exactly the shape it guards.
 - **Library outsourcing decided against** (each verified vs the invariants): hayagriva/biblatex,

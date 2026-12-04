@@ -181,7 +181,7 @@ cargo run -p taliesin-server -- build  <file.tmd> --out <dir>  # portable folder
 cargo run -p taliesin-server -- build  <dir> [--out <dir>]     # multi-page SITE -> _site/ (one .html per page + assets)
 cargo run -p taliesin-server -- build  <file.tmd> --stdout     # the page to stdout (+ --no-exec for a static dump)
 cargo run -p taliesin-server -- build  <dir> --check-only      # THE PRE-PUBLISH GATE: lint, write nothing, exit non-zero
-                                                               #   (+ --strict to fail on advice, + --format json for one machine surface)
+                                                               #   (+ --format json for one machine surface)
 cargo test -p taliesin-core                                    # corpus invariants + unit tests
 cd web-client && npx -y -p typescript tsc -p jsconfig.json     # type-check the client JS (// @ts-check, no build step)
 cd crates/core/assets/js && npx -y -p typescript tsc -p jsconfig.json  # type-check the bundled assets JS (strict)
@@ -257,8 +257,12 @@ functions: that module's inline `mod tests`. A `.tmd` or a project through the p
 signals, the stdio LSP): `crates/server/tests`. A test that needs a live kernel, a watcher or
 Node fails, never skips, under its `TALIESIN_REQUIRE_*` gate. Timing claims go in
 `tools/live-edit-bench`, not in a correctness test. One primary test per property, plus a
-wiring test at another layer only where the wiring can break on its own. Backlog 232 moves
-the existing suite to this rule.
+wiring test at another layer only where the wiring can break on its own. Each crate has one
+integration binary, `tests/it/main.rs`, with a module per topic and the shared helpers
+(temp dir, tag walker) in `tests/it/support.rs`; `crates/core/tests/cwd.rs` stays a binary
+of its own because its tests move the process working directory. A check that scans the
+repo's files rather than running code goes in `crates/core/tests/it/repo.rs`. A live-kernel
+test takes its interpreter from `testutil::live_python()`.
 
 ## Conventions
 
