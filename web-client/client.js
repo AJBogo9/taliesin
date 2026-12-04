@@ -679,8 +679,8 @@
     // build, so the author was tuning navigation against a TOC no reader ever sees.
     //
     // A section heading is one the render emitted as a block, which carries a
-    // `data-block-id`: a top-level heading, or one folded into a `:::` container (a book
-    // numbers it as a section, so the TOC lists it too). A heading in a quote or list item,
+    // `data-block-id`: a top-level heading, or one folded into a `:::` container (the
+    // build's TOC lists it too). A heading in a quote or list item,
     // in cell output, or taken for a callout's title carries none, so `querySelectorAll`
     // on that attribute is the build's candidate set, in document order.
     const lvl = (/** @type {Element} */ h) => +h.tagName[1];

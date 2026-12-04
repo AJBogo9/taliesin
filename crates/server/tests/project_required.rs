@@ -397,27 +397,23 @@ fn start(doc: &Path) -> (Server, u16) {
     panic!("preview of {} never came up on {port}", doc.display());
 }
 
-/// `preview <file>` for a document its project does not publish (here a chapter the book's
-/// `chapters:` leaves out) opens the home page, since the document has no page of its own.
+/// `preview <file>` for a document its project does not publish (here a partial) opens the
+/// home page, since the document has no page of its own.
 /// It did so with no word in the log (audit 2026-09-24, config-seam #16); the log now names
 /// the document, after the banner, where it is still on screen.
 #[test]
 fn preview_of_a_document_the_project_does_not_publish_says_so() {
     let dir = std::env::temp_dir().join(format!("tali-unlisted-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(dir.join("ch")).unwrap();
-    fs::write(
-        dir.join("_site.yml"),
-        "title: B\nchapters:\n  - index.tmd\n",
-    )
-    .unwrap();
+    fs::create_dir_all(dir.join("_parts")).unwrap();
+    fs::write(dir.join("_site.yml"), "title: B\n").unwrap();
     fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nProse.\n").unwrap();
-    fs::write(dir.join("ch/b.tmd"), "---\ntitle: B\n---\n\nProse.\n").unwrap();
+    fs::write(dir.join("_parts/b.tmd"), "A partial.\n").unwrap();
 
     let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_taliesin"))
         .arg("preview")
-        .arg(dir.join("ch/b.tmd"))
+        .arg(dir.join("_parts/b.tmd"))
         .arg(port.to_string())
         .arg("--no-exec")
         .stdout(Stdio::null())
@@ -443,7 +439,7 @@ fn preview_of_a_document_the_project_does_not_publish_says_so() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(up, "preview never came up on {port}: {stderr}");
     assert!(
-        stderr.contains("ch/b.tmd is not a page of this project"),
+        stderr.contains("_parts/b.tmd is not a page of this project"),
         "the log names the document it could not open: {stderr}"
     );
 }

@@ -46,7 +46,6 @@ const BROWSER_SELECTED_DATA_ATTRS: &[&str] = &[
     // "guard with a data-attribute" (`01-registry.js`) and "never build data-attrs"
     // (`cell_numbered.rs`), pinned as vocabulary because the blob ingested prose.
     "data-block-id",
-    "data-drawer-wired",
     // `data-enhanced` arrived in the same pass, from the other direction: `08-copy-buttons.js`
     // sets and reads it only as `pre.dataset.enhanced`, so no literal spelling existed for
     // the census to find until it learned to read dataset accessors.
@@ -66,7 +65,6 @@ const BROWSER_SELECTED_DATA_ATTRS: &[&str] = &[
     "data-tali-cell-source",
     "data-tali-cell-state",
     "data-tali-done",
-    "data-tali-drawer-close",
     "data-tali-input",
     "data-tali-input-bound",
     // `data-tali-op` went on 2026-08-15 with the dev menu's section-annotations panel
@@ -259,8 +257,7 @@ fn census() -> BTreeSet<String> {
         let src =
             std::fs::read_to_string(f).unwrap_or_else(|e| panic!("read {}: {e}", f.display()));
         // `_with_includes` so blocks pulled in via `{{< include >}}` are censused too.
-        let doc =
-            taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None);
         for block in &doc.blocks {
             scan_data_attrs(&block.html, Scan::Html, &mut attrs);
         }
@@ -314,11 +311,10 @@ fn strip_comment_lines(text: &str) -> String {
 
 /// Every file whose contents can select on an attribute at runtime: the bundled
 /// browser assets, the preview client, and any Rust file carrying inline `<script>`
-/// (the book drawer, the theme runtime, the deck runtime, ...).
+/// (the theme runtime, the nav script, ...).
 ///
-/// The Rust half is found by content, not by a hand-written list: `data-tali-drawer-close`
-/// lives only inside a `<script>` string literal in `site/chrome.rs`, so a list that
-/// happened to omit that file would silently drop the attribute from the census.
+/// The Rust half is found by content, not by a hand-written list, so a file a list
+/// happened to omit cannot silently drop its attributes from the census.
 /// Browser-side files ONLY: the bundled assets and the preview client. Deliberately
 /// excludes Rust, because Rust is where attributes are *emitted*; counting it as a
 /// consumer makes the orphan check vacuous. (Measured 2026-07-25: renaming

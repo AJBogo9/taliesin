@@ -5,8 +5,7 @@
      screens), while the content keeps the ~70ch reading measure. */
   body.tali-site { max-width: none; margin: 0; padding: 0;
     min-height: 100vh; display: flex; flex-direction: column;
-    /* Height of the sticky bar; the TOC and jumped-to headings clear it. ONE value, shared
-       with `body.tali-book-body` below, because there is one bar. */
+    /* Height of the sticky bar; the TOC and jumped-to headings clear it. */
     --tali-nav-h: 3.25rem; }
   /* the sticky navbar would otherwise cover the top of the sticky TOC and the top
      of any heading a TOC link jumps to — offset both by the navbar height + a gap */
@@ -19,47 +18,34 @@
   }
   body.tali-site [data-block-id] { scroll-margin-top: calc(var(--tali-nav-h) + 1rem); }
 
-  /* ONE sticky bar, worn two ways: the website navbar and a book's topbar were two
-     byte-identical rules whose inner boxes differed by a single padding value — and they had
-     already drifted, the book bar sitting 3px shorter with no recorded reason while
-     `--tali-nav-h` said 3.25rem on one body and 3rem on the other. That token is what every
-     `[data-block-id]`'s scroll-margin and the sticky TOC's `top` read, so a heading jumped to
-     from a TOC cleared the bar by a different amount in a book than on a site.
-
-     OPAQUE, deliberately. This ground was 88% of the page colour mixed with transparency —
+  /* The sticky bar is OPAQUE, deliberately. This ground was 88% of the page colour mixed with transparency —
      what is left of a glassmorphic bar once Plan 1 deleted the blur behind it. Without that
      blur it is not a translucency effect: it is body text scrolling visibly through the
      chrome. The tell probe's own message for the blur ban states the replacement, and this
      is it: an opaque ground and a 1px rule read the same. */
-  :is(.tali-site-nav, .tali-book-topbar) { position: sticky; top: 0; z-index: 50;
+  .tali-site-nav { position: sticky; top: 0; z-index: 50;
     background: var(--tali-bg); border-bottom: 1px solid var(--tali-border); }
-  :is(.tali-nav-inner, .tali-book-topbar-inner) { position: relative;
+  .tali-nav-inner { position: relative;
     max-width: var(--tali-chrome-maxw); margin: 0 auto;
     padding: calc(.25 * var(--tali-u)) 1rem; display: flex; align-items: center; gap: 1.1rem;
     font: var(--tali-font-body); font-size: .85rem; line-height: 1.2; }
-  /* The one thing a book's bar really does differ in: it holds a drawer button and a title
-     rather than seven links, so its items sit closer. */
-  .tali-book-topbar-inner { gap: .7rem; }
   /* Authored text (the site's `title:`) at the wordmark size. Reads the family through the
      `font` SHORTHAND (`--tali-font-body`) rather than a family-only token, so there is one
      source of truth for the family; `font-size`/`font-weight` MUST come after the shorthand,
      which resets both. */
   .tali-nav-brand { color: var(--tali-fg); text-decoration: none; white-space: nowrap;
     font: var(--tali-font-body); font-size: 1.02rem; font-weight: 700; line-height: 1.3; }
-  /* No `:hover` on either brand (the book's is below): both set `--tali-link` on an
-     element already at `--tali-fg`, and the two tokens hold the SAME value in both palettes,
-     so the rules were silent no-ops in every theme. A wordmark that is already the ink has
+  /* No `:hover` on the brand: it set `--tali-link` on an element already at `--tali-fg`,
+     and the two tokens hold the SAME value in both palettes, so the rule was a silent no-op
+     in every theme. A wordmark that is already the ink has
      nowhere to lift to; it is a link and the cursor says so. */
-  /* `logo:` in `_site.yml` — the brand image that replaces the wordmark, in the website
-     navbar and in BOTH book brand slots (topbar + drawer head). Sizing lives here, not in
-     config: the height is capped against the bar it sits in, so no file can grow sticky
+  /* `logo:` in `_site.yml` — the brand image that replaces the wordmark in the navbar.
+     Sizing lives here, not in config: the height is capped against the bar it sits in, so no file can grow sticky
      chrome, and `width: auto` + `object-fit: contain` keep the author's aspect ratio.
      `max-height` only, never `height` — a small mark is shown at its own size rather than
      upscaled into blur. The three-way `min()` is the width budget: `45vw` keeps a wide
-     wordmark from crowding out the nav links on a phone, and the `100%` term matters in
-     the BOOK topbar, whose `.tali-book-brand` carries `min-width: 0; overflow: hidden`
-     for the text case — without it a squeezed row would clip the image instead of
-     scaling it down. */
+     wordmark from crowding out the nav links on a phone, and `100%` caps it at its
+     container. */
   .tali-brand-logo { display: block; max-height: 1.75rem; width: auto;
     max-width: min(14rem, 45vw, 100%); object-fit: contain; }
   .tali-nav-links { display: flex; align-items: center; gap: .35rem; flex: 1; }
@@ -118,8 +104,7 @@
      it follows <main> in the DOM, so without the lift it would strand at the very
      bottom of the article. With the rail gone the 14rem track would also stand empty,
      and auto-placement would drop the next sibling (the back-to-listing nav) into that
-     vacant top-right cell, so the grid collapses to the single reading column too,
-     which is what a book uses at every width (it has no rail at all, item 76). */
+     vacant top-right cell, so the grid collapses to the single reading column too. */
   @media (max-width: 60rem) {
     .tali-site-main.has-toc { grid-template-columns: minmax(0, 1fr); }
     /* Same treatment as base.css's single-document `body.has-toc > #TOC`: stack it
@@ -161,8 +146,7 @@
       background: var(--tali-fg); transition: transform var(--tali-dur) ease, opacity var(--tali-dur) ease; }
     /* The panel can now hold a whole table of contents, so it gets its own scroll: it is
        `position: absolute`, so anything past the viewport is simply unreachable without
-       one. `overscroll-behavior: contain` is the same fix the book drawer's panel carries
-       — without it, scrolling to the end of the TOC chains out and moves the article
+       one. `overscroll-behavior: contain` keeps the scroll there: without it, scrolling to the end of the TOC chains out and moves the article
        behind the open menu. (`vh`, not `dvh`: this sheet has one viewport unit and a
        phone's collapsing URL bar makes the cap slightly generous, which the scroll
        absorbs; a short cap would clip.) */
@@ -175,7 +159,6 @@
     /* The button toggles this class (see the inline nav script); replaces the old
        `.tali-nav-toggle:checked ~ .tali-nav-links` checkbox-hack selector. */
     .tali-nav-links.tali-nav-open { display: flex; }
-    /* Website navbar only — see the 40rem block for the book topbar's own copy. */
     .tali-site-nav .tali-nav-spacer { display: none; }
     .tali-nav-link { padding: .7rem 1.15rem; border-radius: 0; }
 
@@ -320,14 +303,6 @@
   .tali-card-title { font-weight: 600; font-size: 1.25rem; line-height: 1.25; margin: 0; }
   .tali-card-desc { margin: 0; font-size: .92rem; color: var(--tali-muted); line-height: 1.5; }
 
-  @media (max-width: 40rem) {
-    /* The BOOK topbar's spacer, and only it. The website navbar's moved up to the 60rem
-       block on 2026-09-11 with the rest of the burger; a book has neither a burger nor a
-       `#TOC`, so there is nothing for its bar to collapse EARLIER for and its behaviour is
-       deliberately unchanged. */
-    .tali-book-topbar .tali-nav-spacer { display: none; }
-  }
-
   /* --- input capability, not viewport width (the 2026-07-26 mobile audit's root cause) --- */
   @media (hover: none) and (pointer: coarse) {
     /* MOB-7: the burger appears only under 40rem, so a landscape phone gets the full 7-link
@@ -350,60 +325,7 @@
     .tali-nav-icon { min-width: 44px; }
   }
 
-/* --- book format: ONE centred reading column; the chapter list is a summoned drawer ---
-   A book reads like a long blog post: the same reading measure (`--tali-measure`), not a three-
-   pane rail|content|rail that dwarfs short chapters. Navigation lives in a slim sticky
-   topbar + an off-canvas chapter drawer — and that drawer is a book's ONLY in-chapter
-   outline (item 76, 2026-07-27): it auto-expands the current chapter and lists it to h3,
-   where the right rail listed h2 only. So there is no `has-toc` grid in a book, no `#TOC`
-   rules below, and nothing here reserves an empty track. */
-/* `--tali-nav-h` is 3.25rem here too, and that is the merge: there is ONE bar (see the shared
-   rule near the top of this file), so there is one height. It said 3rem here against the
-   site's 3.25rem, and this token is what every `[data-block-id]`'s scroll-margin and the
-   sticky TOC's `top` offset read — so the same heading, jumped to from a TOC, cleared the bar
-   by 4px less in a book than on a site. The larger of the two is the one that cannot
-   under-clear. */
-body.tali-book-body { max-width: none; margin: 0; padding: 0; --tali-nav-h: 3.25rem;
-  min-height: 100vh; display: flex; flex-direction: column; }
-body.tali-book-body [data-block-id] { scroll-margin-top: calc(var(--tali-nav-h) + 1rem); }
-
-/* A book's topbar is the SAME bar as the website navbar — see the shared
-   `:is(.tali-site-nav, .tali-book-topbar)` rule near the top of this file, which owns its
-   stickiness, its ground and its rule, and `:is(.tali-nav-inner, .tali-book-topbar-inner)`,
-   which owns the inner box. Only the gap between its items differs, and that is declared
-   beside the shared rule so the two cannot drift apart again. */
-.tali-book-drawer-btn { display: inline-flex; align-items: center; gap: .45rem;
-  background: transparent; border: 1px solid var(--tali-border); border-radius: var(--tali-radius);
-  color: var(--tali-fg); cursor: pointer; padding: .35rem .6rem; font: inherit; font-size: .9rem;
-  transition: border-color var(--tali-dur) ease, color var(--tali-dur) ease; }
-.tali-book-drawer-btn:hover { border-color: var(--tali-accent); }
-/* `flex: none`, or else: once the topbar row outgrows a narrow viewport it puts all of its
-   shrink pressure on the one item with no min-content floor, the icon (base.css's
-   `svg { max-width: 100% }` lets it squash). The "Chapters" label can't shrink past its
-   word, so the hamburger alone collapsed to a ~4px dot. */
-.tali-book-drawer-btn svg { display: block; flex: none; }
-.tali-book-topbar .tali-nav-spacer { flex: 1 1 auto; }
-
-/* One centred reading column at the same measure as a website article, so every chapter
-   sits in the same place whatever its length. This USED to be a 62.5rem box holding a
-   `46rem + 2.5rem gap + 14rem` grid, with the rail track reserved on every chapter (TOC or
-   not) purely so the text did not jump ~132px between chapters that had a TOC and chapters
-   that did not. With the rail gone (item 76) the compromise goes with it, and the column
-   just takes `--tali-measure` (the same font-relative reading measure a website article
-   uses) with the same `2rem 1rem` padding. Only the empty track disappears. */
-.tali-book-main { box-sizing: border-box; flex: 1 0 auto; width: 100%;
-  max-width: none; margin: 0 auto; padding: 2rem 0; }
-.tali-book-inner > main { min-width: 0; }
-/* The pager follows the reading column as a sibling of <main>, so the <nav> is a reading
-   grid of its own (base.css) and this inner row takes its `text` track: the rule and both
-   links line up with the text's edges, margin column or not. */
-.tali-book-postnav { margin-top: calc(2 * var(--tali-u)); }
-.tali-book-pager { display: flex; align-items: center; gap: 1rem;
-  padding-top: calc(.5 * var(--tali-u)); border-top: 1px solid var(--tali-border); }
-.tali-book-prev, .tali-book-next { color: var(--tali-muted); text-decoration: none; font-size: .95rem; }
-.tali-book-prev:hover, .tali-book-next:hover { color: var(--tali-link); }
-.tali-book-pager .tali-nav-spacer { flex: 1 1 auto; }
-/* The website "back to listing" link is the page's first block, so it sits in the text
+/* The "back to listing" link is the page's first block, so it sits in the text
    track right above the title, set in the title block's meta-line voice (the date's size
    and colour) and lifting to the link colour on hover. `min-height: 24px` is the WCAG
    2.5.8 target floor, which the small text's own line box does not reach. The space after
@@ -413,104 +335,27 @@ body.tali-book-body [data-block-id] { scroll-margin-top: calc(var(--tali-nav-h) 
 .tali-back-link { display: inline-flex; align-items: center; gap: .35em; min-height: 24px;
   color: var(--tali-muted); text-decoration: none; }
 .tali-back-link:hover { color: var(--tali-link); }
-.tali-section-number { color: var(--tali-muted); font-weight: inherit; margin-right: .15em; }
-
-/* the chapter drawer: an off-canvas overlay summoned from the topbar (a focus-managed
-   disclosure, not a permanent rail). Starts `hidden`; the script reveals it. */
-.tali-book-drawer[hidden] { display: none; }
-.tali-book-drawer { position: fixed; inset: 0; z-index: 60; }
-.tali-book-drawer-backdrop { position: absolute; inset: 0; background: var(--tali-scrim); }
-/* `overscroll-behavior: contain`: the panel is a scroller inside a fixed overlay, so at
-   either end of the chapter list a continued swipe used to chain to the page behind it —
-   the other half of the scroll lock the drawer script sets on the root element (MOB-5). */
-.tali-book-drawer-panel { position: absolute; top: 0; left: 0; bottom: 0;
-  width: min(20rem, 86vw); overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--tali-u) calc(.5 * var(--tali-u)) calc(2 * var(--tali-u));
-  background: var(--tali-bg); border-right: 1px solid var(--tali-border);
-  animation: tali-book-drawer-in var(--tali-dur) ease; }
-@keyframes tali-book-drawer-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
-@media (prefers-reduced-motion: reduce) { .tali-book-drawer-panel { animation: none; } }
-.tali-book-sidebar-head { display: flex; align-items: center; justify-content: space-between;
-  gap: .5rem; margin: 0 0 calc(.5 * var(--tali-u)); }
-/* Authored text (the book's `title:`) at the wordmark size. Reads the family through the
-   `font` shorthand, not a family-only token (see `.tali-nav-brand` above);
-   `font-size`/`font-weight`/`line-height` come after the shorthand, which resets all three. */
-.tali-book-brand { display: block; color: var(--tali-fg); text-decoration: none;
-  font: var(--tali-font-body); font-size: 1.02rem; font-weight: 700; line-height: 1.25; }
-/* MOB-8, and the same failure this file already documents once at `.tali-book-drawer-btn svg`
-   above: the topbar row puts its shrink pressure on whichever item has no min-content floor.
-   That fix gave the icon `flex: none` and left the title exposed. As a flex item the title's
-   default `min-width: auto` refuses to shrink below its content, so it does not truncate — it
-   WRAPS, and the bar grows taller instead of the text getting shorter. Measured: 1 line/48px
-   at 390px, 2 lines/56px at 320px, 3 lines/77px (13% of the viewport) at 240px — on a bar that
-   is `position: sticky`, so that height is subtracted from every screen of reading, forever.
-   Scoped to the topbar because `.tali-book-brand` is emitted TWICE (`chrome.rs` topbar + the
-   drawer's sidebar head); the drawer heading has room and should keep wrapping. The idiom is
-   the value the retired deck stylesheet already used correctly. */
-.tali-book-topbar .tali-book-brand { min-width: 0; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
-/* Below ~22rem the "Chapters" word stops earning its 66px (27% of the row): measured, the
-   title holds one line to ~360px with the label and to ~280px without it. Safe to hide
-   outright — the button is `<button aria-label="Chapters">`, so the accessible name comes
-   from the attribute, not this span, and screen-reader users lose nothing. With the ellipsis
-   above in place this only decides how much of the title survives, not whether the bar grows. */
-@media (max-width: 22rem) {
-  .tali-book-drawer-btn span { display: none; }
-  .tali-book-drawer-btn { padding: .35rem .45rem; }
-}
-/* Measured 26x22px, under the 24px WCAG 2.5.8 AA floor on the height axis (MOB-5c). The
-   floor is unconditional; touch gets the same 44px the nav burger already chose. Centring
-   is what keeps the glyph put once the box is bigger than the text. */
-.tali-book-drawer-close { flex: 0 0 auto; background: transparent; border: 0; cursor: pointer;
-  color: var(--tali-muted); font-size: 1.1rem; line-height: 1; padding: .15rem .35rem;
-  display: inline-flex; align-items: center; justify-content: center;
-  min-width: 24px; min-height: 24px;
-  border-radius: var(--tali-radius); }
-@media (hover: none) and (pointer: coarse) {
-  .tali-book-drawer-close { min-width: 44px; min-height: 44px; }
-}
-.tali-book-drawer-close:hover { color: var(--tali-fg); background: var(--tali-code-bg); }
-.tali-book-chapters { list-style: none; margin: 0; padding: 0; }
-/* A `parts:` name is a word the AUTHOR wrote, so it is the serif at 1rem, bold and muted.
-   It was .76rem/700/.04em/uppercase: too small to be prose, and tracked caps. */
-.tali-book-part { margin: var(--tali-u) 0 calc(.25 * var(--tali-u));
-  font-size: 1rem; font-weight: 600; color: var(--tali-muted); }
-/* A part nested inside another part is indented to the depth of the chapters it heads,
-   and that is ALL it is: depth is an indent, which is what depth means. It used to take a
-   second size, weight and tracking on top — a sixth voice in a theme that owns two. The
-   rule stays (chrome.rs emits the class, so deleting it would render a nested part flat);
-   only its type treatment goes. */
-.tali-book-part-nested { margin-left: .9rem; }
-.tali-book-chapter { display: block; padding: calc(.25 * var(--tali-u)) 0; color: var(--tali-muted);
-  text-decoration: none; font-size: .95rem; line-height: 1.3; }
-.tali-book-chapter:hover { color: var(--tali-fg); }
-.tali-book-active { color: var(--tali-link); font-weight: 600; }
-.tali-chap-num { color: var(--tali-muted); margin-right: .25rem; }
-.tali-book-active .tali-chap-num { color: var(--tali-link); }
-/* No narrow-width book override: the reading column is one `--tali-measure` box at every
-   width, so there is no two-column grid to collapse and no reserved track to reclaim. */
 
 /* High-contrast / forced-colors: the site chrome leans on subtle 1px borders + a tinted
    active state, both of which a forced palette can flatten. Re-assert a visible separator
-   on the navbar / sidebar / footer and a clear marker on the active nav item so the
+   on the navbar / footer and a clear marker on the active nav item so the
    landmarks stay legible in Windows High Contrast mode. */
 @media (forced-colors: active) {
-  .tali-site-nav, .tali-book-topbar { border-bottom: 1px solid CanvasText; }
+  .tali-site-nav { border-bottom: 1px solid CanvasText; }
   .tali-site-footer { border-top: 1px solid CanvasText; }
-  .tali-book-drawer-panel { border-right: 1px solid CanvasText; }
-  .tali-nav-active, .tali-book-active, a[aria-current="page"] {
+  .tali-nav-active, a[aria-current="page"] {
     text-decoration: underline; text-underline-offset: 3px;
   }
-  .tali-nav-burger, .tali-book-drawer-btn { border: 1px solid CanvasText; }
+  .tali-nav-burger { border: 1px solid CanvasText; }
 }
 
 /* Draft indicators (preview only — a built page/listing never contains a draft).
-   The badge marks a draft's listing card + book-drawer entry; the banner tops a draft
-   page. Muted, not alarming: a draft is a normal state, just not published. */
+   The badge marks a draft's listing card; the banner tops a draft page. Muted, not
+   alarming: a draft is a normal state, just not published. */
 .tali-draft-badge {
   display: inline-block;
   /* `.tali-card-body` is a flex column, which would stretch the badge full-width; keep
-     it a compact pill at the start of the card / drawer row. Inert outside a flex row. */
+     it a compact pill at the start of the card. Inert outside a flex row. */
   align-self: flex-start;
   font-size: .7rem;
   font-weight: 700;

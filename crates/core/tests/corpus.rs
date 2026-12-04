@@ -78,7 +78,7 @@ fn every_corpus_doc_emits_no_unknown_key_warnings() {
         }
         let src = fs::read_to_string(f).unwrap();
         let base = f.parent().unwrap();
-        let doc = taliesin_core::render_document_scoped_with_site(&src, base, None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, base, None);
         for w in doc
             .warnings
             .iter()
@@ -287,8 +287,7 @@ fn no_built_page_fetches_anything_off_origin() {
             .display()
             .to_string();
         let src = fs::read_to_string(f).unwrap();
-        let doc =
-            taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None);
         let stem = f.file_stem().and_then(|s| s.to_str()).unwrap_or("page");
         // BOTH shipping modes. `Build` is what gets published; `Preview` ships every
         // enhancer unconditionally (it cannot content-gate against a live edit), so it is
@@ -381,7 +380,7 @@ fn every_corpus_doc_renders_with_invariants() {
             .to_string();
         let src = fs::read_to_string(f).unwrap();
         let base = f.parent().unwrap();
-        let doc = taliesin_core::render_document_scoped_with_site(&src, base, None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, base, None);
 
         assert!(!doc.blocks.is_empty(), "{label}: produced no blocks");
 
@@ -495,7 +494,7 @@ fn includes_are_resolved_with_origin_files() {
     // the single-page report pulls in subsections; every subsection contributes blocks
     let book = corpus_dir().join("single-page-report");
     let bsrc = fs::read_to_string(book.join("index.tmd")).unwrap();
-    let bdoc = taliesin_core::render_document_scoped_with_site(&bsrc, &book, None, None);
+    let bdoc = taliesin_core::render_document_scoped_with_site(&bsrc, &book, None);
     assert!(!bdoc.body_html().contains("{{< include"));
     let included_files: HashSet<_> = bdoc
         .blocks
@@ -762,12 +761,12 @@ fn a11y_chrome_emits_landmarks_and_a_skip_link() {
 
 #[test]
 fn website_renders_with_toc_anchored_headings_and_numbered_figures() {
-    // single-page-report is a single-page website (no `chapters:`), assembled from
-    // `subsections/` includes — not a book; the assertions below exercise TOC,
+    // single-page-report is a single-page website, assembled from `subsections/`
+    // includes; the assertions below exercise TOC,
     // heading anchors, and document-order figure numbering on that one page.
     let dir = corpus_dir().join("single-page-report");
     let src = fs::read_to_string(dir.join("index.tmd")).unwrap();
-    let doc = taliesin_core::render_document_scoped_with_site(&src, &dir, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(&src, &dir, None);
     let page = taliesin_core::render_doc_to_page(
         &doc,
         "report",
@@ -778,7 +777,7 @@ fn website_renders_with_toc_anchored_headings_and_numbered_figures() {
     // toc: true -> a TOC nav + the sidebar layout, with anchor-linked entries.
     assert!(
         page.contains("id=\"TOC\""),
-        "book should render a table of contents"
+        "the report should render a table of contents"
     );
     assert!(page.contains("class=\"has-toc\""), "missing toc layout");
     assert!(
@@ -847,7 +846,7 @@ fn reverse_sync_sourcepos_is_total() {
     for f in &files {
         let src = fs::read_to_string(f).unwrap();
         let base = f.parent().unwrap();
-        let doc = taliesin_core::render_document_scoped_with_site(&src, base, None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, base, None);
         // Scan EVERY data-sourcepos="..." in the emitted HTML (what highlightAtLine sees),
         // not just top-level blocks — nested elements inside containers carry their own.
         let html = doc.body_html();
@@ -893,8 +892,7 @@ fn footnote_sidenotes_are_locatable() {
     let mut offenders = Vec::new();
     for f in &files {
         let src = fs::read_to_string(f).unwrap();
-        let doc =
-            taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None);
         let html = doc.body_html();
         for (i, _) in html.match_indices("<span class=\"tali-sidenote\"") {
             let tag = &html[i..i + html[i..].find('>').unwrap_or(0)];
@@ -938,8 +936,7 @@ fn gathered_sections_stay_unlocatable() {
     let mut offenders = Vec::new();
     for f in &files {
         let src = fs::read_to_string(f).unwrap();
-        let doc =
-            taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None);
         let label = f.strip_prefix(corpus_dir()).unwrap_or(f).display();
         // The block model's own view: the generated sections carry an empty sourcepos.
         for b in &doc.blocks {
@@ -1123,9 +1120,8 @@ fn tech_blog_site_discovers_renders_chrome_and_rewrites_links() {
         "twitter card missing"
     );
 
-    // No reading-time estimate: spec §9's cut #12 took it on 2026-08-15, together with the
-    // chapter-cost signal in the book drawer, for the reason `book.rs` had already recorded
-    // about that one — `word_count` excludes fenced code and math, and reading code is
+    // No reading-time estimate: spec §9's cut #12 took it on 2026-08-15, because
+    // `word_count` excludes fenced code and math, and reading code is
     // slower than reading prose, so a minutes label is wrong twice in the same direction on
     // exactly the documents this tool exists for. The title block's meta line is the byline
     // and the date.
@@ -1238,299 +1234,6 @@ fn site_auto_gates_on_this_page_toc_by_heading_count() {
 }
 
 #[test]
-fn book_discovers_chapters_with_parts_numbering_and_chrome() {
-    use taliesin_core::Site;
-    let root = corpus_dir().join("demo-book");
-    let site = Site::discover(&root);
-
-    // Detected as a book; the chapter pages come from `book: chapters:` in order.
-    assert!(site.is_book(), "demo-book should be a book project");
-    assert_eq!(site.output_dir(), "_book", "book builds to _book");
-    let book = site.book.as_ref().expect("book nav resolved");
-    assert_eq!(book.title.as_deref(), Some("A Short Demo Book"));
-
-    // The sidebar order: Preface (unnumbered), Introduction (1), the "Core" part
-    // header, Methodology (2), Results (3), Wrap-up (4). "Methodology" and "Wrap-up"
-    // come from per-chapter `{ file:, text: }` label overrides in `_site.yml`
-    // (Methods/Summary are the chapters' own H1s, which the override replaces).
-    let chapters: Vec<(&str, Option<u32>)> = book
-        .entries
-        .iter()
-        .filter(|e| e.part.is_none())
-        .map(|e| (e.title.as_str(), e.number))
-        .collect();
-    assert_eq!(
-        chapters,
-        vec![
-            ("Preface", None),
-            ("Introduction", Some(1)),
-            ("Methodology", Some(2)),
-            ("Results", Some(3)),
-            ("Wrap-up", Some(4)),
-        ],
-        "chapter order + numbering with per-chapter label overrides (preface unnumbered)"
-    );
-    assert!(
-        book.entries
-            .iter()
-            .any(|e| e.part.as_deref() == Some("Core")),
-        "the `Core` part header should be in the sidebar"
-    );
-
-    // A chapter renders with the book chrome: the chapter-list nav (active chapter),
-    // section numbers on its headings, and prev/next-chapter navigation.
-    let methods = site.render_page("methods.tmd").expect("methods renders");
-    assert!(
-        methods.contains("<nav class=\"tali-book-sidebar\""),
-        "book chapter-list nav missing"
-    );
-    // The book is the single-column relayout: a sticky topbar with a "Chapters" drawer
-    // launcher + an off-canvas drawer holding the list — NOT the old three-pane `.tali-book`
-    // flex wrapper (rail | content | rail). A regression to that wrapper must fail here.
-    assert!(
-        methods.contains("class=\"tali-book-topbar\"")
-            && methods.contains("id=\"tali-book-drawer-btn\"")
-            && methods.contains("id=\"tali-book-drawer\""),
-        "book topbar + chapter drawer chrome missing"
-    );
-    // The drawer launcher promises `aria-haspopup="dialog"`, so the drawer panel must
-    // actually BE a dialog (role + accessible name); the focus trap / aria-modal are
-    // wired at runtime (BOOK_DRAWER_SCRIPT + taliFocusTrap). Batch 3g.
-    //
-    // `aria-modal` is deliberately NOT static here, re-confirmed by browser measurement in
-    // the 2026-07-26 mobile batch: `taliFocusTrap` SETS it on open and REMOVES it on
-    // release, which is the correct lifecycle (a hidden dialog is not modal). A static copy
-    // was tried and reverted — the trap's release stripped it, so the attribute was present
-    // on load and gone after the first close, which is worse than either end state.
-    assert!(
-        methods.contains("aria-haspopup=\"dialog\"")
-            && methods.contains(
-                "class=\"tali-book-drawer-panel\" role=\"dialog\" aria-label=\"Chapters\""
-            ),
-        "the chapter drawer must be a real role=dialog to honour aria-haspopup=dialog"
-    );
-    assert!(
-        !methods.contains("class=\"tali-book\""),
-        "the removed three-pane `.tali-book` flex wrapper must not return"
-    );
-    // Every structural nav landmark carries a distinguishing accessible name
-    // (a screen reader can tell the chapter list from the pager).
-    assert!(
-        methods.contains(
-            "class=\"tali-book-sidebar\" data-tali-src=\"_site.yml\" aria-label=\"Chapters\""
-        ) && methods.contains("class=\"tali-postnav tali-book-postnav\" aria-label=\"Pagination\""),
-        "book nav landmarks must be aria-labelled"
-    );
-    assert!(
-        methods.contains("tali-book-chapter tali-book-active"),
-        "active chapter not marked"
-    );
-    assert!(
-        methods.contains("tali-section-number\">2</span>")
-            && methods.contains("tali-section-number\">2.1</span>"),
-        "chapter/section numbering missing"
-    );
-    assert!(
-        methods.contains("tali-book-postnav")
-            && methods.contains("3  Results")
-            && methods.contains("1  Introduction"),
-        "prev/next-chapter navigation missing"
-    );
-    // A book uses the sidebar, not the website navbar element.
-    assert!(
-        !methods.contains("<header class=\"tali-site-nav\""),
-        "a book should not emit the website navbar"
-    );
-
-    // Cross-chapter `@ref`s resolve to the other page with the right number: the
-    // Results chapter references `@sec-methods` (a chapter -> "Chapter 2") and
-    // `@sec-setup` (a subsection -> "Section 2.1"), both on methods.html.
-    let results = site.render_page("results.tmd").expect("results renders");
-    assert!(
-        results.contains(
-            "<a href=\"methods.html#sec-methods\" class=\"tali-xref\">Chapter&nbsp;2</a>"
-        ),
-        "cross-chapter ref to a chapter not resolved: {}",
-        results
-            .match_indices("tali-xref")
-            .next()
-            .map(|_| "(see tali-xref links)")
-            .unwrap_or("(no tali-xref at all)")
-    );
-    assert!(
-        results.contains(
-            "<a href=\"methods.html#sec-setup\" class=\"tali-xref\">Section&nbsp;2.1</a>"
-        ),
-        "cross-chapter ref to a subsection not resolved"
-    );
-    // No unresolved marker should leak into the output once a target is known.
-    assert!(
-        !results.contains("data-tali-xref=\"sec-methods\""),
-        "resolved cross-ref still carries its marker"
-    );
-    // A cross-PAGE FLOAT ref resolves to the defining chapter WITH its number. Unlike a
-    // section, a figure's number is assigned during RENDER, so this is what pins
-    // `discover`'s render-harvest: "Figure 2.1" (methods is chapter 2, which scopes it)
-    // has to reach the live preview as well as the static build.
-    assert!(
-        results.contains(
-            "<a href=\"methods.html#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;2.1</a>"
-        ),
-        "cross-chapter figure ref not numbered: {results}"
-    );
-    assert!(
-        !results.contains("data-tali-xref=\"fig-pipeline\""),
-        "resolved figure cross-ref still carries its broken marker"
-    );
-}
-
-/// A book's `logo:` reaches BOTH `.tali-book-brand` slots — the sticky topbar and the
-/// chapter drawer's head — with the book title as the image's alt, so each link keeps an
-/// accessible name. The two slots are separate emissions in `site/chrome.rs`, so a fix
-/// applied to one of them leaves the other a bare wordmark; counting the construct is
-/// what catches that. Needles the whole `<a …><img …></a>`, never a bare `logo`
-/// substring: every page inlines the full CSS + JS payload.
-#[test]
-fn demo_book_logo_brands_both_the_topbar_and_the_chapter_drawer() {
-    use taliesin_core::Site;
-    let site = Site::discover(&corpus_dir().join("demo-book"));
-    let intro = site.render_page("intro.tmd").expect("intro renders");
-    let brand = "<a class=\"tali-book-brand\" href=\"index.html\">\
-                 <img class=\"tali-brand-logo\" src=\"logo.svg\" alt=\"A Short Demo Book\" /></a>";
-    assert_eq!(
-        intro.matches(brand).count(),
-        2,
-        "both book brand slots must carry the logo: {intro}"
-    );
-}
-
-/// A numbered book scopes float numbers to the chapter, so two chapters no longer both
-/// open with a "Figure 1" and a cross-chapter `@fig-` ref is unambiguous. intro.tmd is
-/// chapter 1 and methods.tmd is chapter 2; each carries one labelled figure, and methods
-/// references BOTH — its own (2.1) and the intro's (1.1) — so one page pins the
-/// disambiguation this exists for.
-///
-/// **Two float kinds, deliberately.** Figures and display equations number through the
-/// same `float_number` helper but reach it by different paths (a `figure.rs` caption vs a
-/// `tali-eqn-number` badge), and until 2026-08-09 only the equation half was pinned on a
-/// book at all, by `corpus/course/`, a five-page fiction deleted that day as part of the
-/// justification-layer cut. The equation assertions below are that coverage, re-fixtured
-/// onto the book that already carries the figure half, and they are strictly stronger than
-/// what `course.rs` asserted: the exact badge and the exact resolved link text, rather than
-/// "the page contains the substring `1.1` somewhere".
-#[test]
-fn book_chapter_scopes_float_numbers_across_chapters() {
-    use taliesin_core::Site;
-    let site = Site::discover(&corpus_dir().join("demo-book"));
-
-    let intro = site.render_page("intro.tmd").expect("intro renders");
-    assert!(
-        intro.contains(
-            "<figcaption><span class=\"tali-caption-label\">Figure&nbsp;1.1</span>: How this book"
-        ),
-        "chapter 1's first figure numbers as 1.1: {intro}"
-    );
-    assert!(
-        intro.contains("<a href=\"#fig-structure\" class=\"tali-xref\">Figure&nbsp;1.1</a>"),
-        "the intro's own ref to it agrees: {intro}"
-    );
-
-    let methods = site.render_page("methods.tmd").expect("methods renders");
-    // Chapter 2's first figure is 2.1, NOT the flat "Figure 2" a shared per-page counter
-    // would have produced.
-    assert!(
-        methods.contains("<figcaption><span class=\"tali-caption-label\">Figure&nbsp;2.1</span>: The three estimation stages.</figcaption>"),
-        "chapter 2's first figure numbers as 2.1: {methods}"
-    );
-    assert!(
-        methods.contains("<a href=\"#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;2.1</a>"),
-        "its same-chapter ref agrees: {methods}"
-    );
-    // The cross-chapter ref keeps the DEFINING chapter's number and links to its page.
-    assert!(
-        methods.contains(
-            "<a href=\"intro.html#fig-structure\" class=\"tali-xref\">Figure&nbsp;1.1</a>"
-        ),
-        "the cross-chapter ref resolves to the intro's chapter-scoped number: {methods}"
-    );
-    assert!(
-        !methods.contains("data-tali-xref=\"fig-structure\""),
-        "resolved cross-chapter figure ref still carries its broken marker: {methods}"
-    );
-
-    // The equation half of the same rule, on the same two chapters.
-    assert!(
-        intro.contains("<span class=\"tali-eqn-number\">(1.1)</span>"),
-        "chapter 1's first display equation numbers as (1.1): {intro}"
-    );
-    assert!(
-        intro.contains("<a href=\"#eq-euler\" class=\"tali-xref\">Equation&nbsp;1.1</a>"),
-        "the intro's own ref to its equation agrees: {intro}"
-    );
-    assert!(
-        methods.contains("<span class=\"tali-eqn-number\">(2.1)</span>"),
-        "chapter 2's first display equation numbers as (2.1), not the flat (2): {methods}"
-    );
-    assert!(
-        methods.contains("<a href=\"#eq-kl\" class=\"tali-xref\">Equation&nbsp;2.1</a>"),
-        "its same-chapter equation ref agrees: {methods}"
-    );
-    assert!(
-        methods
-            .contains("<a href=\"intro.html#eq-euler\" class=\"tali-xref\">Equation&nbsp;1.1</a>"),
-        "the cross-chapter equation ref resolves to the intro's chapter-scoped number: \
-         {methods}"
-    );
-    assert!(
-        !methods.contains("data-tali-xref=\"eq-euler\""),
-        "resolved cross-chapter equation ref still carries its broken marker: {methods}"
-    );
-}
-
-/// `<title>` precedence, pinned on the real book. `_site.yml` gives `methods.tmd` the
-/// chapter label "Methodology" while the file's own heading is `# Methods`; the authored
-/// override must win. A chapter with no override and no front-matter title falls back to
-/// its leading H1, which beats the empty string the site path used to emit (and which let
-/// `og:title` quietly borrow the site's own name).
-#[test]
-fn a_site_page_prefers_its_authored_title_then_its_leading_h1() {
-    use taliesin_core::Site;
-    let root = corpus_dir().join("demo-book");
-    let site = Site::discover(&root);
-
-    let title_of = |rel: &str| -> String {
-        let page = site
-            .pages
-            .iter()
-            .find(|p| p.rel == rel)
-            .unwrap_or_else(|| panic!("no page {rel}"));
-        let src = fs::read_to_string(&page.input).unwrap();
-        let base = page.input.parent().unwrap();
-        let doc = taliesin_core::render_document_scoped_with_site(
-            &src,
-            base,
-            site.chapter_for(page),
-            None,
-        );
-        let (html, _) = site.finish_page(page, doc);
-        html.split("<title>")
-            .nth(1)
-            .and_then(|s| s.split("</title>").next())
-            .unwrap_or("")
-            .to_string()
-    };
-
-    // An `_site.yml` `text:` override beats the file's own `# Methods` heading; every
-    // chapter tab also carries the " · <site>" site-name suffix (the book title here).
-    let book = " · A Short Demo Book";
-    assert_eq!(title_of("methods.tmd"), format!("Methodology{book}"));
-    assert_eq!(title_of("summary.tmd"), format!("Wrap-up{book}"));
-    // No override, no front matter: the leading H1, never the empty string.
-    assert_eq!(title_of("results.tmd"), format!("Results{book}"));
-    assert!(!title_of("results.tmd").is_empty());
-}
-
-#[test]
 fn every_titled_post_emits_exactly_one_h1() {
     // Heading demotion (#11): a post renders its title as the sole <h1>; its body `#`
     // sections demote to <h2>+ so the page keeps a single-<h1> document outline (a11y/SEO).
@@ -1544,8 +1247,7 @@ fn every_titled_post_emits_exactly_one_h1() {
     );
     for f in &posts {
         let src = fs::read_to_string(f).unwrap();
-        let doc =
-            taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None, None);
+        let doc = taliesin_core::render_document_scoped_with_site(&src, f.parent().unwrap(), None);
         let n = doc.body_html().matches("<h1").count();
         let label = f.strip_prefix(corpus_dir()).unwrap_or(f).display();
         assert_eq!(n, 1, "{label} should emit exactly one <h1>, found {n}");

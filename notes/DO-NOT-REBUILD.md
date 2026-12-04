@@ -116,10 +116,9 @@ session to rediscover.
   **two** — `_site.yml`'s `head:` and `python:`. Every other offered name in `CELL_OPTION_KEYS`,
   `CALLOUT_KINDS`, `INPUT_TYPES`, `DIV_FEATURE_CLASSES`, `LISTING_KEYS` and `HERO_KEYS` is witnessed
   by the shipped read set. **There is no feature tail left to cut.**
-- **`corpus/tarn` is NOT cuttable, despite reading as a synthetic persona fixture.**
-  `tools/build-site.sh:41-43` composes it into the marketing deploy (so deleting it 404s a published
-  page and trips gate 5), and its 16 tests are the only golden for cross-page `@sec-` numbering by
-  chapter. Re-confirmed 2026-08-13.
+- **`corpus/tarn` went with books on 2026-12-04.** Both reasons it was kept on 2026-08-13 are
+  gone: the marketing deploy that composed it was dropped on 2026-10-25, and cross-page `@sec-`
+  numbering by chapter was a book feature.
 - **The cold-build cliff (3,981 ms vs 789 ms warm) is correct as-is.** Kernel *variable* state is
   never cached — the property that makes the freeze cache trustworthy — so a cold start genuinely
   cannot skip work unless the whole document is unchanged. **The waste is inherent to a correctness
@@ -195,7 +194,14 @@ was overruled; Atom shipped with autodiscovery).
 them:** `lsp_refs.rs` and `lsp_select.rs` (cut wave 10, 2026-08-09), the MCP server with its
 resources and prompts (cut wave 2, 2026-08-08), `taliesin features` and `features_cli.rs` (cut
 wave 2), debug mode (cut wave 3, 2026-08-08), the `TAL-*` diagnostic codes (cut wave 9,
-2026-08-08) and `taliesin new` (cut 2026-08-17).
+2026-08-08), `taliesin new` (cut 2026-08-17) and books (cut 2026-12-04).
+
+- **2026-12-04 books were cut** (owner ruling 2026-11-27: only the blog, a website, is real).
+  `chapters:` is an unknown `_site.yml` key, every project is a website that builds to `_site/`,
+  and figures, tables, equations and sections number flat. Gone with it: `site/book.rs`,
+  `site/chapter.rs`, the topbar, chapter drawer and pager, the `tali-book-*` CSS, the focus trap
+  (the drawer was its last caller), `_book/`, `corpus/demo-book` and `corpus/tarn`. **Do not re-add
+  a book format, chapter numbering or a chapter drawer.**
 
 - **2026-11-13 search stays in books and goes from websites** (owner ruling; superseded
   2026-11-27, when search was cut from books too). A `_site.yml`

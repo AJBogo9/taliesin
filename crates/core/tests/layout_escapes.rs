@@ -40,7 +40,7 @@ fn decls(name: &str) -> String {
 }
 
 fn render(src: &str) -> taliesin_core::RenderedDoc {
-    taliesin_core::render_document_scoped_with_site(src, Path::new("."), None, None)
+    taliesin_core::render_document_scoped_with_site(src, Path::new("."), None)
 }
 
 /// The escape must reach the page as an ordinary block, carrying the block attributes every
@@ -256,9 +256,9 @@ fn the_margin_column_is_reserved_only_where_a_note_exists() {
     );
 }
 
-/// One grid, every container mode. The five modes this file used to enumerate — single
-/// document, `body.has-toc`, `.tali-site-main`, `.tali-site-main.has-toc`, `.tali-book-main` —
-/// no longer each need an answer: the grid lives inside `<main>`, so the container above it
+/// One grid, every container mode. The modes this file used to enumerate — single
+/// document, `body.has-toc`, `.tali-site-main`, `.tali-site-main.has-toc` — no longer each
+/// need an answer: the grid lives inside `<main>`, so the container above it
 /// only decides how much room it gets, never where a block sits inside it. What is left to
 /// pin is that no container reintroduces a width of its own.
 #[test]
@@ -269,19 +269,14 @@ fn no_container_owns_the_measure_any_more() {
         base.contains("grid-template-columns: var(--tali-prose-cols)"),
         "the reading grid must be declared in base.css"
     );
-    for (name, sheet, selector) in [
-        ("site.css", &site, ".tali-site-main {"),
-        ("site.css", &site, ".tali-book-main {"),
-    ] {
-        let at = sheet
-            .find(selector)
-            .unwrap_or_else(|| panic!("no `{selector}` rule in {name}"));
-        let block = &sheet[at..at + 220];
-        assert!(
-            block.contains("max-width: none"),
-            "{name}'s `{selector}` must not own a width: the grid does. Owning one is what \
-             made a site page render 63.7 characters against a single document's 67.0, \
-             because the container's border-box padding was drawn inside the measure.\n{block}"
-        );
-    }
+    let at = site
+        .find(".tali-site-main {")
+        .expect("no `.tali-site-main {` rule in site.css");
+    let block = &site[at..at + 220];
+    assert!(
+        block.contains("max-width: none"),
+        "site.css's `.tali-site-main {{` must not own a width: the grid does. Owning one is \
+         what made a site page render 63.7 characters against a single document's 67.0, \
+         because the container's border-box padding was drawn inside the measure.\n{block}"
+    );
 }

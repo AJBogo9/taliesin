@@ -6,8 +6,7 @@
 //!
 //!   - parsing the root config (navbar / footer / title) into a typed [`SiteConfig`],
 //!   - discovering input pages and mapping each to its output URL (`.tmd` → `.html`),
-//!   - the page order used for book chapter prev/next navigation,
-//!   - building the shared chrome (navbar, footer, book prev/next) injected into pages,
+//!   - building the shared chrome (navbar, footer) injected into pages,
 //!   - rewriting intra-site `.tmd` links to their built `.html` targets.
 //!
 //! Per the project's config decision there is **no `_metadata.yml` cascade**: the
@@ -19,9 +18,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::frontmatter::scalar;
-use crate::render::{
-    self, Block, Severity, SiteCtx, Warning, block_heading_level, escape_attr as esc,
-};
+use crate::render::{self, Block, Severity, SiteCtx, Warning, escape_attr as esc};
 
 /// Whether discovery keeps `draft: true` pages (`Include`, the preview view) or drops
 /// them from the page set (`Exclude`, the published view: build/publish/check/map).
@@ -127,10 +124,8 @@ pub struct Site {
     pub root: PathBuf,
     pub config: SiteConfig,
     pub pages: Vec<Page>,
-    /// Resolved book navigation when `project: type: book`; `None` for a website.
-    pub book: Option<Book>,
     /// Project-wide cross-reference targets (`sec-`/`fig-`/… anchor → page + number),
-    /// so a `@sec-x` on one page resolves to its section on another (the book case).
+    /// so a `@sec-x` on one page resolves to its section on another.
     pub xref_targets: HashMap<String, XrefTarget>,
     /// The project-wide `bibliography:` (`_site.yml`), resolved once at discovery against
     /// the site root: absolute `.bib` paths, in declaration order, a file not written yet
@@ -161,17 +156,12 @@ pub struct Site {
     /// Such a document gets no project navigation: for one with no project the navbar
     /// would brand it "Home" and link to the page you are already on, the burger would open
     /// an empty nav, and the footer would credit a site that does not exist; for a page
-    /// built alone every link in them names a page that build does not write. And a book
-    /// chapter built alone keeps its table of contents ([`Site::page_toc`]): the book's
-    /// chapter drawer that stands in for it is not there either.
+    /// built alone every link in them names a page that build does not write.
     pub standalone: bool,
 }
 
-mod book;
-mod chrome;
-pub use book::{Book, BookEntry};
-use book::{book_pages, build_book};
 mod bibliography;
+mod chrome;
 pub(crate) use bibliography::{project_bibliography_has_entries, shared_for_single_doc};
 mod fanout;
 mod feed;
@@ -184,8 +174,6 @@ mod config;
 mod frontmatter;
 pub use config::*;
 pub(crate) use frontmatter::*;
-mod chapter;
-pub(crate) use chapter::{number_sections, section_number_span, strip_section_number};
 mod discovery;
 // `collect_pages` is not called here: `xref.rs` reaches it through this binding (a
 // private `use` is still visible to a descendant module), so the project-wide anchor
@@ -335,9 +323,8 @@ impl Site {
     /// folder as a project of one document, with no nav, while the page's own URL answered
     /// 404 (audit 2026-09-24, config-seam #14).
     ///
-    /// The published view of the project around it ([`DraftMode::Exclude`]): a book chapter
-    /// built alone carries the number the published book gives it, and the document itself
-    /// is its one page whatever its own `draft:` says, since it was named.
+    /// The published view of the project around it ([`DraftMode::Exclude`]): the document
+    /// itself is its one page whatever its own `draft:` says, since it was named.
     pub fn discover_document(file: &Path) -> Site {
         let file = document_path(file);
         let dir = file.parent().unwrap_or_else(|| Path::new("."));
@@ -365,7 +352,7 @@ impl Site {
     }
 
     /// The project at `root` as its page registry (published view, drafts excluded):
-    /// config, pages, book, shared bibliography, discovery warnings and the cross-page
+    /// config, pages, shared bibliography, discovery warnings and the cross-page
     /// targets the source scan finds, with no render pass. For the language server, whose
     /// buffer lint and `siteMap` read nothing else, and which rediscovers on every save of
     /// any page: the full [`discover`](Self::discover) renders every page.
@@ -393,60 +380,17 @@ impl Site {
         // no way to ask. See `config_warnings`.
         let config_warning_count = warnings.len();
 
-        // A book takes its page set + order from the explicit `chapters:` list;
-        // a website discovers every `.tmd` and orders by path.
+        // A website discovers every `.tmd` and orders by path.
         //
         // Scoped to one document, the page set is that document and nothing else is read,
         // so xrefs are built from it rather than filtered after the fact, and no
         // other page's front matter is parsed to find that out: a loose note beside 4000
         // others parsed all 4000 and reported each one's problems against it (leads
-        // site/mod.rs:340). A book still parses its chapters (their order numbers this one)
-        // but keeps only this page's diagnostics; a file that is no chapter is a page of its
-        // own, so the one document named is always the one page.
-        let book = config
-            .is_book
-            .then(|| build_book(root, &config, drafts, &mut excluded_drafts));
-        let pages = match (only, &book) {
-            (None, Some(book)) => book_pages(root, book, &mut warnings),
-            (None, None) => website_pages(root, drafts, &mut warnings, &mut excluded_drafts),
-            (Some(only), book) => {
-                let want = only.canonicalize().unwrap_or_else(|_| only.to_path_buf());
-                let same =
-                    |p: &Page| p.input.canonicalize().unwrap_or_else(|_| p.input.clone()) == want;
-                let mut sink = Vec::new();
-                let chapter = book
-                    .as_ref()
-                    .map(|book| book_pages(root, book, &mut sink))
-                    .and_then(|pages| pages.into_iter().find(same));
-                let page = match chapter {
-                    Some(page) => {
-                        let rel = Some(page.rel.as_str());
-                        warnings.extend(sink.into_iter().filter(|w| w.file.as_deref() == rel));
-                        page
-                    }
-                    None => website_page(root, only.to_path_buf(), &mut warnings),
-                };
-                vec![page]
-            }
+        // site/mod.rs:340).
+        let pages = match only {
+            None => website_pages(root, drafts, &mut warnings, &mut excluded_drafts),
+            Some(only) => vec![website_page(root, only.to_path_buf(), &mut warnings)],
         };
-
-        // A `chapters:` entry naming a file that does not exist: the chapter is silently
-        // skipped (its title falls back to the file stem, its body is empty), so a typo
-        // in `_site.yml` drops a chapter with no signal.
-        if let Some(book) = &book {
-            for c in book.chapters() {
-                if !root.join(&c.rel).exists() {
-                    warnings.push(config_warning(
-                        chapter_line(root, &c.rel),
-                        Severity::Error,
-                        format!(
-                            "chapter file not found: `{}` (listed in _site.yml `chapters:`)",
-                            c.rel
-                        ),
-                    ));
-                }
-            }
-        }
 
         // Once, and against the site root: a project-wide `.bib` path is written
         // relative to `_site.yml`, not to whichever page happens to be rendering, and a bad
@@ -459,7 +403,6 @@ impl Site {
             root: root.to_path_buf(),
             config,
             pages,
-            book,
             xref_targets: HashMap::new(),
             bibliography,
             warnings,
@@ -469,18 +412,13 @@ impl Site {
         }
     }
 
-    /// Whether this project is a book (`project: type: book`).
-    pub fn is_book(&self) -> bool {
-        self.book.is_some()
-    }
-
-    /// The output directory `build` writes to: `_site`, or `_book` for a book.
+    /// The output directory `build` writes to: `_site`.
     ///
     /// Not configurable. The `output:` key was retired on 2026-08-02 because both configs
     /// that set it wrote the value this returns anyway; `build --out <dir>` is the way to
     /// put the build somewhere else, and it does not need the config's permission.
     pub fn output_dir(&self) -> &str {
-        if self.is_book() { "_book" } else { "_site" }
+        "_site"
     }
 
     /// Whether the author supplies their own `404.tmd` (output URL `404.html`). When
@@ -500,7 +438,7 @@ impl Site {
     }
 
     /// The page whose source file is `input`, or `None` when this project publishes no such
-    /// page. That is a real answer, not a lookup failure: a `draft: true` chapter, an
+    /// page. That is a real answer, not a lookup failure: a `draft: true` page, an
     /// `_includes/` partial and a file in a sibling directory all land here, and none of them
     /// may be linted as a page of this site.
     ///
@@ -526,8 +464,8 @@ impl Site {
     /// this page's authored title, else its leading `# H1`, plus the site-name suffix.
     ///
     /// Exists so the live preview can resolve a tab title on every rebuild WITHOUT building
-    /// the page chrome: `page_chrome` renders the navbar, footer, an O(chapters) book
-    /// sidebar and the social/JSON-LD meta, and the preview would
+    /// the page chrome: `page_chrome` renders the navbar, footer and the social/JSON-LD
+    /// meta, and the preview would
     /// throw all of it away to read two scalars — under the site lock, which page serving
     /// also waits on. Resolves identically to the static build
     /// (`page_html_external`), which reaches the same helper through `SiteCtx`.
@@ -540,7 +478,7 @@ impl Site {
         )
     }
 
-    /// Build the chrome (navbar, footer, post-nav) for a page, with links
+    /// Build the chrome (navbar, footer) for a page, with links
     /// resolved relative to that page's depth. Shared by the static build and the
     /// live preview so both render identical navigation.
     pub fn page_chrome(&self, page: &Page) -> SiteCtx {
@@ -551,7 +489,6 @@ impl Site {
             Some(f) if !f.is_empty() => chrome::site_asset_href(f, &"../".repeat(depth)),
             _ => String::new(),
         };
-        let book = self.is_book();
         // The chrome's own markup for the `<head>`: per-page OpenGraph / Twitter-card / SEO
         // meta so a shared link renders a rich preview, then the feed links. Nothing an
         // author writes reaches it since `_site.yml`'s `head:` was cut on 2026-08-18.
@@ -566,9 +503,7 @@ impl Site {
             String::new()
         };
         SiteCtx {
-            // A book replaces the top navbar with a slim topbar + off-canvas chapter
-            // drawer, and closes each chapter with a prev/next pager.
-            navbar_html: if book || self.standalone {
+            navbar_html: if self.standalone {
                 String::new()
             } else {
                 self.navbar_html(page, depth)
@@ -578,10 +513,6 @@ impl Site {
             } else {
                 self.footer_html(depth)
             },
-            // Empty outside a book: a website page's back-to-listing link is a block at the
-            // top of the page (`expand_page`), not chrome under it.
-            post_nav_html: self.book_nav_html(page, depth),
-            book_chrome: book.then(|| self.sidebar_html(page, depth)),
             head,
             banner,
             favicon,
@@ -641,7 +572,7 @@ impl Site {
     /// [`validate_cross_page_links`](Self::validate_cross_page_links) for ONE page, rendering
     /// only that page and the pages it actually links to.
     ///
-    /// The live preview re-runs this on every save of a site/book page, and it used to call
+    /// The live preview re-runs this on every save of a site page, and it used to call
     /// the whole-site version and throw away every other page's findings — an
     /// O(pages x blocks-per-page) render of the entire site to keep the warnings of one page
     /// (AP1/PERF-1: ~30 ms per pass on the 17-page `tech-blog`, extrapolating to ~350 ms at
@@ -714,7 +645,7 @@ impl Site {
     /// buffer, which has no file to read.
     fn page_link_facts_from_src(&self, page: &Page, src: &str) -> Option<PageLinkFacts> {
         let base = page.input.parent().unwrap_or(&self.root);
-        let doc = render::render_document_scoped_with_site(src, base, None, None);
+        let doc = render::render_document_scoped_with_site(src, base, None);
         let mut ids = std::collections::HashSet::new();
         let mut links = Vec::new();
         for b in &doc.blocks {
@@ -761,10 +692,10 @@ impl Site {
     /// relative `.html` url. `None` for a link that climbs above the site root.
     fn link_target_url(&self, from_url: &str, path: &str) -> Option<String> {
         // `.tmd`→`.html`, then join against the linking page's directory. A link that
-        // climbs *above* the site root (`../other-book/…`, a mounted sibling) is
-        // unresolvable offline and deliberately skipped — only the marketing site that
-        // mounts both books can resolve it, so flagging it here would be a false positive
-        // (cross-book/mount links are written as relative `.html` by design).
+        // climbs *above* the site root (`../other-project/…`, a mounted sibling) is
+        // unresolvable offline and deliberately skipped — only the site that mounts both
+        // projects can resolve it, so flagging it here would be a false positive
+        // (cross-project/mount links are written as relative `.html` by design).
         let target_url = join_rel_in_root(from_url, &tmd_to_html(path))?;
         // A directory-style link (`dir/`) targets that dir's index.
         Some(if target_url.is_empty() || target_url.ends_with('/') {
@@ -1076,21 +1007,7 @@ impl Site {
     /// project regardless. The page-level key stays because a page really can know better
     /// than a heading count — a long reference table wants no rail, a short landing essay
     /// might want one.
-    ///
-    /// **A book never shows one** (item 76, owner ruling 2026-07-27, reversing the
-    /// 2026-07-06 "keep both nav surfaces" decision). A book already has an in-chapter
-    /// outline that is *strictly more detailed* than the rail: the Chapters drawer
-    /// auto-expands the current chapter and lists it to h3, where the rail listed h2 only.
-    /// The gate is here, ahead of `doc_toc`, on purpose — a page-level `toc: true` must not
-    /// be a hidden way to reinstate a removed surface, and putting it here keeps every
-    /// assembler (both static builds, both previews) on one decision instead of four.
-    /// What is lost is scrollspy; the ruling accepts that.
     pub fn page_toc(&self, page: &Page, doc_toc: Option<bool>, blocks: &[Block]) -> bool {
-        // The drawer this rule leans on is a book's chrome, which a chapter built on its
-        // own does not have.
-        if self.is_book() && !self.standalone {
-            return false;
-        }
         doc_toc.unwrap_or_else(|| {
             page.listings.is_empty()
                 && page.hero.is_none()
@@ -1101,9 +1018,9 @@ impl Site {
 
     /// Resolve cross-*page* references in place: a `@sec-x` whose anchor lives on
     /// another page (left marked `data-tali-xref` by `cite`) is rewritten to link to
-    /// that page and carry its number ("Section 2.1"). Same-page refs were already
-    /// resolved by `cite`; an anchor unknown project-wide is left as a label link.
-    /// Called by both the static build and the live preview.
+    /// that page and carry its number ("Figure 3") or its heading's text. Same-page refs were
+    /// already resolved by `cite`; an anchor unknown project-wide is left as a label link. Called
+    /// by both the static build and the live preview.
     pub fn resolve_cross_refs(&self, blocks: &mut [Block], current_url: &str) {
         xref::resolve_blocks(blocks, &self.xref_targets, current_url);
     }
@@ -1116,9 +1033,9 @@ impl Site {
     /// permanently unknown (it rendered as a dead same-page link, silently).
     ///
     /// Whole-registry rather than per-page, which the numbers alone would allow (a float's
-    /// number depends only on its own page + chapter). That is a cost decision and it is
+    /// number depends only on its own page). That is a cost decision and it is
     /// INSTRUMENTED, not asserted: `tools/live-edit-bench` measures this pass per project, up
-    /// to a 500-page synthetic book, and publishes the rows in its `RESULTS.md`. Buying it
+    /// to a 500-page synthetic site, and publishes the rows in its `RESULTS.md`. Buying it
     /// back with incremental invalidation would have to re-derive the scan's project-wide
     /// "first definition wins" ordering to know whether a dropped anchor should fall through
     /// to another page's definition, which is not worth it at these sizes. A page-SET change
@@ -1128,8 +1045,8 @@ impl Site {
     /// workers (`fanout::map_ordered`), not per-core cost; a single-core machine gets the
     /// numbers-only render but not the fan-out. The gate is deliberately absent because a
     /// wall clock measures the machine, but the bench's per-page slope is the thing to check
-    /// before assuming the published one-document warm-edit figure describes a book-sized
-    /// save.
+    /// before assuming the published one-document warm-edit figure describes a save in a
+    /// large project.
     ///
     /// ALL-OR-NOTHING: a render panic restores the previous registry. The harvest renders
     /// EVERY page, so a panic partway leaves `xref_targets` holding the raw scan map — every
@@ -1153,13 +1070,11 @@ impl Site {
         }
     }
 
-    /// Render-harvest: render each page once (scoped to its chapter) and fill in the
+    /// Render-harvest: render each page once and fill in the
     /// CROSS-PAGE facts the lightweight source-scan can't know — a section / figure /
     /// equation / table / listing number is assigned only during render, so
     /// `scan_xref_targets` left it empty. This enriches `xref_targets[anchor].number`, so a
-    /// `@fig-x` to another page renders "Figure&nbsp;2.3" instead of a bare "Figure", and a
-    /// `@sec-x` reads the number its heading shows (the render numbers a chapter's sections
-    /// once, for the heading and every reference alike: `number_sections`).
+    /// `@fig-x` to another page renders "Figure&nbsp;3" instead of a bare "Figure".
     ///
     /// It also *inserts* an anchor the scan cannot see at all: a float labelled by a
     /// cell directive (`#| label: fig-x`, `%%| label:`) is inside a fence the scan skips
@@ -1187,17 +1102,15 @@ impl Site {
                 return (Vec::new(), Vec::new());
             };
             let base = page.input.parent().unwrap_or(&self.root);
-            let chapter = self.chapter_for(page);
-            let doc = render::render_numbers_scoped_with_site(&src, base, chapter, Some(&defaults));
+            let doc = render::render_numbers_scoped_with_site(&src, base, Some(&defaults));
             let mut mine: Vec<(String, String, String)> = Vec::new();
             for (anchor, number) in doc.xref_numbers {
                 // These three conditions gate an INSERT, not just an enrich, so each has
                 // to hold on its own rather than lean on the entry already existing:
                 //
-                // A `sec-` number is taken from a numbered chapter only: a non-book
-                // website has no section numbering, and harvesting the render's flat
-                // per-page section counter would fill an empty website target with a bare
-                // "1", which `rewrite_one_xref` then mislabels "Chapter 1".
+                // A `sec-` number is never taken: a website has no section numbering, and
+                // harvesting the render's flat per-page section counter would fill an
+                // empty target with a bare "1" where the reference names its heading.
                 //
                 // `is_ref_anchor` keeps parity with the scan (`xref.rs`), because the
                 // render registry is LOOSER: the table-caption path registers any id, so
@@ -1207,9 +1120,7 @@ impl Site {
                 //
                 // An empty number means the render assigned none, so there is nothing to
                 // enrich the target with and nothing worth inserting one for.
-                if !number.is_empty()
-                    && (chapter.is_some() || !anchor.starts_with("sec-"))
-                    && xref::is_ref_anchor(&anchor)
+                if !number.is_empty() && !anchor.starts_with("sec-") && xref::is_ref_anchor(&anchor)
                 {
                     mine.push((anchor, number, page.url.clone()));
                 }
@@ -1297,16 +1208,6 @@ impl Site {
         }
     }
 
-    /// This page's book chapter number, if it is a numbered chapter (None for a
-    /// website page or an unnumbered preface). The render scoped to it numbers the
-    /// sections, the floats and the theorems alike, so all three stay in lockstep.
-    /// There is no key to turn numbering on: a chapter is numbered iff this gives it a
-    /// number, i.e. it is a `chapters:` entry that is not the `index` preface and whose
-    /// H1 carries no `.unnumbered` (see `book.rs`).
-    pub fn chapter_for(&self, page: &Page) -> Option<u32> {
-        book::chapter_of(&self.book, page)
-    }
-
     // --- listings ---------------------------------------------------------
 
     /// Apply this page's site-level blocks to its rendered `blocks`, mutating in place: a
@@ -1391,11 +1292,8 @@ impl Site {
                 }
             }
         }
-        // The back-to-listing link opens the page, above the title. A book has none: each
-        // chapter closes with the prev/next pager instead (`book_nav_html`).
-        if !self.is_book()
-            && let Some(backnav) = self.listing_backnav_block(page)
-        {
+        // The back-to-listing link opens the page, above the title.
+        if let Some(backnav) = self.listing_backnav_block(page) {
             blocks.insert(0, backnav);
         }
     }
@@ -1751,12 +1649,8 @@ pub(crate) mod tests {
             let page = self.page(rel_or_url)?;
             let src = crate::includes::read_source(&page.input).ok()?;
             let base = page.input.parent().unwrap_or(&self.root);
-            let doc = render::render_document_scoped_with_site(
-                &src,
-                base,
-                self.chapter_for(page),
-                Some(&self.render_defaults()),
-            );
+            let doc =
+                render::render_document_scoped_with_site(&src, base, Some(&self.render_defaults()));
             Some(self.finish_page(page, doc, TEST_ASSETS))
         }
 
@@ -1816,9 +1710,7 @@ pub(crate) mod tests {
     fn a_titleless_website_page_falls_back_to_its_leading_h1() {
         // A website page with no front-matter `title:` but a leading `# H1` takes the H1
         // as its title, so <title>, og:title, listing cards and nav (all of which
-        // read `Page.title`) agree. (A website page resolves title-first; a BOOK chapter
-        // resolves `text:` -> `# H1` -> `title:`, because a chapter has a nav label distinct
-        // from its page title; a chapter that sets both deliberately shows two names.)
+        // read `Page.title`) agree.
         let root = write_site(
             "h1title",
             &[
@@ -2099,129 +1991,6 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The same hatch, strictly worse: a book publishes only what `chapters:` lists, and an
-    /// unlisted `.tmd` beside it produces no "N drafts not published" line either, so
-    /// nothing anywhere told the author the link was dead.
-    #[test]
-    fn a_link_to_a_page_no_chapter_list_names_is_broken() {
-        let root = write_site(
-            "unlisted-link",
-            &[
-                ("_site.yml", "title: B\nchapters:\n  - index.tmd\n"),
-                ("index.tmd", "---\ntitle: Home\n---\n\n[stray](stray.tmd)\n"),
-                ("stray.tmd", "---\ntitle: Stray\n---\n\nNot listed.\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let msgs: Vec<String> = site
-            .validate_cross_page_links()
-            .into_iter()
-            .map(|(_rel, w)| w.message)
-            .collect();
-        let joined = msgs.join("\n");
-
-        let hit = msgs
-            .iter()
-            .find(|m| m.contains("stray.tmd"))
-            .unwrap_or_else(|| panic!("a link to an unlisted page must be reported:\n{joined}"));
-        assert!(
-            hit.contains("does not publish"),
-            "the reason is the chapter list, not a missing file: {hit}"
-        );
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn book_drafts_excluded_renumber_contiguously_include_numbers_in_context() {
-        let root = write_site(
-            "bookdraft",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - one.tmd\n  - wip.tmd\n  - two.tmd\n",
-                ),
-                ("one.tmd", "# One\n"),
-                ("wip.tmd", "---\ndraft: true\n---\n# WIP\n"),
-                ("two.tmd", "# Two\n"),
-            ],
-        );
-
-        let published = Site::discover(&root);
-        assert!(!published.pages.iter().any(|p| p.rel == "wip.tmd"));
-        assert_eq!(published.excluded_drafts, vec!["wip.tmd".to_string()]);
-        let book = published.book.as_ref().unwrap();
-        // Chapters renumber contiguously: One=1, Two=2 (no gap where WIP was).
-        let nums: Vec<u32> = book.chapters().iter().filter_map(|c| c.number).collect();
-        assert_eq!(nums, vec![1, 2]);
-        assert!(!book.chapters().iter().any(|c| c.rel == "wip.tmd"));
-
-        let preview = Site::discover_with(&root, DraftMode::Include);
-        let pbook = preview.book.as_ref().unwrap();
-        let pchapters = pbook.chapters();
-        let wip = pchapters
-            .iter()
-            .find(|c| c.rel == "wip.tmd")
-            .expect("draft chapter present in preview");
-        assert!(wip.draft);
-        assert_eq!(
-            wip.number,
-            Some(2),
-            "numbered in context (One=1, WIP=2, Two=3)"
-        );
-        assert!(preview.pages.iter().any(|p| p.rel == "wip.tmd" && p.draft));
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_part_whose_chapters_are_all_drafts_drops_its_header() {
-        // Drafting a whole part is a natural authoring state ("Part III is still WIP").
-        // The published drawer must not keep an orphan heading over nothing.
-        let root = write_site(
-            "ghostpart",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - index.tmd\n  - part: Ghost\n    chapters:\n      - wipa.tmd\n      - wipb.tmd\n  - part: Real\n    chapters:\n      - live.tmd\n",
-                ),
-                ("index.tmd", "# Preface\n"),
-                ("wipa.tmd", "---\ndraft: true\n---\n# WIP A\n"),
-                ("wipb.tmd", "---\ndraft: true\n---\n# WIP B\n"),
-                ("live.tmd", "# Live\n"),
-            ],
-        );
-
-        let published = Site::discover(&root);
-        let parts: Vec<String> = published
-            .book
-            .as_ref()
-            .unwrap()
-            .entries
-            .iter()
-            .filter_map(|e| e.part.clone())
-            .collect();
-        assert_eq!(
-            parts,
-            vec!["Real".to_string()],
-            "the all-draft part header is dropped; a part with a live chapter stays"
-        );
-
-        // In preview both parts stand (neither is empty there).
-        let preview = Site::discover_with(&root, DraftMode::Include);
-        let pparts: Vec<String> = preview
-            .book
-            .as_ref()
-            .unwrap()
-            .entries
-            .iter()
-            .filter_map(|e| e.part.clone())
-            .collect();
-        assert_eq!(pparts, vec!["Ghost".to_string(), "Real".to_string()]);
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     /// `listing: sort:` was retired on 2026-08-02 and the register answers a leftover with
     /// "newest first is the only order now, so delete the key" — but `parse_listing_spec`
     /// went on reading it until 2026-08-13, so `sort: "date asc"` really did reverse the
@@ -2463,20 +2232,20 @@ pub(crate) mod tests {
         assert_eq!(kept.title.as_deref(), Some("Kept"));
         let _ = std::fs::remove_dir_all(&root);
 
-        // A book chapter's title fallback reads the file too.
+        // A page's title fallback, its leading `# H1`, reads the file too.
         let root = write_site(
-            "lonecrbook",
+            "lonecrh1",
             &[
-                ("_site.yml", "title: B\nchapters:\n  - one.tmd\n"),
+                ("_site.yml", "title: B\n"),
                 (
                     "one.tmd",
-                    "---\rdescription: x\r---\r\r# The first chapter\r\rText.\r",
+                    "---\rdescription: x\r---\r\r# The first page\r\rText.\r",
                 ),
             ],
         );
         let site = Site::discover(&root);
-        let chapters = site.book.as_ref().unwrap().chapters();
-        assert_eq!(chapters[0].title, "The first chapter");
+        let one = site.page("one.tmd").unwrap();
+        assert_eq!(one.title.as_deref(), Some("The first page"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2554,7 +2323,6 @@ pub(crate) mod tests {
             let doc = render::render_document_scoped_with_site(
                 &src,
                 &root,
-                site.chapter_for(page),
                 Some(&site.render_defaults()),
             );
             site.finish_page(page, doc, ext()).0
@@ -2610,16 +2378,13 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    /// A two-chapter book whose `methods` chapter cross-references a figure defined in
+    /// A three-page site whose `methods` page cross-references a figure defined in
     /// `intro` — the smallest shape that exercises the xref registry's whole seam.
-    fn xref_book(tag: &str) -> std::path::PathBuf {
+    fn xref_site(tag: &str) -> std::path::PathBuf {
         write_site(
             tag,
             &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - index.tmd\n  - intro.tmd\n  - methods.tmd\n",
-                ),
+                ("_site.yml", "title: B\n"),
                 ("index.tmd", "---\ntitle: Home\n---\n\nWelcome.\n"),
                 (
                     "intro.tmd",
@@ -2637,18 +2402,18 @@ pub(crate) mod tests {
     /// The other end of the same seam: the registry is filled ONLY in `discover`, so a warm
     /// preview's cross-page numbers freeze at startup. Measured on a live server before this
     /// existed: after inserting a figure above `fig-structure`, `intro.html` served
-    /// "Figure 1.2" while `methods.html` served "Figure 1.1" for the same figure — one
+    /// "Figure 2" while `methods.html` served "Figure 1" for the same figure — one
     /// preview contradicting itself — and an anchor created after startup stayed unknown
     /// forever, rendering as a dead same-page link.
     #[test]
     fn refresh_xrefs_reflects_a_renumber_and_a_new_anchor() {
         use std::fs;
-        let root = xref_book("xref-refresh");
+        let root = xref_site("xref-refresh");
         let mut site = Site::discover(&root);
-        assert_eq!(site.xref_targets["fig-structure"].number, "1.1");
+        assert_eq!(site.xref_targets["fig-structure"].number, "1");
         assert!(!site.xref_targets.contains_key("fig-new"));
 
-        // Insert a figure ABOVE the referenced one: `fig-structure` becomes 1.2, and
+        // Insert a figure ABOVE the referenced one: `fig-structure` becomes 2, and
         // `fig-new` is an anchor the registry has never seen.
         fs::write(
             root.join("intro.tmd"),
@@ -2658,7 +2423,7 @@ pub(crate) mod tests {
         .unwrap();
         site.refresh_xrefs();
         assert_eq!(
-            site.xref_targets["fig-structure"].number, "1.2",
+            site.xref_targets["fig-structure"].number, "2",
             "the renumber must reach the registry"
         );
         assert_eq!(
@@ -2693,11 +2458,8 @@ pub(crate) mod tests {
         let root = write_site(
             "harvest-math",
             &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - index.tmd\n  - one.tmd\n",
-                ),
-                ("index.tmd", "# Preface {.unnumbered}\n\nSee @sec-probe.\n"),
+                ("_site.yml", "title: B\n"),
+                ("index.tmd", "# Preface\n\nSee @sec-probe.\n"),
                 (
                     "one.tmd",
                     "# One\n\n## The $x_{h7731}$ case {#sec-probe}\n\n\
@@ -2709,9 +2471,8 @@ pub(crate) mod tests {
         );
         let mut site = Site::discover_registry(&root);
         site.harvest_xref_numbers();
-        assert_eq!(site.xref_targets["eq-probe"].number, "1.1");
-        assert_eq!(site.xref_targets["sec-probe"].number, "1.1");
-        assert_eq!(site.xref_targets["lst-probe"].number, "1.1");
+        assert_eq!(site.xref_targets["eq-probe"].number, "1");
+        assert_eq!(site.xref_targets["lst-probe"].number, "1");
         for code in ["probe_7731 = 1\n", "listed_7731 = 2\n"] {
             assert!(
                 !crate::highlight::is_memoized(code, "python"),
@@ -2731,12 +2492,8 @@ pub(crate) mod tests {
         // The title is what the served page's heading reads, math included.
         let page = site.page("one.tmd").unwrap();
         let src = std::fs::read_to_string(&page.input).unwrap();
-        let full = render::render_document_scoped_with_site(
-            &src,
-            &root,
-            site.chapter_for(page),
-            Some(&site.render_defaults()),
-        );
+        let full =
+            render::render_document_scoped_with_site(&src, &root, Some(&site.render_defaults()));
         assert_eq!(
             site.xref_targets["sec-probe"].title,
             xref::heading_titles(&full.blocks)["sec-probe"]
@@ -2755,11 +2512,8 @@ pub(crate) mod tests {
         let root = write_site(
             "harvest-no-katex",
             &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - index.tmd\n  - one.tmd\n",
-                ),
-                ("index.tmd", "# Preface {.unnumbered}\n"),
+                ("_site.yml", "title: B\n"),
+                ("index.tmd", "# Preface\n"),
                 (
                     "one.tmd",
                     "# One\n\nBody $y$ text.\n\n$$ z $$ {#eq-a}\n\n\
@@ -2769,7 +2523,7 @@ pub(crate) mod tests {
         );
         let mut site = Site::discover_registry(&root);
         site.harvest_xref_numbers();
-        assert_eq!(site.xref_targets["eq-a"].number, "1.1");
+        assert_eq!(site.xref_targets["eq-a"].number, "1");
         for display in [false, true] {
             assert!(
                 !crate::math::is_memoized("", display),
@@ -2806,11 +2560,8 @@ pub(crate) mod tests {
                     continue;
                 };
                 let base = page.input.parent().unwrap();
-                let chapter = site.chapter_for(page);
-                let full =
-                    render::render_document_scoped_with_site(&src, base, chapter, Some(&defaults));
-                let numbers =
-                    render::render_numbers_scoped_with_site(&src, base, chapter, Some(&defaults));
+                let full = render::render_document_scoped_with_site(&src, base, Some(&defaults));
+                let numbers = render::render_numbers_scoped_with_site(&src, base, Some(&defaults));
                 assert_eq!(
                     numbers.xref_numbers,
                     full.xref_numbers,
@@ -2826,7 +2577,7 @@ pub(crate) mod tests {
                 pages += 1;
             }
         }
-        assert!(pages > 30, "only {pages} pages compared");
+        assert!(pages > 20, "only {pages} pages compared");
     }
 
     /// A refresh must be all-or-nothing about the numbers. The harvest renders EVERY page, so
@@ -2836,9 +2587,9 @@ pub(crate) mod tests {
     #[test]
     fn a_refresh_that_cannot_complete_keeps_the_previous_registry() {
         use std::fs;
-        let root = xref_book("xref-panic");
+        let root = xref_site("xref-panic");
         let mut site = Site::discover(&root);
-        assert_eq!(site.xref_targets["fig-structure"].number, "1.1");
+        assert_eq!(site.xref_targets["fig-structure"].number, "1");
 
         // Make the harvest's render unreachable for every page (the sources are gone), which
         // is the closest a test can get to "the pass did not complete" without a panic: the
@@ -3005,7 +2756,7 @@ pub(crate) mod tests {
         let site = Site::discover(&root);
         let page = site.pages.iter().find(|p| p.rel == "index.tmd").unwrap();
         let src = std::fs::read_to_string(&page.input).unwrap();
-        let doc = crate::render::render_document_scoped_with_site(&src, &site.root, None, None);
+        let doc = crate::render::render_document_scoped_with_site(&src, &site.root, None);
         let ext = render::ExternalAssets {
             app_css: "_assets/app.a.css",
             katex_css: "_assets/katex.b.css",
@@ -3029,11 +2780,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn website_cross_page_sec_ref_is_not_labelled_chapter() {
-        // Batch 4 (Bug 2): a non-book website has no chapters, so a cross-page `@sec-`
-        // must resolve to a bare "Section" link — never "Chapter&nbsp;1" (which happened
-        // when harvest_xref_numbers filled the empty website target with the render's
-        // flat per-page section counter, and rewrite read that whole number as a chapter).
+    fn website_cross_page_sec_ref_names_its_heading() {
+        // A website has no section numbering, so a cross-page `@sec-` carries no number:
+        // `harvest_xref_numbers` must not fill the empty target with the render's flat
+        // per-page section counter.
         let root = write_site(
             "webxref",
             &[
@@ -3049,18 +2799,10 @@ pub(crate) mod tests {
             ],
         );
         let site = Site::discover(&root);
-        assert!(
-            !site.is_book(),
-            "a navbar-only site is a website, not a book"
-        );
         let (html, _) = render_page(&site, "index.tmd");
         assert!(
             html.contains("other.html#sec-topic"),
             "cross-page @sec-topic should link to the other page: {html}"
-        );
-        assert!(
-            !html.contains("Chapter&nbsp;1") && !html.contains(">Chapter"),
-            "a website @sec- must not be mislabelled a Chapter: {html}"
         );
         // AN-5: "a bare Section" was the *other* half of the same defect. With no number
         // to carry, the link named nothing at all and the sentence read "See Section
@@ -3244,8 +2986,7 @@ pub(crate) mod tests {
             let site = Site::discover(root);
             let page = site.pages.iter().find(|p| p.rel == "index.tmd").unwrap();
             let src = std::fs::read_to_string(&page.input).unwrap();
-            let mut doc =
-                crate::render::render_document_scoped_with_site(&src, &site.root, None, None);
+            let mut doc = crate::render::render_document_scoped_with_site(&src, &site.root, None);
             let mut warnings = Vec::new();
             site.finish_blocks(page, &mut doc.blocks, &mut warnings, Some(&src), None);
             doc.blocks
@@ -3367,7 +3108,7 @@ pub(crate) mod tests {
             .find(|p| p.rel == "posts/one.tmd")
             .unwrap();
         let src = std::fs::read_to_string(&page.input).unwrap();
-        let mut doc = crate::render::render_document_scoped_with_site(&src, &site.root, None, None);
+        let mut doc = crate::render::render_document_scoped_with_site(&src, &site.root, None);
         site.finish_blocks(page, &mut doc.blocks, &mut Vec::new(), None, None);
         assert_eq!(
             doc.blocks.first().map(|b| b.id.as_str()),
@@ -3582,30 +3323,6 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn missing_chapter_file_warns() {
-        let root = write_site(
-            "missingch",
-            &[
-                (
-                    "_site.yml",
-                    "title: Book\nchapters:\n  - index.tmd\n  - missing.tmd\n",
-                ),
-                ("index.tmd", "---\ntitle: Intro\n---\n\n# Intro\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        assert!(
-            site.warnings
-                .iter()
-                .any(|w| w.message.contains("missing.tmd")
-                    && w.message.contains("chapter file not found")),
-            "{:?}",
-            site.warnings
-        );
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     /// A card is one link, and a link's accessible name is its text in DOM order, so the
     /// thumbnail's alt, emitted first, opened the name of every card ("A cover 1 September
     /// 2026 Post One ..."). The image is emitted after the card body. `site.css` already
@@ -3713,8 +3430,7 @@ pub(crate) mod tests {
 
     /// PA-M3: a listing is a real list, so assistive tech announces "list, N items" and
     /// offers list navigation. It used to be a `<div>` of `<a>` cards — visually a grid,
-    /// semantically a pile — while the book chapter list and the TOC next to it were
-    /// correct `<ul>`s.
+    /// semantically a pile — while the TOC next to it was a correct `<ul>`.
     ///
     /// The cards stay `<a>`s inside `<li>`s rather than becoming `role="listitem"`
     /// themselves: a role on the anchor would REPLACE its link semantics, trading one
@@ -3829,10 +3545,7 @@ pub(crate) mod tests {
         let root = write_site(
             "xrefharvest",
             &[
-                (
-                    "_site.yml",
-                    "title: Book\nchapters:\n  - a.tmd\n  - b.tmd\n",
-                ),
+                ("_site.yml", "title: Site\n"),
                 (
                     "a.tmd",
                     "---\ntitle: Alpha\n---\n\nSee @fig-plot for the result.\n",
@@ -3846,13 +3559,10 @@ pub(crate) mod tests {
         // The source-scan knows fig-plot's PAGE but not its NUMBER (figure numbers exist
         // only after render); `discover`'s harvest fills it, so the cross-page ref is
         // numbered in the live preview too, not only in the static build.
-        // b.tmd is chapter 2, so its first figure is "2.1": the harvest must carry the
-        // chapter-scoped number across pages, which is the whole point of scoping (a flat
-        // "Figure 1" here would collide with chapter 1's own first figure).
         let site = Site::discover(&root);
         let html = site.render_page("a.tmd").unwrap();
         assert!(
-            html.contains("<a href=\"b.html#fig-plot\" class=\"tali-xref\">Figure&nbsp;2.1</a>"),
+            html.contains("<a href=\"b.html#fig-plot\" class=\"tali-xref\">Figure&nbsp;1</a>"),
             "cross-page figure ref numbered after discover: {html}"
         );
         let _ = std::fs::remove_dir_all(&root);
@@ -3887,7 +3597,7 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A document built on its own has no sibling book beside it to link into: a link out of
+    /// A document built on its own has no sibling project beside it to link into: a link out of
     /// its folder names a file on disk, and a missing one is dead in the page the build
     /// writes. The project rule skips a link above the root (it may point into a mounted
     /// sibling), which for one document's own project would have dropped the check the
@@ -3912,30 +3622,6 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(broken.len(), 1, "{broken:?}");
         assert!(broken[0].contains("../gone.pdf"), "{broken:?}");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// A book chapter built on its own carries the number the published book gives it: a
-    /// draft chapter ahead of it is not in the book, so it does not count.
-    #[test]
-    fn a_chapter_built_alone_carries_its_published_number() {
-        let root = write_site(
-            "chapter-alone",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - index.tmd\n  - a.tmd\n  - b.tmd\n",
-                ),
-                ("index.tmd", "# Preface\n"),
-                ("a.tmd", "---\ndraft: true\n---\n\n# A\n"),
-                ("b.tmd", "# B\n"),
-            ],
-        );
-        let book = Site::discover(&root);
-        let alone = Site::discover_document(&root.join("b.tmd"));
-        let number = |site: &Site| site.chapter_for(site.page("b.tmd").unwrap());
-        assert_eq!(number(&book), Some(1), "the published book skips the draft");
-        assert_eq!(number(&alone), number(&book));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -4126,12 +3812,8 @@ pub(crate) mod tests {
         );
         let site = Site::discover(&root);
         let page = site.page("index.tmd").unwrap().clone();
-        let mut doc = render::render_document_scoped_with_site(
-            src,
-            &root,
-            None,
-            Some(&site.render_defaults()),
-        );
+        let mut doc =
+            render::render_document_scoped_with_site(src, &root, Some(&site.render_defaults()));
         let mut warnings = Vec::new();
         site.finish_blocks(&page, &mut doc.blocks, &mut warnings, Some(src), None);
         let w = warnings

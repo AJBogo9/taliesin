@@ -5,18 +5,13 @@
 use super::*;
 use std::sync::LazyLock;
 
-/// Shared chrome for a page rendered inside a multi-page site: pre-built navbar,
-/// footer, and post prev/next HTML. Built by `taliesin_core::site` and injected
-/// around the page body. Empty fields render nothing.
+/// Shared chrome for a page rendered inside a multi-page site: pre-built navbar and
+/// footer HTML. Built by `taliesin_core::site` and injected around the page body. Empty
+/// fields render nothing.
 #[derive(Debug, Clone, Default)]
 pub struct SiteCtx {
     pub navbar_html: String,
     pub footer_html: String,
-    pub post_nav_html: String,
-    /// A book's chapter chrome — the sticky `.tali-book-topbar` + the off-canvas chapter
-    /// drawer (Some only for a book project); when set, the page uses the centred book
-    /// reading column instead of the website layout (navbar on top).
-    pub book_chrome: Option<String>,
     /// The chrome's own `<head>` markup for this page: its OpenGraph/SEO meta and the feed
     /// links. Nothing an author writes reaches it.
     pub head: String,
@@ -47,43 +42,25 @@ impl SiteCtx {
     /// What the two callers still supply for themselves is `content`, and only that: the
     /// build passes a rendered `<main id="tali-main">` plus its rendered TOC, the preview
     /// passes the live `<main id="tali-root">` mount plus the empty `<nav id="TOC">` its
-    /// client fills in. Where the navbar, the reading column, the TOC rail, the prev/next
-    /// and the footer GO is decided here, once.
+    /// client fills in. Where the navbar, the reading column, the TOC rail and the footer
+    /// GO is decided here, once.
+    ///
+    /// A full-width flex column (navbar, a centred content wrapper, footer), so the footer
+    /// sits at the bottom of short pages and the chrome lines up with the reading column.
+    /// The `has-toc` grid moves onto the wrapper, leaving the body free to be the flex shell.
     pub fn layout(&self, content: &str, has_toc: bool) -> (String, String) {
-        match self.book_chrome.as_deref() {
-            // Book: a centred reading column (content + optional TOC) under a sticky topbar;
-            // the chapter list is an off-canvas drawer, with prev/next-chapter under the
-            // column. One column, always: a book has no right rail (item 76), so there is no
-            // content+TOC grid to widen into and no empty track to reserve against it.
-            Some(sidebar) => (
-                " class=\"tali-book-body\"".to_string(),
-                format!(
-                    "{sidebar}\n<div class=\"tali-book-main\">\n\
-                     <div class=\"tali-book-inner\">\n{content}</div>\n{post_nav}</div>\n{footer}\n",
-                    post_nav = self.post_nav_html,
-                    footer = self.footer_html,
-                ),
-            ),
-            // Website: a full-width flex column (navbar, a centred content wrapper, footer)
-            // so the footer sits at the bottom of short pages and the chrome lines up with
-            // the reading column. The `has-toc` grid moves onto the wrapper, leaving the body
-            // free to be the flex shell.
-            None => {
-                let mut main_cls = String::from("tali-site-main");
-                if has_toc {
-                    main_cls.push_str(" has-toc");
-                }
-                (
-                    " class=\"tali-site\"".to_string(),
-                    format!(
-                        "{nav}\n<div class=\"{main_cls}\">\n{content}{post_nav}</div>\n{footer}\n",
-                        nav = self.navbar_html,
-                        post_nav = self.post_nav_html,
-                        footer = self.footer_html,
-                    ),
-                )
-            }
+        let mut main_cls = String::from("tali-site-main");
+        if has_toc {
+            main_cls.push_str(" has-toc");
         }
+        (
+            " class=\"tali-site\"".to_string(),
+            format!(
+                "{nav}\n<div class=\"{main_cls}\">\n{content}</div>\n{footer}\n",
+                nav = self.navbar_html,
+                footer = self.footer_html,
+            ),
+        )
     }
 }
 
@@ -429,8 +406,7 @@ const STATIC_ENHANCE: &str = "<script>document.addEventListener('DOMContentLoade
 /// Resolve the `<title>` text, in order of how deliberately the author chose it:
 ///
 /// 1. the document's own front-matter `title:`;
-/// 2. in a site, the page's authored title (an `_site.yml` `chapters:` `text:` override
-///    deliberately differs from the chapter's heading: "Methodology" vs `# Methods`);
+/// 2. in a site, the page's title as discovery read it;
 /// 3. the document's leading `# H1`, which is what the author called the page;
 /// 4. the caller's last resort, which standalone is only the file stem.
 ///
@@ -523,12 +499,7 @@ pub fn render_doc_to_page(
     // TOC landmark so a screen reader's landmark list distinguishes it from the other
     // `<nav>`s (navbar / post-nav). `toc_html` already gives it `role="doc-toc"`; the
     // accessible name is added here (its builder lives in mod.rs).
-    // **A book renders no rail** (item 76). Every assembler already routes through
-    // `Site::page_toc`, which returns false for a book, so this is belt-and-braces — but
-    // the book branch below now emits a one-column grid unconditionally, and a `SiteCtx`
-    // assembled some other way with `doc.toc` still set would drop the nav into a layout
-    // that has no track for it. Gating at the source keeps that unrepresentable.
-    let toc = if doc.toc && !site.is_some_and(|s| s.book_chrome.is_some()) {
+    let toc = if doc.toc {
         // `tabindex="-1"`, like `<main>`, so the skip link below can move focus INTO the
         // landmark rather than merely near it (AP7-5). Not a tab stop.
         toc_html(&doc.blocks).replacen(
@@ -603,7 +574,7 @@ pub fn render_doc_to_page(
     };
     let favicon = match site {
         Some(s) if !s.favicon.is_empty() => favicon_link(&s.favicon),
-        // No configured favicon (a book, or any project that sets none): fall back
+        // No configured favicon (any project that sets none): fall back
         // to the bundled taliesin mark so the tab has an icon and no /favicon.ico 404.
         _ => default_favicon(),
     };

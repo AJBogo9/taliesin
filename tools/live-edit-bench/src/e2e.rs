@@ -49,7 +49,7 @@ pub fn copy_project(from: &Path, to: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
-        if matches!(name.to_str(), Some("_site" | "_book" | "_freeze" | ".git")) {
+        if matches!(name.to_str(), Some("_site" | "_freeze" | ".git")) {
             continue;
         }
         let (src, dst) = (entry.path(), to.join(&name));
@@ -316,8 +316,8 @@ pub fn measure_preview(
             if first.is_some() {
                 slot.push(t0.elapsed().as_nanos());
             }
-            // A save that moves the page's chrome (a title the navbar or a book's drawer
-            // shows) is answered with `reload`, and the preview drops the tab's state: the
+            // A save that moves the page's chrome (the draft banner, the dev menu's drafts
+            // row) is answered with `reload`, and the preview drops the tab's state: the
             // browser loads the page again and reconnects, so the bench reconnects too.
             // Kept on the old socket, every later save waited out the 60 s above unanswered.
             if first.as_deref().is_none_or(is_reload) {

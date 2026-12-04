@@ -7,8 +7,8 @@
 //
 // The jsconfig also pulls in `web-client/globals.d.ts`, whose `interface Window`
 // declarations MERGE with the ones below (TypeScript declaration merging), so the
-// members those scripts already share (taliEnhancers, taliFocusTrap,
-// taliJs, the theme API, …) are not repeated here: only the
+// members those scripts already share (taliEnhancers, taliJs, the theme
+// API, …) are not repeated here: only the
 // globals authored under `assets/js/` that web-client does not itself reference.
 
 interface Window {

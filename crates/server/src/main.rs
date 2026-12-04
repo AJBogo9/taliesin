@@ -140,8 +140,7 @@ const COMMANDS: &[Command] = &[
              Nothing else. Refuses to overwrite existing files.\n\
              \n\
              Add pages by dropping more .tmd files beside index.tmd; add posts by copying\n\
-             posts/my-first-post/; make it a book by listing pages under chapters: in\n\
-             _site.yml.\n\
+             posts/my-first-post/.\n\
              \n\
              Example:\n\
              \x20 taliesin init my-site\n",

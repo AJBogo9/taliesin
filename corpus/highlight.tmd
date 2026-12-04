@@ -97,8 +97,14 @@ fn main() {}
 `vocab`'s cell-language registry carries four languages described as "highlighted only;
 not executed" — `bash`, `sql`, `julia` and `rust`. They are a real part of the authoring
 vocabulary (completion offers them, `check` accepts them), so a document that writes one
-must come out coloured rather than plain, even though no kernel is ever consulted. `bash`
-and `rust` are exercised above and in `tarn/`; these two are pinned here.
+must come out coloured rather than plain, even though no kernel is ever consulted. `rust`
+is exercised above; the other three are pinned here.
+
+```bash
+for f in posts/*/index.tmd; do
+    echo "checking $f"
+done
+```
 
 ```julia
 function loglikelihood(x::Vector{Float64}, mu::Float64, sigma::Float64)

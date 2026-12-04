@@ -703,21 +703,15 @@ fn strict_site_build_fails_on_a_missing_image_alone() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A `_site.yml` that silently drops a book part must fail `build --strict`, exactly as it
-/// fails `--check-only`. The config's diagnostics used to be plain strings that only the
-/// lint turned into problems: the writing build logged them as advice, so `--strict` exited
-/// 0 over a book with a chapter missing (audit 2026-09-24 NEW-B).
+/// A `_site.yml` defect must fail `build --strict`, exactly as it fails `--check-only`. The
+/// config's diagnostics used to be plain strings that only the lint turned into problems:
+/// the writing build logged them as advice, so `--strict` exited 0 over a config defect
+/// (audit 2026-09-24 NEW-B).
 #[test]
-fn a_book_part_the_config_drops_fails_a_strict_build() {
-    let dir = tmp_dir("dropped-part");
-    fs::write(
-        dir.join("_site.yml"),
-        "title: B\nchapters:\n  - index.tmd\n  - file: a.tmd\n    part: Two\n    chapters:\n      - b.tmd\n",
-    )
-    .unwrap();
-    for n in ["index", "a", "b"] {
-        fs::write(dir.join(format!("{n}.tmd")), format!("# {n}\n\nBody.\n")).unwrap();
-    }
+fn a_config_defect_fails_a_strict_build() {
+    let dir = tmp_dir("config-defect");
+    fs::write(dir.join("_site.yml"), "title: B\nfavicn: x.svg\n").unwrap();
+    fs::write(dir.join("index.tmd"), "# Home\n\nBody.\n").unwrap();
     let strict = taliesin()
         .args(["build"])
         .arg(&dir)
@@ -730,9 +724,9 @@ fn a_book_part_the_config_drops_fails_a_strict_build() {
     let _ = fs::remove_dir_all(&dir);
     assert!(
         !strict.status.success(),
-        "a book missing a chapter must not build green under --strict:\n{err}"
+        "a config defect must not build green under --strict:\n{err}"
     );
-    assert!(err.contains("DROPPED"), "names what went missing:\n{err}");
+    assert!(err.contains("favicn"), "names the defect:\n{err}");
 }
 
 /// The single-file gate predicts the single-file build of the same argument: a cross-page

@@ -23,7 +23,7 @@ fn shipped_svgs() -> Vec<PathBuf> {
     }
     found.sort();
     assert!(
-        found.len() >= 10,
+        found.len() >= 5,
         "the SVG walk found only {} files — it is looking in the wrong place, and a pin that \
          scans nothing passes vacuously",
         found.len()
@@ -39,13 +39,10 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         let p = e.path();
         let name = e.file_name();
         let name = name.to_string_lossy();
-        // `_site`/`_book`/`_freeze` are build output: they are copies, so a failure there is
+        // `_site`/`_freeze` are build output: they are copies, so a failure there is
         // a duplicate of the source failure and fixing it means fixing the source.
         if p.is_dir() {
-            if !matches!(
-                name.as_ref(),
-                "_site" | "_book" | "_freeze" | "node_modules"
-            ) {
+            if !matches!(name.as_ref(), "_site" | "_freeze" | "node_modules") {
                 walk(&p, out);
             }
         } else if p.extension().is_some_and(|x| x == "svg") {

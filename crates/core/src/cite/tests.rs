@@ -213,7 +213,6 @@ fn a_withdrawn_theorem_prefix_is_no_longer_read_at_all() {
             &format!("---\ntitle: T\n---\n\nSee @{prefix}-a.\n"),
             std::path::Path::new("."),
             None,
-            None,
         );
         let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
         assert!(
@@ -233,7 +232,6 @@ fn a_withdrawn_theorem_prefix_is_no_longer_read_at_all() {
     let live = crate::render_document_scoped_with_site(
         "---\ntitle: T\n---\n\nSee @fig-nope.\n",
         std::path::Path::new("."),
-        None,
         None,
     );
     let w = validate_xrefs(&live.blocks, None);
@@ -886,7 +884,7 @@ fn a_broken_citation_is_columned_to_its_own_token() {
     .unwrap();
     let src = "---\ntitle: T\nbibliography: refs.bib\n---\n\n\
                A paragraph that runs on\nand cites [@knuth1985] here.\n";
-    let doc = crate::render_document_scoped_with_site(src, &dir, None, None);
+    let doc = crate::render_document_scoped_with_site(src, &dir, None);
     let w = doc
         .warnings
         .iter()
@@ -920,7 +918,7 @@ fn a_broken_citation_before_its_separator_is_columned_to_its_key() {
     .unwrap();
     let src = "---\ntitle: T\nbibliography: refs.bib\n---\n\n\
                See [@knuth1985:2] and [@knuth1985: a note] here.\n";
-    let doc = crate::render_document_scoped_with_site(src, &dir, None, None);
+    let doc = crate::render_document_scoped_with_site(src, &dir, None);
     let w = doc
         .warnings
         .iter()
@@ -1468,7 +1466,7 @@ fn bare_key_errors(tag: &str, body: &str) -> Vec<Warning> {
     )
     .unwrap();
     let src = format!("---\ntitle: T\nbibliography: refs.bib\n---\n\n{body}");
-    let doc = crate::render_document_scoped_with_site(&src, &dir, None, None);
+    let doc = crate::render_document_scoped_with_site(&src, &dir, None);
     let mut w = doc.warnings.clone();
     let _ = std::fs::remove_dir_all(&dir);
     w.retain(|w| w.message.contains("is not a citation"));

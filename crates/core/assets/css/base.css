@@ -33,7 +33,7 @@
   body p, body li, body dd, body blockquote, body figcaption {
     line-height: 1.55; }
   /* Re-pin chrome that wraps prose in <li>/<p> with its own leading, so the prose leading above
-     never leaks into navigation (TOC, sidebars, postnav, navbar — all <nav>), search results,
+     never leaks into navigation (TOC, navbar — all <nav>), search results,
      or margin notes. `inherit` restores each element's own leading. */
   nav li, [role="listbox"] li,
   .column-margin p {
@@ -506,7 +506,7 @@
        collapses every escape and the margin column with it, in one declaration, instead of
        resetting each track — and it is what makes the in-flow note rule below reachable at
        all, since a note that stayed a grid item could not be un-floated back into the text. */
-    #tali-main, #tali-root, #tali-main > article, .tali-book-postnav { display: block !important; }
+    #tali-main, #tali-root, #tali-main > article { display: block !important; }
     .tali-sidenote, .tali-sidenote:target, .column-margin {
       display: block; float: none; width: auto; margin: .6rem 0;
       padding-left: .9rem; border-left: 2px solid var(--tali-border); background: none; }
@@ -533,7 +533,7 @@
      The measure is a spec invariant and the margin column is a feature. A rail page keeps
      the collapsed form it has always had.
 
-     THE `body` ARM IS THE SINGLE-DOCUMENT CONTAINER, and the three `:not()`s on it are
+     THE `body` ARM IS THE SINGLE-DOCUMENT CONTAINER, and the two `:not()`s on it are
      load-bearing rather than defensive. `has-toc` lands on `body` only for a single
      document; a PROJECT puts it on the wrapper (`.tali-site-main has-toc`) and leaves the
      body as `.tali-site`. So a bare `body:not(.has-toc)` matched every site page ever
@@ -569,8 +569,7 @@
      paragraph push each other DOWN the column in document order, where absolutely
      positioned notes would stack on top of one another. */
   @media (min-width: 66rem) {
-    :is(body:not(.has-toc):not(.tali-site):not(.tali-book-body),
-        .tali-site-main:not(.has-toc), .tali-book-main):has(.column-margin, .tali-sidenote) {
+    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc)):has(.column-margin, .tali-sidenote) {
       --tali-note-w: 20rem; --tali-note-gap: 3.75rem;
       /* The margin column IS the right side band, so the band cannot keep it. The whole
          width moves to the left side instead and the anchor moves with it: a box narrower
@@ -578,8 +577,7 @@
          centres. Same band, same page, one edge shared with the text either way. */
       --tali-side-l: calc(var(--tali-band) - 40rem); --tali-side-r: 0;
       --tali-band-span: bleed-start / text-end; --tali-band-anchor: end; }
-    :is(body:not(.has-toc):not(.tali-site):not(.tali-book-body),
-        .tali-site-main:not(.has-toc), .tali-book-main) .tali-sidenote {
+    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc)) .tali-sidenote {
       display: block; float: right; clear: right; width: var(--tali-note-w);
       margin: .3rem calc(-1 * (var(--tali-note-w) + var(--tali-note-gap)))
               var(--tali-u) var(--tali-note-gap);
@@ -591,8 +589,7 @@
        this grid at all and a float with a negative margin is the only way it reaches the
        band. Two mechanisms, one geometry, and the reason is structural rather than
        stylistic. */
-    :is(body:not(.has-toc):not(.tali-site):not(.tali-book-body),
-        .tali-site-main:not(.has-toc), .tali-book-main)
+    :is(body:not(.has-toc):not(.tali-site), .tali-site-main:not(.has-toc))
       :is(#tali-main, #tali-root, #tali-main > article) > .column-margin {
       grid-column: note; margin: 0 0 var(--tali-u); padding-left: 0; border-left: 0; }
   }
@@ -631,10 +628,10 @@
      that should have none, on every narrow screen.
 
      The side gutters are the grid's own `minmax(1rem, 1fr)` and NOT the containers'
-     padding. That is a fix, not tidiness: `.tali-site-main`/`.tali-book-main` are
-     `border-box` with `2rem 1rem` INSIDE `max-width: var(--tali-measure)`, so a site page
-     rendered 63.7 characters where a single document rendered 67.0 — one token, two
-     measures. One gutter, one measure, all three modes.
+     padding. That is a fix, not tidiness: `.tali-site-main` was `border-box` with
+     `2rem 1rem` INSIDE `max-width: var(--tali-measure)`, so a site page rendered 63.7
+     characters where a single document rendered 67.0 — one token, two measures. One
+     gutter, one measure, both modes.
 
      `::: {.column-page}` is the author's opt-in to the wider band. There is no full-bleed
      class any more: the one that existed needed `100vw`, a scrollbar-width correction and
@@ -649,9 +646,7 @@
      then never engages while the float that fills it does — measured, on a page that grew
      328px of horizontal overflow with the note track still reporting 0px. Declared here,
      the substitution happens on an element that has already inherited the engaged values. */
-  /* A book's chapter pager joins the grid too: it follows <main> as a sibling, so without
-     the track list it spans the whole window and its links land at the window's edges. */
-  #tali-main, #tali-root, #tali-main > article, .tali-book-postnav {
+  #tali-main, #tali-root, #tali-main > article {
     --tali-prose-cols:
       minmax(1rem, 1fr)
       [bleed-start] minmax(0, var(--tali-side-l))
@@ -661,7 +656,7 @@
       minmax(0, var(--tali-side-r)) [bleed-end]
       minmax(1rem, 1fr);
     display: grid; grid-template-columns: var(--tali-prose-cols); }
-  :is(#tali-main, #tali-root, #tali-main > article, .tali-book-postnav) > * { grid-column: text; }
+  :is(#tali-main, #tali-root, #tali-main > article) > * { grid-column: text; }
   /* A dated post wraps its blocks in an `<article>` landmark, so the grid must reach one
      level deeper. It spans the whole track set and REPEATS the track list rather than using
      `subgrid`: its width equals the parent's content box, so identical tracks compute
@@ -922,7 +917,7 @@
   #TOC > ul { padding-left: 0; }
   /* Collapse subsection lists; the scrollspy expands only the active section's
      branch (tali-toc-expanded on its <li> + ancestors), like a toc-expand behavior,
-     so a long book/document shows top-level entries plus the current section. */
+     so a long document shows top-level entries plus the current section. */
   #TOC ul ul { display: none; }
   #TOC li.tali-toc-expanded > ul { display: block; }
   /* the transparent left border reserves the accent rail's space, so toggling the
@@ -976,8 +971,8 @@
     [data-block-id].tali-hl-flash { animation-duration: .7s !important; }
   }
   /* Cross-document view transitions: a crossfade on same-origin navigation, so moving
-     between the pages of a site or the chapters of a book reads as one document instead
-     of a white flash between two.
+     between the pages of a site reads as one document instead of a white flash between
+     two.
 
      Promoted here from the blog's own `custom.css` (2026-07-11 audit,
      `#custom-css-mostly-dead`: "the live rules duplicate base.css or belong in it").
@@ -1051,10 +1046,9 @@
       --tali-bg: #fff; --tali-fg: #111; --tali-muted: #555; --tali-border: #ccc;
       --tali-code-bg: #f5f5f5; --tali-link: var(--tali-fg); --tali-accent: var(--tali-fg);
     }
-    /* The site navbar, the book's top bar and a post's "back to listing" link are chrome:
-       on paper their menu, search and chapter buttons are dead controls and their links
-       dead words. */
-    #tali-controls, #tali-diagnostics, .tali-copy, .tali-site-nav, .tali-book-topbar,
+    /* The site navbar and a post's "back to listing" link are chrome: on paper the menu
+       button is a dead control and their links dead words. */
+    #tali-controls, #tali-diagnostics, .tali-copy, .tali-site-nav,
     .tali-listing-backnav { display: none !important; }
     /* A diagram rendered in the dark theme keeps its baked-in colours on paper, since
        mermaid cannot re-render in the print job's time; invert it back to light. */

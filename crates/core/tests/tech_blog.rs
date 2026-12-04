@@ -24,7 +24,7 @@ fn render_post(rel: &str) -> String {
     let path = corpus_dir().join(rel);
     let base = path.parent().unwrap();
     let src = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-    render_document_scoped_with_site(&src, base, None, None).body_html()
+    render_document_scoped_with_site(&src, base, None).body_html()
 }
 
 /// Shortcode / fenced-div / cell-option / attribute markers that must never
@@ -213,7 +213,7 @@ fn js_cells_render_as_live_placeholders() {
 fn js_page_ships_libs_when_cells_present() {
     let dir = corpus_dir().join("tech-blog/posts/fourier-transform");
     let src = std::fs::read_to_string(dir.join("index.tmd")).unwrap();
-    let doc = taliesin_core::render_document_scoped_with_site(&src, &dir, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(&src, &dir, None);
     let page = taliesin_core::render_doc_to_page(
         &doc,
         "post",

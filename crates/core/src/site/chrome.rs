@@ -1,5 +1,5 @@
-//! Site chrome: the navbar, footer, back-to-listing link, and book sidebar +
-//! within-chapter nav HTML, plus the bundled social-icon glyphs. Split out of
+//! Site chrome: the navbar, footer and back-to-listing link HTML, plus the bundled
+//! social-icon glyphs. Split out of
 //! mod.rs; `page_chrome()` there calls these per page (`use super::*` reaches
 //! Page/NavItem + the link helpers).
 
@@ -52,30 +52,9 @@ use super::*;
 /// was a layout shift of 0.23 on a 390px phone (2026-11-13). So the script marks `<html>`
 /// with `tali-nav-wired` as soon as it runs, which is before `#TOC` is parsed, and
 /// site.css keeps the stacked block out of the flow under that mark. The mark means
-/// "this script will place the TOC", so a page with no navbar (a book, a standalone
-/// document) or with JS off never gets it, and its stacked block stays.
+/// "this script will place the TOC", so a page with no navbar (a standalone document) or
+/// with JS off never gets it, and its stacked block stays.
 const NAV_TOGGLE_SCRIPT: &str = "<script>(function(){var b=document.getElementById('tali-nav-toggle'),m=document.getElementById('tali-nav-links');if(!b||!m||b.dataset.navWired)return;b.dataset.navWired='1';document.documentElement.classList.add('tali-nav-wired');function set(o){b.setAttribute('aria-expanded',o?'true':'false');m.classList.toggle('tali-nav-open',o);}b.addEventListener('click',function(){set(b.getAttribute('aria-expanded')!=='true');});m.addEventListener('click',function(e){if(e.target.closest('a'))set(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.getAttribute('aria-expanded')==='true'){set(false);b.focus();}});var q=window.matchMedia('(max-width: 60rem)');function toc(){var t=document.getElementById('TOC');if(!t)return;var home=t.parentNode,after=t.nextSibling,lab=document.createElement('p');lab.className='tali-nav-toc-label';lab.textContent='On this page';function place(){if(q.matches===(t.parentNode===m))return;if(q.matches){m.appendChild(lab);m.appendChild(t);}else{if(lab.parentNode)lab.parentNode.removeChild(lab);home.insertBefore(t,after);}document.documentElement.classList.toggle('tali-toc-in-nav',q.matches);}place();q.addEventListener('change',place);}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',toc);}else{toc();}})();</script>";
-
-/// Same shape as [`NAV_TOGGLE_SCRIPT`], for the BOOK chapter drawer. A book is laid out
-/// as one centred reading column (the same measure as a blog post); the chapter list is
-/// not a permanent rail but an off-canvas drawer summoned from the topbar's "Chapters"
-/// button at every width. This wires that button: toggle `aria-expanded` + reveal the
-/// `#tali-book-drawer` overlay (which starts `hidden`), move focus into it on open, and
-/// close it on Escape, on a backdrop / close-button click (`[data-tali-drawer-close]`), or
-/// after a chapter link is followed (restoring focus to the opener). `data-drawer-wired`
-/// keeps it idempotent across hot-reload re-injects.
-///
-/// It also **locks page scroll** while open (MOB-5). On a phone the panel covers 93% of the
-/// viewport over a backdrop, and without the lock a swipe meant for the chapter list scrolled
-/// the article underneath it (measured: 328px), so dismissing the drawer returned the reader
-/// somewhere they never chose. `overflow: hidden` on the root element is the lock; the panel's
-/// own `overscroll-behavior: contain` (site.css) stops a scroll *inside* the list from
-/// chaining out at either end. Restoring to `''` hands the value back to the stylesheet
-/// rather than freezing whatever was inline.
-///
-/// *Not verified on real WebKit* — iOS Safari is known to honour a root `overflow: hidden`
-/// less completely than Chromium, and the 2026-07-26 round was Chromium emulation only.
-const BOOK_DRAWER_SCRIPT: &str = "<script>(function(){var b=document.getElementById('tali-book-drawer-btn'),d=document.getElementById('tali-book-drawer');if(!b||!d||b.dataset.drawerWired)return;b.dataset.drawerWired='1';var panel=d.querySelector('.tali-book-drawer-panel')||d,release=null;function set(o){d.hidden=!o;b.setAttribute('aria-expanded',o?'true':'false');document.documentElement.style.overflow=o?'hidden':'';if(o){var f=d.querySelector('.tali-book-chapter[aria-current]')||d.querySelector('.tali-book-chapter,a,button');if(window.taliFocusTrap){release=window.taliFocusTrap(panel,f);}else if(f){f.focus();}}else if(release){release();release=null;}else{b.focus();}}b.addEventListener('click',function(){set(d.hidden);});d.addEventListener('click',function(e){if(e.target.closest('[data-tali-drawer-close]')||e.target.closest('a'))set(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!d.hidden)set(false);});})();</script>";
 
 /// Resolve a `_site.yml` asset path (`logo:` and `favicon:`) for a page whose depth prefix
 /// is `up`. A project-relative path gets the `../` climb back to the site root; a
@@ -97,8 +76,8 @@ pub(super) fn site_asset_href(src: &str, up: &str) -> String {
 }
 
 impl Site {
-    /// The content of a brand link (`.tali-nav-brand` on a website, `.tali-book-brand` in
-    /// both book slots): the configured `logo:` as an `<img>`, else the escaped brand text.
+    /// The content of the brand link (`.tali-nav-brand`): the configured `logo:` as an
+    /// `<img>`, else the escaped brand text.
     ///
     /// **One image slot, no knobs.** The logo *replaces* the wordmark rather than sitting
     /// beside it — a logo file almost always already carries the name, and "both" would
@@ -254,14 +233,7 @@ impl Site {
             .map(|(_, path, _)| path)
             .collect();
 
-        // A book renders no navbar (`page_chrome`), so no page carries a `nav:` link.
-        let nav = self
-            .config
-            .nav
-            .left
-            .iter()
-            .chain(&self.config.nav.right)
-            .filter(|_| !self.is_book());
+        let nav = self.config.nav.left.iter().chain(&self.config.nav.right);
         let footer = self
             .config
             .footer
@@ -423,37 +395,9 @@ impl Site {
 }
 
 impl Site {
-    /// The book's brand link, for both slots that carry one (the sticky topbar and the
-    /// drawer's head). Empty when the book is unbranded — no `title:` and no `logo:` —
-    /// because a bare "Home" wordmark where a book's name belongs is noise, unlike a
-    /// website navbar, which is a row of links that needs an anchored left edge.
-    ///
-    /// **A `logo:` alone is enough.** The gate used to be `title:` only, which predates
-    /// `logo:`: a book that configured a logo and no title emitted no brand at all, though
-    /// the logo *is* the brand and a missing title costs only the accessible label — which
-    /// `brand_content` already falls back to "Home" for. One helper rather than two copies,
-    /// since the slot is emitted twice and fixing one is exactly the shape of the bug
-    /// `book_brand_renders_the_logo_in_both_the_topbar_and_the_drawer_head` pins against.
-    fn book_brand_html(&self, title: Option<&String>, up: &str) -> String {
-        let has_logo = self
-            .config
-            .logo
-            .as_deref()
-            .is_some_and(|l| !l.trim().is_empty());
-        if title.is_none() && !has_logo {
-            return String::new();
-        }
-        format!(
-            "<a class=\"tali-book-brand\" href=\"{}\">{}</a>",
-            page_href(up, &self.book_home_url()),
-            self.brand_content(title.map(String::as_str).unwrap_or(""), up)
-        )
-    }
-
     /// Where the site brand points: the website's home page.
     ///
-    /// The website twin of [`Self::book_home_url`], and the same hazard. A directory-walked
-    /// website has no required entry file — `corpus/debug/` is four pages named
+    /// A directory-walked website has no required entry file — `corpus/debug/` is four pages named
     /// `sorting`/`leetcode`/`dp`/`custom-view` and nothing else — so a hardcoded
     /// `index.html` was a dead brand link on every page of it. Prefer a real `index.html`
     /// (every other site in the repo has one, and keeps exactly its old behaviour),
@@ -466,174 +410,6 @@ impl Site {
             .first()
             .map(|p| p.url.clone())
             .unwrap_or_else(|| "index.html".to_string())
-    }
-
-    /// Where the book brand points: the book's home page.
-    ///
-    /// **Not always `index.html`.** `chapters:` is an ordered list of files the author
-    /// names, and nothing requires the first to be `index.tmd`; a book that starts with
-    /// `alpha.tmd` builds no `index.html` at all, so a hardcoded `index.html` was a dead
-    /// link in both brand slots on every page of it (measured on `corpus/theorem-book/`).
-    /// Prefer a real index chapter when one exists — that keeps every book that already
-    /// starts with `index.tmd` exactly as it was — and otherwise fall back to the first
-    /// chapter, which IS the book's front door when there is no index.
-    fn book_home_url(&self) -> String {
-        let Some(book) = &self.book else {
-            return "index.html".to_string();
-        };
-        let chapters = book.chapters();
-        if chapters.iter().any(|c| c.url == "index.html") {
-            return "index.html".to_string();
-        }
-        chapters
-            .first()
-            .map(|c| c.url.clone())
-            .unwrap_or_else(|| "index.html".to_string())
-    }
-
-    /// The book chrome: a slim sticky topbar (a "Chapters" drawer launcher and the title
-    /// linking home) followed by the chapter
-    /// list inside an off-canvas drawer. A book reads as one centred column, so the chapter
-    /// list is summoned, not a permanent rail. (Returned together from one method because
-    /// the page assembler threads a single `book_chrome` string; the topbar is `.tali-book-
-    /// topbar`, never the website `.tali-site-nav`.)
-    pub(super) fn sidebar_html(&self, current: &Page, depth: usize) -> String {
-        let Some(book) = &self.book else {
-            return String::new();
-        };
-        let up = "../".repeat(depth);
-        let mut s = String::new();
-        // --- slim sticky topbar: Chapters launcher · brand ---
-        s.push_str(
-            "<header class=\"tali-book-topbar\" data-tali-src=\"_site.yml\">\
-             <div class=\"tali-book-topbar-inner\">",
-        );
-        s.push_str(
-            "<button type=\"button\" class=\"tali-book-drawer-btn\" id=\"tali-book-drawer-btn\" \
-             aria-label=\"Chapters\" aria-haspopup=\"dialog\" aria-expanded=\"false\" \
-             aria-controls=\"tali-book-drawer\">\
-             <svg width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='currentColor' \
-             stroke-width='1.6' stroke-linecap='round' aria-hidden='true'>\
-             <path d='M2 4h12M2 8h12M2 12h12'/></svg><span>Chapters</span></button>",
-        );
-        s.push_str(&self.book_brand_html(book.title.as_ref(), &up));
-        s.push_str("<span class=\"tali-nav-spacer\"></span>");
-        s.push_str("</div></header>");
-        // --- the chapter drawer: an off-canvas overlay summoned from the topbar ---
-        s.push_str(
-            "<div class=\"tali-book-drawer\" id=\"tali-book-drawer\" hidden>\
-             <div class=\"tali-book-drawer-backdrop\" data-tali-drawer-close></div>\
-             <div class=\"tali-book-drawer-panel\" role=\"dialog\" aria-label=\"Chapters\">",
-        );
-        // The `tali-book-sidebar` nav (kept for the chapter list + its aria-label) now lives
-        // inside the drawer panel rather than a left rail.
-        s.push_str(
-            "<nav class=\"tali-book-sidebar\" data-tali-src=\"_site.yml\" \
-             aria-label=\"Chapters\">",
-        );
-        s.push_str("<div class=\"tali-book-sidebar-head\">");
-        s.push_str(&self.book_brand_html(book.title.as_ref(), &up));
-        s.push_str(
-            "<button type=\"button\" class=\"tali-book-drawer-close\" data-tali-drawer-close \
-             aria-label=\"Close chapters\">\u{2715}</button>",
-        );
-        s.push_str("</div>");
-        s.push_str("<ul class=\"tali-book-chapters\" id=\"tali-book-chapters\">");
-        for e in &book.entries {
-            if let Some(part) = &e.part {
-                // A nested part is indented rather than flattened into its parent, so the
-                // drawer shows the structure the author actually declared.
-                let nested = if e.depth > 0 {
-                    " tali-book-part-nested"
-                } else {
-                    ""
-                };
-                s.push_str(&format!(
-                    "<li class=\"tali-book-part{nested}\">{}</li>",
-                    esc(part)
-                ));
-                continue;
-            }
-            let active = e.rel == current.rel;
-            let cls = if active {
-                "tali-book-chapter tali-book-active"
-            } else {
-                "tali-book-chapter"
-            };
-            let aria = if active { " aria-current=\"page\"" } else { "" };
-            let num = e
-                .number
-                .map(|n| format!("<span class=\"tali-chap-num\">{n}</span> "))
-                .unwrap_or_default();
-            // A draft chapter (preview only — a built book never contains one) is marked
-            // in the drawer so it reads as unpublished.
-            let draft_tag = if e.draft {
-                " <span class=\"tali-draft-badge\">Draft</span>"
-            } else {
-                ""
-            };
-            // The per-chapter word count went on 2026-08-15 with spec §9's cut #12, and the
-            // whole chain went with it: the label, the `Chapter::words` field, and the
-            // include-expanding `word_count` pass this ran over every chapter at discovery.
-            s.push_str(&format!(
-                "<li><a class=\"{cls}\" href=\"{}\"{aria}>{num}{}{draft_tag}</a></li>",
-                page_href(&up, &e.url),
-                esc(&e.title)
-            ));
-        }
-        s.push_str("</ul>");
-        s.push_str("</nav></div></div>");
-        // Wire the Chapters drawer (keyboard + SR operable; idempotent on hot reload).
-        s.push_str(BOOK_DRAWER_SCRIPT);
-        s
-    }
-
-    /// Bottom-of-chapter prev/next navigation between book chapters.
-    pub(super) fn book_nav_html(&self, current: &Page, depth: usize) -> String {
-        let Some(book) = &self.book else {
-            return String::new();
-        };
-        let chapters = book.chapters();
-        let Some(idx) = chapters.iter().position(|c| c.rel == current.rel) else {
-            return String::new();
-        };
-        let up = "../".repeat(depth);
-        let label = |e: &BookEntry| match e.number {
-            Some(n) => format!("{n}  {}", esc(&e.title)),
-            None => esc(&e.title),
-        };
-        let prev = idx.checked_sub(1).and_then(|i| chapters.get(i)).copied();
-        let next = chapters.get(idx + 1).copied();
-        if prev.is_none() && next.is_none() {
-            return String::new();
-        }
-        let left = prev
-            .map(|p| {
-                format!(
-                    "<a class=\"tali-book-prev\" href=\"{}\">\
-                     <span class=\"tali-back-glyph\">\u{2190}</span> {}</a>",
-                    page_href(&up, &p.url),
-                    label(p)
-                )
-            })
-            .unwrap_or_default();
-        let right = next
-            .map(|n| {
-                format!(
-                    "<a class=\"tali-book-next\" href=\"{}\">{} \
-                     <span class=\"tali-fwd-glyph\">\u{2192}</span></a>",
-                    page_href(&up, &n.url),
-                    label(n)
-                )
-            })
-            .unwrap_or_default();
-        // The inner row is what sits in the reading grid's text track (site.css), so the
-        // two links line up with the text's edges rather than the window's.
-        format!(
-            "<nav class=\"tali-postnav tali-book-postnav\" aria-label=\"Pagination\">\
-             <div class=\"tali-book-pager\">{left}\
-             <span class=\"tali-nav-spacer\"></span>{right}</div></nav>"
-        )
     }
 
     /// The "back to listing" link a website page opens with: returns to the single
@@ -867,7 +643,7 @@ mod tests {
     /// A page's href is built from its file name, which can hold URL syntax: `#` starts a
     /// fragment, `?` a query, `%` an escape and a space ends nothing but is no URL byte. So
     /// each is percent-encoded wherever a link is built from a file name (the brand, a
-    /// listing card, the back link, a cross-page reference, the book drawer and pager), or
+    /// listing card, the back link, a cross-page reference), or
     /// `posts/p#1.html` links to `posts/p` with a
     /// fragment `1.html` and the reader gets a 404.
     #[test]
@@ -915,83 +691,6 @@ mod tests {
             "back link: {links:?}"
         );
 
-        let book = write_site(
-            "href-encode-book",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - 'i#x.tmd'\n  - 'c 1.tmd'\n",
-                ),
-                ("i#x.tmd", "---\ntitle: Intro\n---\n\nx\n"),
-                ("c 1.tmd", "---\ntitle: One\n---\n\ny\n"),
-            ],
-        );
-        let site = Site::discover(&book);
-        let first = site.render_page("i#x.tmd").expect("the first chapter");
-        let (links, _) = links_and_handlers(&first);
-        assert!(
-            links.iter().filter(|l| *l == "c%201.html").count() >= 2,
-            "the drawer entry and the pager: {links:?}"
-        );
-        assert!(
-            links.iter().any(|l| l == "i%23x.html"),
-            "the book brand: {links:?}"
-        );
-        let second = site.render_page("c 1.tmd").expect("the second chapter");
-        let (links, _) = links_and_handlers(&second);
-        assert!(
-            links.iter().any(|l| l == "i%23x.html"),
-            "the pager: {links:?}"
-        );
-
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&book);
-    }
-
-    /// The book chrome: chapter links, the pager and the book brand carry file names too.
-    #[test]
-    fn book_chrome_escapes_chapter_file_names() {
-        let root = write_site(
-            "book-escape",
-            &[
-                (
-                    "_site.yml",
-                    "title: B\nchapters:\n  - 'i\"x.tmd'\n  - 'c\"1&.tmd'\n",
-                ),
-                ("i\"x.tmd", "---\ntitle: Intro\n---\n\nx\n"),
-                ("c\"1&.tmd", "---\ntitle: One\n---\n\ny\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let html = site.render_page("i\"x.tmd").expect("the first chapter");
-        let (links, handler) = links_and_handlers(&html);
-        assert!(handler.is_empty(), "an event handler: {handler:?}");
-        assert!(
-            links.iter().filter(|l| *l == "c%221&.html").count() >= 2,
-            "the drawer entry and the pager: {links:?}"
-        );
-        // Both brand slots (topbar and drawer head), read off the brand element itself.
-        let brands: Vec<String> = crate::render::tags(&html)
-            .filter(|t| crate::render::attr_value(t, "class").as_deref() == Some("tali-book-brand"))
-            .map(|t| {
-                crate::render::attr_value(&t, "href")
-                    .unwrap_or_default()
-                    .into_owned()
-            })
-            .collect();
-        assert!(
-            !brands.is_empty() && brands.iter().all(|h| h == "i%22x.html"),
-            "the brand: {brands:?}"
-        );
-        // The pager's other half, on the second chapter.
-        let second = site.render_page("c\"1&.tmd").expect("the second chapter");
-        let (links, handler) = links_and_handlers(&second);
-        assert!(handler.is_empty(), "an event handler: {handler:?}");
-        let prev = crate::render::tags(&second)
-            .find(|t| crate::render::attr_value(t, "class").as_deref() == Some("tali-book-prev"))
-            .and_then(|t| crate::render::attr_value(&t, "href").map(|h| h.into_owned()));
-        assert_eq!(prev.as_deref(), Some("i%22x.html"), "{links:?}");
-
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1037,12 +736,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // --- `logo:` — the brand image, on all three brand slots (item 74) -----------------
+    // --- `logo:` — the brand image (item 74) ---------------------------------------------
     //
-    // The website navbar and the book topbar/drawer were text-only, so a branded book or
-    // site was impossible. `logo:` reaches all three brand slots, and the brand link is
-    // the only place it lands: one image slot, no size/position sub-keys
-    // (`.tali-brand-logo` in site.css owns the sizing).
+    // The website navbar was text-only, so a branded site was impossible. `logo:` reaches
+    // the brand link, and that is the only place it lands: one image slot, no size/position
+    // sub-keys (`.tali-brand-logo` in site.css owns the sizing).
     //
     // Needle the WHOLE `<a …><img …></a>` construct in these, never a bare `logo`
     // substring: every page inlines the entire CSS + JS payload, so a loose `contains`
@@ -1095,70 +793,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn book_brand_renders_the_logo_in_both_the_topbar_and_the_drawer_head() {
-        // `.tali-book-brand` is emitted TWICE (the sticky topbar and the drawer's head).
-        // Fixing one and leaving the other is the shape of the bug this pins against.
-        let root = write_site(
-            "bookbrandlogo",
-            &[
-                (
-                    "_site.yml",
-                    "title: Field Manual\nlogo: brand.svg\nchapters:\n  - index.tmd\n  - two.tmd\n",
-                ),
-                ("index.tmd", "---\ntitle: One\n---\n\nx\n"),
-                ("two.tmd", "---\ntitle: Two\n---\n\ny\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let html = site.render_page("index.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        let brand = "<a class=\"tali-book-brand\" href=\"index.html\">\
-                     <img class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"Field Manual\" /></a>";
-        assert_eq!(
-            html.matches(brand).count(),
-            2,
-            "both book brand slots (topbar + drawer head) must carry the logo:\n{html}"
-        );
-    }
-
-    /// The book brand links to the book's HOME, and a book's home is not always
-    /// `index.html`. `chapters:` is an ordered list of files the author names, and nothing
-    /// requires the first to be `index.tmd` — `corpus/theorem-book/` declares `alpha.tmd`
-    /// then `beta.tmd`, so its build emitted no `index.html` at all and the title in the
-    /// topbar (and the drawer head, both slots) was a dead link on every page. Every other
-    /// book in the repo happened to start with `index.tmd`, which is why it survived: the
-    /// bug needs a book that simply named its chapters something else.
-    #[test]
-    fn the_book_brand_links_to_the_first_chapter_when_there_is_no_index() {
-        let root = write_site(
-            "booknoindex",
-            &[
-                (
-                    "_site.yml",
-                    "title: Counters\nchapters:\n  - alpha.tmd\n  - beta.tmd\n",
-                ),
-                ("alpha.tmd", "---\ntitle: Alpha\n---\n\nx\n"),
-                ("beta.tmd", "---\ntitle: Beta\n---\n\ny\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let beta = site.render_page("beta.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-
-        assert!(
-            !beta.contains("<a class=\"tali-book-brand\" href=\"index.html\">"),
-            "no chapter emits index.html, so the brand must not point at it:\n{beta}"
-        );
-        assert_eq!(
-            beta.matches("<a class=\"tali-book-brand\" href=\"alpha.html\">")
-                .count(),
-            2,
-            "both brand slots point at the first chapter, the book's actual home:\n{beta}"
-        );
-    }
-
-    /// The website twin: a directory-walked site has no required entry file, so a site
+    /// A directory-walked site has no required entry file, so a site
     /// whose pages are simply named something else got a dead brand link on every page.
     /// `corpus/debug/` is exactly that (`sorting`/`leetcode`/`dp`/`custom-view`, no
     /// `index.tmd`) and every one of its four pages linked "home" to a 404.
@@ -1182,32 +817,6 @@ mod tests {
         assert!(
             beta.contains("<a class=\"tali-nav-brand\" href=\"alpha.html\">"),
             "the brand points at the first page, the site's actual home:\n{beta}"
-        );
-    }
-
-    /// The other half: a book that DOES start with `index.tmd` keeps linking there, so the
-    /// fix above is a fallback rather than a behaviour change for every existing book.
-    #[test]
-    fn the_book_brand_still_prefers_a_real_index_chapter() {
-        let root = write_site(
-            "bookwithindex",
-            &[
-                (
-                    "_site.yml",
-                    "title: Manual\nchapters:\n  - index.tmd\n  - two.tmd\n",
-                ),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-                ("two.tmd", "---\ntitle: Two\n---\n\ny\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let two = site.render_page("two.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(
-            two.matches("<a class=\"tali-book-brand\" href=\"index.html\">")
-                .count(),
-            2,
-            "an index chapter stays the home:\n{two}"
         );
     }
 
@@ -1240,56 +849,6 @@ mod tests {
         assert_eq!(
             site_asset_href("//cdn.example/b.svg", "../"),
             "//cdn.example/b.svg"
-        );
-    }
-
-    #[test]
-    fn a_titleless_book_with_a_logo_still_brands_on_the_logo_alone() {
-        // Item 77 residual: both `.tali-book-brand` slots were gated on `book.title`, a
-        // gate that predates `logo:` — so a book that configured a logo and no title got
-        // no brand link at all, while a website in the same shape brands fine (its brand
-        // always renders, falling back to "Home"). The logo IS the brand; a missing title
-        // only costs the *label*, which is what the "Home" fallback is for.
-        let root = write_site(
-            "booklogonotitle",
-            &[
-                ("_site.yml", "logo: brand.svg\nchapters:\n  - index.tmd\n"),
-                ("index.tmd", "---\ntitle: One\n---\n\nx\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let html = site.render_page("index.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        let brand = "<a class=\"tali-book-brand\" href=\"index.html\">\
-                     <img class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"Home\" /></a>";
-        assert_eq!(
-            html.matches(brand).count(),
-            2,
-            "both book brand slots must render the logo without a title:\n{html}"
-        );
-    }
-
-    #[test]
-    fn a_book_with_neither_title_nor_logo_emits_no_brand_link() {
-        // The negative control, and a deliberate non-change: a bare "Home" wordmark where
-        // a book's name belongs is noise, so an unbranded book still shows nothing. Without
-        // this, the fix above passes on a topbar that brands unconditionally.
-        let root = write_site(
-            "booknobrand",
-            &[
-                ("_site.yml", "chapters:\n  - index.tmd\n"),
-                ("index.tmd", "---\ntitle: One\n---\n\nx\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let html = site.render_page("index.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        // The full opening tag, not the bare class: `site.css` ships `.tali-book-brand`
-        // rules and the page inlines the whole stylesheet, so the short needle matches on
-        // a page that renders no brand at all.
-        assert!(
-            !html.contains("<a class=\"tali-book-brand\""),
-            "an unbranded book must emit no brand link:\n{html}"
         );
     }
 
@@ -1356,72 +915,6 @@ mod tests {
         assert!(
             !html.contains("class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"\""),
             "a meaningful brand image must never ship an empty alt:\n{html}"
-        );
-    }
-
-    // --- the chapter drawer is a modal, and must behave like one (MOB-5) --------------
-    //
-    // Re-derived from source, then measured in a browser, because most of the filed finding
-    // had already been fixed: `role="dialog"` has been on the panel since 2369d80
-    // (2026-07-07), `BOOK_DRAWER_SCRIPT` already calls `window.taliFocusTrap`, and the trap
-    // itself both SETS `aria-modal` on open and REMOVES it on release — the correct
-    // lifecycle, since a closed dialog is not modal. A static `aria-modal="true"` was tried
-    // and reverted: the trap's release stripped it, leaving it present on load and absent
-    // after the first close.
-    //
-    // The audit's "focus stays on `.tali-book-body`" was nonetheless a REAL symptom with a
-    // wrong cause: it was the per-chapter section-outline hydration re-parenting the
-    // focused chapter link (moving an element in the DOM blurs it), not the dialog markup.
-    // That outline was deleted 2026-08-04 (visual minimalism pass), taking the symptom,
-    // its fix, and this file's pin of it with it.
-
-    fn book_page_html() -> String {
-        let root = write_site(
-            "bookdrawermodal",
-            &[
-                (
-                    "_site.yml",
-                    "title: A Book\nchapters:\n  - index.tmd\n  - two.tmd\n",
-                ),
-                ("index.tmd", "---\ntitle: One\n---\n\nx\n"),
-                ("two.tmd", "---\ntitle: Two\n---\n\ny\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let html = site.render_page("index.tmd").unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        html
-    }
-
-    #[test]
-    fn book_drawer_panel_is_a_dialog_whose_modality_the_focus_trap_owns() {
-        let html = book_page_html();
-        // Needle the WHOLE tag, not a bare attribute: every page inlines the entire CSS + JS
-        // payload, so a substring is satisfied by a script that merely mentions the name.
-        assert!(
-            html.contains(
-                "<div class=\"tali-book-drawer-panel\" role=\"dialog\" aria-label=\"Chapters\">"
-            ),
-            "drawer panel is not a named role=dialog:\n{html}"
-        );
-        // Modality is the trap's job, so the script must actually hand it the PANEL (handing
-        // it the outer container would trap against the backdrop and mark the wrong node).
-        assert!(
-            BOOK_DRAWER_SCRIPT.contains("release=window.taliFocusTrap(panel,f)"),
-            "the drawer must route through taliFocusTrap, which is what supplies aria-modal \
-             and the Tab confinement:\n{BOOK_DRAWER_SCRIPT}"
-        );
-    }
-
-    #[test]
-    fn book_drawer_locks_page_scroll_while_it_is_open() {
-        // Measured on a 390x844 phone: with the drawer open, `scrollBy(0, 400)` moved the
-        // article behind it by 328px, so a swipe meant for the chapter list moved the
-        // chapter and dismissing returned the reader somewhere they did not choose.
-        let js = BOOK_DRAWER_SCRIPT;
-        assert!(
-            js.contains("documentElement.style.overflow=o?'hidden':''"),
-            "the drawer sets no scroll lock, so the page scrolls behind it:\n{js}"
         );
     }
 
@@ -1646,41 +1139,6 @@ mod tests {
             ws.iter().all(|w| w.file.as_deref() == Some("_site.yml")),
             "located to the file the author must edit: {ws:?}"
         );
-    }
-
-    /// A book has no navbar (its topbar and Chapters drawer replace it), so no page carries
-    /// a `nav:` link and none can be broken: reporting one failed the gate over a link that
-    /// ships nowhere (audit 2026-09-24, leads `chrome.rs:234`). The footer still ships on
-    /// every chapter, so its links are still judged.
-    #[test]
-    fn a_book_judges_its_footer_links_but_not_a_nav_it_never_renders() {
-        let root = write_site(
-            "chromelinks-book",
-            &[
-                (
-                    "_site.yml",
-                    "title: Book\nnav:\n  left:\n    - { text: Gone, href: nothere.html }\n\
-                     footer:\n  right:\n    - { text: Nope, href: nope.tmd }\n\
-                     chapters:\n  - index.tmd\n",
-                ),
-                ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
-            ],
-        );
-        let site = Site::discover(&root);
-        let ws = site.validate_chrome_links();
-        let _ = std::fs::remove_dir_all(&root);
-        let joined = ws
-            .iter()
-            .map(|w| w.message.clone())
-            .collect::<Vec<_>>()
-            .join(" | ");
-        assert!(site.is_book());
-        assert!(
-            !joined.contains("nothere.html"),
-            "no nav in a book: {joined}"
-        );
-        assert!(joined.contains("nope.tmd"), "the footer ships: {joined}");
-        assert_eq!(ws.len(), 1, "{joined}");
     }
 
     /// The three ways a chrome href is legitimately not a page. Each of these shipped in a

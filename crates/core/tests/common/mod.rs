@@ -47,7 +47,6 @@ impl RenderPage for taliesin_core::Site {
         let doc = taliesin_core::render_document_scoped_with_site(
             &src,
             base,
-            self.chapter_for(page),
             Some(&self.render_defaults()),
         );
         Some(self.finish_page(page, doc).0)

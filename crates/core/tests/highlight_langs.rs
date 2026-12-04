@@ -11,8 +11,7 @@ use std::fs;
 fn doc_html() -> String {
     let path = corpus_dir().join("highlight.tmd");
     let src = fs::read_to_string(&path).unwrap();
-    let doc =
-        taliesin_core::render_document_scoped_with_site(&src, path.parent().unwrap(), None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(&src, path.parent().unwrap(), None);
     doc.blocks.iter().map(|b| b.html.as_str()).collect()
 }
 
@@ -34,7 +33,7 @@ fn scope_spans(html: &str, lang: &str) -> usize {
 #[test]
 fn bundled_languages_highlight() {
     let html = doc_html();
-    for lang in ["rust", "python"] {
+    for lang in ["rust", "python", "bash", "julia", "sql"] {
         assert!(
             scope_spans(&html, lang) > 0,
             "`{lang}` emitted no scope classes"

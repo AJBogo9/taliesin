@@ -829,7 +829,7 @@ pub(crate) const CELL_REGIONS_METHOD: &str = "taliesin/cellRegions";
 ///
 /// This was `taliesin map <root> --format json`, spawned per preview, until Wave 2 cut the
 /// machine-facing verbs. The capability was never machine-facing — it is what makes
-/// "Preview" open chapter 7 instead of the book's cover — so it moved here rather than
+/// "Preview" open the page being edited instead of the home page — so it moved here rather than
 /// going with the verb, which is the doctrine anyway: editor intelligence lives in the LSP.
 pub(crate) const SITE_MAP_METHOD: &str = "taliesin/siteMap";
 
@@ -884,7 +884,7 @@ fn resolve_hover(
                 Some(number) => markup(format!("**{label} {number}** — `@{id}`"), start, end),
                 // Defined on another page. The *number* belongs to that page's render, which
                 // this kernel-free path does not have, so name the page instead of answering
-                // nothing: "which chapter is this in" is the question a cross-page hover is
+                // nothing: "which page is this on" is the question a cross-page hover is
                 // actually asked.
                 None => {
                     let here = uri.to_file_path().ok()?;

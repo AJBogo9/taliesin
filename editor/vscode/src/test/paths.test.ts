@@ -130,8 +130,8 @@ test("projectRootFor walks up to the nearest _site.yml and never to .git", () =>
   assert.strictEqual(projectRootFor("/post.tmd", exists), null);
 });
 
-// Item 150 §2. The `.tmd`→`.html` mapping is Rust's: book chapter numbering, `index`
-// handling and output-dir conventions all live there, and a second implementation in TS is
+// Item 150 §2. The `.tmd`→`.html` mapping is Rust's: `index` handling and output-dir
+// conventions live there, and a second implementation in TS is
 // exactly what the LSP rewrite existed to delete. So the companion asks the server
 // (`taliesin/siteMap`, which was `taliesin map --format json` until Wave 2 cut the verb) and
 // looks its own document up in the answer.

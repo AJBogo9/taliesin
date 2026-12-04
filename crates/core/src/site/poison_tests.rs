@@ -77,9 +77,6 @@ fn site_value(key: &str, p: &str) -> Option<String> {
             "\n  right:\n    - text: Feed\n      href: {}",
             yq(&format!("https://ex.com/f{p}"))
         ),
-        // `chapters:` turns the project into a book; the book chrome's file-name hrefs are
-        // pinned by `book_chrome_escapes_chapter_file_names`.
-        "chapters" => return None,
         // An interpreter path, never emitted.
         "python" => return None,
         _ => yq(&format!("{key} {p}")),
@@ -208,8 +205,8 @@ fn the_poison_fixture_covers_every_known_key() {
         .collect();
     assert_eq!(
         NATIVE_KEYS.len() - covered.len(),
-        2,
-        "only `chapters` and `python` sit out: {covered:?}"
+        1,
+        "only `python` sits out: {covered:?}"
     );
 }
 

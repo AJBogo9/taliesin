@@ -26,20 +26,11 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
      what this change affects now. After it lands, delete the two bare `::: {}` wrappers in
      tech-blog's `site/projects/taliesin/index.tmd`, which work around this today.
 
-229. **Finish the book cut** (owner ruling 2026-11-27: the author publishes only a website, the
-     blog). Search is already gone. The rest is on local branch `cut/books` (worktree
-     `../taliesin-lanes/books`), whose head is a WIP commit that does not compile: its message lists
-     what is left (`site/book.rs`, `site/chapter.rs`, the book chrome and drawer script, `tali-book`
-     CSS, the focus trap if nothing else calls it, the book paths in serve_site, build, lint, the LSP
-     and the companion, `corpus/demo-book` and `corpus/tarn` with their tests, docs, one
-     DO-NOT-REBUILD line). Merge `main` into the branch first. A website build must stay
-     byte-identical apart from `app.css`/`app.js` losing book code.
-
-230. **Comment pass** (owner approved 2026-11-27, after 229). About a third of the render pipeline
+230. **Comment pass** (owner approved 2026-11-27). About a third of the render pipeline
      is comments, many telling a decision's history ("used to X until 2026-08-15"), which git holds.
      Keep each comment's reason and any invariant it guards; drop the history. No behaviour change.
 
-231. **Split the files that hold two or three jobs** (after 229, since the cut shrinks them):
+231. **Split the files that hold two or three jobs**:
      `render/mod.rs` (orchestrator; bundled assets; HTML string toolkit), `kernel.rs` (transport;
      output buffering and HTML), `build.rs` (args; orchestration; output tree), `site/mod.rs` (link
      checks; xref refresh into `xref.rs`; listings and hero), `serve/mod.rs` (server plumbing; CLI

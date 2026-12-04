@@ -131,9 +131,9 @@ impl SiteCache {
 /// path, project-relative, POSIX) paired with `url`.
 ///
 /// The companion's only structural question about a project — *where is this document
-/// served?* — asked so the preview webview opens at the chapter the author is editing rather
-/// than at the book's cover. It must be answered here and not in TypeScript: `.tmd`→`.html`,
-/// book chapter numbering, `index` handling and the draft exclusion all live in Rust, and a
+/// served?* — asked so the preview webview opens at the page the author is editing rather
+/// than at the home page. It must be answered here and not in TypeScript: `.tmd`→`.html`,
+/// `index` handling and the draft exclusion all live in Rust, and a
 /// second implementation over there is exactly what the LSP rewrite existed to delete. This
 /// was `taliesin map --format json`, spawned once per preview, until Wave 2 cut the verb; the
 /// same registry now answers in-process off [`SiteCache`].

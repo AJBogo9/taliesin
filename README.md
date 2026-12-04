@@ -1,6 +1,6 @@
 # Taliesin
 
-Taliesin turns `.tmd` files into HTML: blog posts, papers, books and multi-page sites. A
+Taliesin turns `.tmd` files into HTML: blog posts, papers and multi-page sites. A
 `.tmd` file is Markdown with executable code cells, in the syntax Pandoc and Quarto use
 (fenced divs, attributes, citations, cross-references, `{python}` cells), plus `{js}`
 cells that run in the browser. It is a personal tool, built for one author's writing

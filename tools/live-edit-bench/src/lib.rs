@@ -64,13 +64,13 @@ pub fn measure_live_edit(
     edit: impl Fn(&str) -> String,
 ) -> LiveEditMetrics {
     let t = Instant::now();
-    let cold = render_document_scoped_with_site(src, base, None, None);
+    let cold = render_document_scoped_with_site(src, base, None);
     let cold_render_ns = t.elapsed().as_nanos();
     let full_html_bytes = cold.body_html().len();
 
     let edited = edit(src);
     let t = Instant::now();
-    let new_doc = render_document_scoped_with_site(&edited, base, None, None);
+    let new_doc = render_document_scoped_with_site(&edited, base, None);
     let render_ns = t.elapsed().as_nanos();
 
     let t = Instant::now();
@@ -219,7 +219,7 @@ pub fn e2e_markdown_report(ms: &[e2e::SaveToOp]) -> String {
     s
 }
 
-/// A deterministic word source for [`write_synthetic_book`] (xorshift), so two runs time
+/// A deterministic word source for [`write_synthetic_site`] (xorshift), so two runs time
 /// the same text.
 struct Words(u64);
 
@@ -277,16 +277,16 @@ impl Words {
     }
 }
 
-/// Write a synthetic book of `pages` pages under `root`: an unnumbered preface and
-/// `pages - 1` chapters in parts of ten, each 2 to 10 KB of prose with inline and display
-/// math, a python and a rust block, a figure, a table, cross-chapter `@sec-`/`@fig-`/`@eq-`
-/// and `@tbl-` references, and in every seventh chapter a shared partial. The shape of the
-/// books the 2026-09-24 audit measured at scale.
-pub fn write_synthetic_book(root: &Path, pages: usize) -> std::io::Result<()> {
+/// Write a synthetic site of `pages` pages under `root`: a home page and `pages - 1` pages,
+/// each 2 to 10 KB of prose with inline and display math, a python and a rust block, a
+/// figure, a table, cross-page `@sec-`/`@fig-`/`@eq-` and `@tbl-` references, and in every
+/// seventh page a shared partial. The shape of the projects the 2026-09-24 audit measured at
+/// scale.
+pub fn write_synthetic_site(root: &Path, pages: usize) -> std::io::Result<()> {
     use std::fmt::Write as _;
     let mut w = Words(0x2545_f491_4f6c_dd1d ^ pages as u64);
     let _ = std::fs::remove_dir_all(root);
-    std::fs::create_dir_all(root.join("chapters"))?;
+    std::fs::create_dir_all(root.join("pages"))?;
     std::fs::create_dir_all(root.join("_includes"))?;
     std::fs::create_dir_all(root.join("figures"))?;
     std::fs::write(
@@ -302,23 +302,13 @@ pub fn write_synthetic_book(root: &Path, pages: usize) -> std::io::Result<()> {
         );
         std::fs::write(root.join(format!("_includes/part{k}.tmd")), body)?;
     }
-    let chapters = pages.saturating_sub(1);
-    let mut site = String::from("title: \"Synthetic book\"\nchapters:\n  - index.tmd\n");
-    for first in (1..=chapters).step_by(10) {
-        let _ = writeln!(site, "  - part: \"Part {}\"\n    chapters:", first / 10 + 1);
-        for i in first..(first + 10).min(chapters + 1) {
-            let _ = writeln!(site, "      - chapters/ch{i:03}.tmd");
-        }
-    }
-    std::fs::write(root.join("_site.yml"), site)?;
-    let preface = format!(
-        "# Preface {{.unnumbered}}\n\n{}\n\nSee @sec-ch001.\n",
-        w.para(80)
-    );
-    std::fs::write(root.join("index.tmd"), preface)?;
-    for i in 1..=chapters {
+    let others = pages.saturating_sub(1);
+    std::fs::write(root.join("_site.yml"), "title: \"Synthetic site\"\n")?;
+    let home = format!("# Preface\n\n{}\n\nSee @sec-ch001.\n", w.para(80));
+    std::fs::write(root.join("index.tmd"), home)?;
+    for i in 1..=others {
         let target = 2000 + w.below(8000);
-        let [a, b, c, d] = [0; 4].map(|_| w.below(chapters) + 1);
+        let [a, b, c, d] = [0; 4].map(|_| w.below(others) + 1);
         let mut t = format!(
             "---\ntitle: \"Chapter {i}\"\ndescription: \"Synthetic chapter {i}.\"\n---\n\n\
              # Topic {i} {{#sec-ch{i:03}}}\n\n{} See @sec-ch{a:03} and @fig-ch{b:03}.\n\n\
@@ -355,7 +345,7 @@ pub fn write_synthetic_book(root: &Path, pages: usize) -> std::io::Result<()> {
             }
             s += 1;
         }
-        std::fs::write(root.join(format!("chapters/ch{i:03}.tmd")), t)?;
+        std::fs::write(root.join(format!("pages/ch{i:03}.tmd")), t)?;
     }
     Ok(())
 }

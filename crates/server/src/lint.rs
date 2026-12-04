@@ -399,42 +399,35 @@ fn static_diagnostics_but_local_assets(
     out
 }
 
-/// What rendering a page takes from its project: whether it has one, its chapter number and
-/// the project-wide defaults. Taken apart from the render so a caller that holds the site
+/// What rendering a page takes from its project: whether it has one, and the project-wide
+/// defaults. Taken apart from the render so a caller that holds the site
 /// under a lock (the preview) can release it before rendering.
 pub(crate) struct PageRender {
     project: bool,
-    chapter: Option<u32>,
     defaults: taliesin_core::render::SiteDefaults,
 }
 
 impl PageRender {
-    pub(crate) fn of(site: &taliesin_core::Site, page: &taliesin_core::site::Page) -> Self {
+    pub(crate) fn of(site: &taliesin_core::Site) -> Self {
         PageRender {
             // A project declares itself with `_site.yml`; without one the site is a lone
             // document's project of one page.
             project: site.root.join("_site.yml").is_file(),
-            chapter: site.chapter_for(page),
             defaults: site.render_defaults(),
         }
     }
 
     /// Render a page's source the way every verb renders it. A page of a project renders
-    /// through the project path: its chapter number, the project's shared
-    /// `bibliography:`, and the containment root its `_site.yml` declares. A document with
-    /// no project renders through [`taliesin_core::render_single_doc`], confined to its own
-    /// folder: the project path would infer its root from the nearest `.git` and resolve an
-    /// include the build refuses (PT-2, PP-3).
+    /// through the project path: the project's shared `bibliography:`, and the containment root its
+    /// `_site.yml` declares. A document with no project renders through
+    /// [`taliesin_core::render_single_doc`], confined to its own folder: the project path would
+    /// infer its root from the nearest `.git` and resolve an include the build refuses (PT-2,
+    /// PP-3).
     fn render(&self, src: &str, base: &Path) -> taliesin_core::RenderedDoc {
         if !self.project {
             return taliesin_core::render_single_doc(src, base);
         }
-        taliesin_core::render_document_scoped_with_site(
-            src,
-            base,
-            self.chapter,
-            Some(&self.defaults),
-        )
+        taliesin_core::render_document_scoped_with_site(src, base, Some(&self.defaults))
     }
 }
 
@@ -567,7 +560,7 @@ impl PagePass {
         self.check_local_assets(&written);
     }
 
-    /// Finish the page as its project publishes it (chapter numbering, cross-references and
+    /// Finish the page as its project publishes it (cross-references and
     /// the broken ones, `listing:`/`hero:` expansion, the table-of-contents gate) and report
     /// the render's and the finish's warnings.
     pub(crate) fn finish(&mut self, site: &taliesin_core::Site, page: &taliesin_core::site::Page) {
@@ -611,7 +604,7 @@ impl PagePass {
         label: &str,
         exec: Option<&mut crate::exec::Executor>,
     ) -> PagePass {
-        let mut pass = PagePass::begin(&PageRender::of(site, page), page, src, label);
+        let mut pass = PagePass::begin(&PageRender::of(site), page, src, label);
         if let Some(exec) = exec {
             pass.execute(exec).await;
         }
@@ -627,7 +620,7 @@ impl PagePass {
         src: String,
         label: &str,
     ) -> PagePass {
-        let mut pass = PagePass::begin(&PageRender::of(site, page), page, src, label);
+        let mut pass = PagePass::begin(&PageRender::of(site), page, src, label);
         pass.finish(site, page);
         pass
     }
@@ -732,7 +725,7 @@ fn buffer_diagnostics_standalone(
     // partial as `_refs.tmd`), so opened standalone its citations resolve against the
     // INCLUDING page's front matter: the standalone "no `bibliography:`" advice would be a
     // permanent line-1 false alarm the project gate never reports. Only that one rule is
-    // scoped out, and only for partials. A `draft: true` chapter is different on purpose:
+    // scoped out, and only for partials. A `draft: true` page is different on purpose:
     // it is a real page linted standalone, and its own front matter is where its
     // bibliography belongs, so it keeps the advice. The prefix matched here is
     // `diagnostics::citations_without_bibliography`'s one message;
@@ -775,9 +768,8 @@ fn buffer_diagnostics_standalone(
 /// Every located diagnostic in a project, page by page, in `site.pages` order.
 ///
 /// Renders each page the way the build and the preview do, with the project's own
-/// `render_defaults()` and chapter scoping, or it reports diagnostics for a document nobody
-/// ships (a page inheriting the project `bibliography:` looked uncited) and prints numbers no
-/// reader sees ("Theorem 2.3").
+/// `render_defaults()`, or it reports diagnostics for a document nobody ships (a page
+/// inheriting the project `bibliography:` looked uncited).
 fn collect_site_diagnostics(
     root: &Path,
     kernel_cells: &mut usize,
@@ -1148,7 +1140,7 @@ mod tests {
     /// cites against the INCLUDING page's front matter, so the standalone "no
     /// `bibliography:`" advice is a permanent false alarm there: the project gate lints the
     /// assembled parent and never reports it. Only that one rule is scoped out, and only for
-    /// partials. A `draft: true` chapter keeps the advice: it is a real page deliberately
+    /// partials. A `draft: true` page keeps the advice: it is a real page deliberately
     /// linted standalone, and its own front matter is where its
     /// bibliography belongs; `collect_diagnostics_surfaces_check_superset_validators` pins
     /// the advice for ordinary files.

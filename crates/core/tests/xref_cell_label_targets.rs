@@ -8,24 +8,41 @@
 //! a cross-page `@fig-` to one silently rendered a bare "Figure" pointing at a dead
 //! same-page `#fig-x`. Same-page refs resolved, which is why nothing caught it.
 //!
-//! Exercised through the real `demo-book`: `results.tmd` (chapter 3) defines
-//! `fig-stages` with a `{mermaid}` cell and refers to it itself; `summary.tmd`
-//! (chapter 4) refers to it across the page boundary.
+//! Exercised through a two-page site: `results.tmd` defines `fig-stages` with a
+//! `{mermaid}` cell and refers to it itself; `summary.tmd` refers to it across the page
+//! boundary.
 
 use taliesin_core::Site;
 
 mod common;
-use common::{RenderPage, TempProj, corpus_dir};
+use common::{RenderPage, TempProj};
+
+fn stages_site() -> TempProj {
+    let proj = TempProj::new();
+    proj.file("_site.yml", "title: \"Stages\"\n")
+        .file(
+            "results.tmd",
+            "# Results\n\n```{mermaid}\n%%| label: fig-stages\n\
+             %%| fig-cap: \"How a single run moves through the three stages.\"\n\
+             flowchart LR\n  Fit --> Check\n```\n\n@fig-stages summarises the path.\n",
+        )
+        .file(
+            "summary.tmd",
+            "# Summary\n\nThe path in @fig-stages is the short version.\n",
+        );
+    proj
+}
 
 #[test]
 fn cross_page_ref_to_a_cell_labelled_figure_resolves_to_its_page_and_number() {
-    let site = Site::discover(&corpus_dir().join("demo-book"));
+    let proj = stages_site();
+    let site = Site::discover(&proj.0);
     let summary = site.render_page("summary.tmd").expect("summary renders");
     assert!(
         summary
-            .contains(r#"<a href="results.html#fig-stages" class="tali-xref">Figure&nbsp;3.1</a>"#),
+            .contains(r#"<a href="results.html#fig-stages" class="tali-xref">Figure&nbsp;1</a>"#),
         "a cross-page @fig- to a cell-labelled figure should link to its defining page \
-         with its chapter-scoped number; got:\n{}",
+         with its number; got:\n{}",
         summary
             .lines()
             .filter(|l| l.contains("fig-stages"))
@@ -38,7 +55,8 @@ fn cross_page_ref_to_a_cell_labelled_figure_resolves_to_its_page_and_number() {
 fn a_resolved_cell_label_leaves_no_broken_xref_marker() {
     // `cite` emits `data-tali-xref` for a target it can't see on the current page; the
     // site rewrite consumes the marker. A leftover marker means the ref stayed broken.
-    let site = Site::discover(&corpus_dir().join("demo-book"));
+    let proj = stages_site();
+    let site = Site::discover(&proj.0);
     let summary = site.render_page("summary.tmd").expect("summary renders");
     assert!(
         !summary.contains(r#"data-tali-xref="fig-stages""#),
@@ -206,7 +224,8 @@ fn a_duplicates_number_comes_from_the_page_the_link_points_at() {
 fn a_cell_labelled_figure_is_still_a_same_page_ref() {
     // The defining page keeps a plain same-page link (no rewrite to itself), so the
     // fix must not turn a same-page ref into a cross-page one.
-    let site = Site::discover(&corpus_dir().join("demo-book"));
+    let proj = stages_site();
+    let site = Site::discover(&proj.0);
     let results = site.render_page("results.tmd").expect("results renders");
     assert!(
         results.contains(r##"href="#fig-stages""##),

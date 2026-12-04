@@ -2,7 +2,7 @@
 //! believe it swept.
 //!
 //! **Why a hand-maintained list.** Every corpus sweep in this crate iterates whatever is on
-//! disk and floors the count at a handful (`files.len() >= 5` against 81 documents), so a
+//! disk and floors the count at a handful (`files.len() >= 5` against 60 documents), so a
 //! deleted document removes coverage without removing a test and every gate stays green.
 //! CLAUDE.md's ordering rule ("a pin and its docs page are deleted in the SAME commit as
 //! their feature, never before") is precisely the discipline nothing was enforcing, and the
@@ -22,12 +22,6 @@ const CORPUS_DOCS: &[&str] = &[
     "analyst/index.tmd",
     "analyst/methods.tmd",
     "callouts/kinds.tmd",
-    "demo-book/appendix.tmd",
-    "demo-book/index.tmd",
-    "demo-book/intro.tmd",
-    "demo-book/methods.tmd",
-    "demo-book/results.tmd",
-    "demo-book/summary.tmd",
     "descent/index.tmd",
     "diagnostics/a11y.tmd",
     "diagnostics/check-superset.tmd",
@@ -65,20 +59,6 @@ const CORPUS_DOCS: &[&str] = &[
     "structured-authors/index.tmd",
     "structured-authors/note.tmd",
     "structured-authors/paper.tmd",
-    "tarn/api-frame.tmd",
-    "tarn/api-io.tmd",
-    "tarn/api-query.tmd",
-    "tarn/concepts.tmd",
-    "tarn/errors.tmd",
-    "tarn/filtering.tmd",
-    "tarn/glossary.tmd",
-    "tarn/grouping.tmd",
-    "tarn/index.tmd",
-    "tarn/install.tmd",
-    "tarn/joins.tmd",
-    "tarn/loading.tmd",
-    "tarn/performance.tmd",
-    "tarn/quickstart.tmd",
     "tech-blog/404.tmd",
     "tech-blog/_includes/three-scene.tmd",
     "tech-blog/blog.tmd",

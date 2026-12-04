@@ -27,7 +27,7 @@ use std::path::Path;
 use taliesin_core::render_document_scoped_with_site;
 
 fn doc(src: &str) -> taliesin_core::RenderedDoc {
-    render_document_scoped_with_site(src, Path::new("."), None, None)
+    render_document_scoped_with_site(src, Path::new("."), None)
 }
 
 fn warnings(src: &str) -> Vec<String> {

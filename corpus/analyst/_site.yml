@@ -1,4 +1,4 @@
-# A two-page computational report (no `chapters:`, so a plain site, not a book).
+# A two-page computational report, a plain site.
 # `url:` is deliberately omitted so the standalone build stays offline-clean — no
 # canonical/OG self-URL on a self-contained exhibit, matching corpus/descent.
 title: "Queue latency, Q3"

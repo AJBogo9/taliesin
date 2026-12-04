@@ -8,7 +8,7 @@ use common::TempProj;
 fn typo_cell_option_warns_with_location() {
     let proj = TempProj::new();
     let src = "# Title\n\nIntro.\n\n```{python}\n#| eccho: false\nprint(1)\n```\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let w = doc
         .warnings
         .iter()
@@ -28,7 +28,7 @@ fn recognized_cell_options_do_not_warn() {
     let proj = TempProj::new();
     let src =
         "# T\n\n```{python}\n#| echo: false\n#| label: fig-x\n#| fig-cap: Cap\nprint(1)\n```\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     assert!(
         !doc.warnings
             .iter()
@@ -46,7 +46,7 @@ fn an_option_the_cell_language_never_reads_warns_with_location() {
     let proj = TempProj::new();
     let src =
         "# T\n\n```{python}\n#| echo: false\nx = 1\n```\n\n```{js}\n//| echo: false\nx\n```\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let inert: Vec<_> = doc
         .warnings
         .iter()
@@ -70,7 +70,7 @@ fn an_option_the_cell_language_never_reads_warns_with_location() {
 fn include_false_hides_a_js_listing_and_is_not_reported() {
     let proj = TempProj::new();
     let src = "# T\n\n```{js}\n//| label: lst-a\n//| include: false\nconst secret = 1;\n```\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
         !html.contains("secret"),
@@ -96,7 +96,7 @@ fn echo_on_a_listing_is_reported_in_any_language_and_nowhere_else() {
                ```{python}\n#| lst-cap: A listing\n#| echo: false\nPYSECRET = 2\n```\n\n\
                ```{python}\n#| label: fig-a\n#| lst-cap: Not a listing\n#| echo: false\nx = 1\n```\n\n\
                ```{python}\n#| echo: false\ny = 1\n```\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
         html.contains("JSSECRET") && html.contains("PYSECRET"),
@@ -127,7 +127,7 @@ fn echo_on_a_table_cell_is_reported_only_where_the_table_arm_ignores_it() {
     let proj = TempProj::new();
     let src = "# T\n\n```{js}\n//| label: tbl-a\n//| echo: false\nconst JSSECRET = 1;\n```\n\n\
                ```{python}\n#| tbl-cap: A table\n#| echo: false\nPYSECRET = 2\n```\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let html: String = doc.blocks.iter().map(|b| b.html.as_str()).collect();
     assert!(
         html.contains("JSSECRET") && !html.contains("PYSECRET"),
@@ -163,7 +163,7 @@ fn a_repeated_key_names_the_first_line_in_the_authors_own_file() {
         "Para.\n\n```{python}\n#| label: fig-z\n#| label: setup\nx = 1\n```\n",
     );
     let src = "# T\n\nIntro.\n\nMore.\n\n{{< include _part.tmd >}}\n";
-    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None, None);
+    let doc = taliesin_core::render_document_scoped_with_site(src, &proj.0, None);
     let got: Vec<_> = doc
         .warnings
         .iter()

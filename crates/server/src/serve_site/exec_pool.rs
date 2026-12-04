@@ -18,10 +18,10 @@ const MAX_WARM_PAGES: usize = 6;
 ///
 /// An `Executor` boots no kernel until a cell actually runs, and an unbuilt page routes
 /// to the exec lane by default — so the unconditional line claimed a kernel death on
-/// every eviction, including on documents that contain no code at all. Previewing
-/// `corpus/tarn` (14 chapters, **zero** code cells) was enough to produce it: browse past
-/// six chapters and the console announces warm kernels being evicted that were never
-/// booted, on a channel whose whole purpose is to report kernel lifecycle.
+/// every eviction, including on documents that contain no code at all. Previewing a
+/// 14-page project with **zero** code cells was enough to produce it: browse past six
+/// pages and the console announces warm kernels being evicted that were never booted, on
+/// a channel whose whole purpose is to report kernel lifecycle.
 ///
 /// A pure function of the decision, not of the I/O, so the choice is testable without
 /// capturing stderr — `crate::log::kernel` writes straight to it.
@@ -198,7 +198,7 @@ mod tests {
         // The other half of the claim: the boolean fed in above is read off the
         // executor, and a pool executor that has run nothing owns no kernel. This is
         // what makes the whole browse of a code-free site silent, which is the observed
-        // symptom (`corpus/tarn`, 14 chapters, zero code cells).
+        // symptom (14 pages, zero code cells).
         let mut pool = ExecPool::default();
         assert!(
             !pool.get("prose.tmd", Path::new(".")).has_live_kernel(),

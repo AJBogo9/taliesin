@@ -74,9 +74,8 @@ const INIT_POST_TMD: &str = "---\ntitle: \"My First Post\"\ndate: {date}\n\
 /// (the date is passed in), so the CLI stays a thin wrapper over three constants.
 ///
 /// It took a `template` argument until Wave 8, selecting between this one-page starter and a
-/// `site` (nav + an About stub) and a `book` (three chapters). Both were shapes a writer
-/// reaches by adding a `nav:` block or a `chapters:` list to the config they already have:
-/// a menu in front of the first command anyone types, pinned by three corpus projects.
+/// `site` (nav + an About stub). That is a shape a writer reaches by adding a `nav:` block
+/// to the config they already have: a menu in front of the first command anyone types.
 fn init_files(today: &str) -> Vec<(PathBuf, String)> {
     vec![
         (PathBuf::from("_site.yml"), INIT_SITE_YML.to_string()),

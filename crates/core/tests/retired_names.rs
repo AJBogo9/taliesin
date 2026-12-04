@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{RenderPage, corpus_dir};
+use common::{RenderPage, TempProj, corpus_dir};
 
 /// The retired token, assembled at runtime so this file can hunt for it without
 /// containing it as a literal (which would make the guard flag itself).
@@ -25,15 +25,13 @@ fn repo_root() -> PathBuf {
 }
 
 /// Directory NAMES never scanned, at any depth. These must match by basename, not by
-/// path prefix: build output nests (`site/_site/`, `corpus/tech-blog/_site/`,
-/// `docs/guide/_book/`), and a root-anchored check silently scans every nested copy —
-/// which is stale HTML emitted by whatever binary last ran, so it reports the retired
-/// name forever and can never be fixed by editing source.
+/// path prefix: build output nests (`site/_site/`, `corpus/tech-blog/_site/`), and a root-anchored
+/// check silently scans every nested copy — which is stale HTML emitted by whatever binary last
+/// ran, so it reports the retired name forever and can never be fixed by editing source.
 const SKIP_DIR_NAMES: &[&str] = &[
     ".git",
     "target",
     "_site",
-    "_book",
     "_freeze",
     "node_modules",
     ".vscode-test",
@@ -305,7 +303,7 @@ fn no_q_prefixed_identifier_ships_in_emitted_markup() {
     // directive as literal text and every needle below passes vacuously.
     let dir = corpus_dir().join("reactive");
     let src = std::fs::read_to_string(dir.join("inputs.tmd")).unwrap();
-    let h = taliesin_core::render_document_scoped_with_site(&src, &dir, None, None).body_html();
+    let h = taliesin_core::render_document_scoped_with_site(&src, &dir, None).body_html();
     assert!(
         h.contains("tali-in-k"),
         "fixture is wrong: the control id should be name-derived, got {h}"
@@ -371,11 +369,21 @@ fn the_alt_click_gesture_stays_retired() {
 
 /// The backlink line is the REVERSE of cross-references (a target -> its referrers);
 /// `xref.rs` is the FORWARD direction (a `@thm-kl` -> its target) and must survive this
-/// deletion untouched. Rendered on the real `demo-book` fixture, where `results.tmd`
-/// cross-references `methods.tmd`'s `@thm-kl`.
+/// deletion untouched. Rendered on a two-page site, where `results.tmd` cross-references
+/// `methods.tmd`'s figure.
 #[test]
 fn forward_xrefs_survive_the_backlink_deletion() {
-    let site = taliesin_core::Site::discover(&corpus_dir().join("demo-book"));
+    let proj = TempProj::new();
+    proj.file("_site.yml", "title: \"Xrefs\"\n")
+        .file(
+            "methods.tmd",
+            "# Methods\n\n![The three estimation stages.](pipeline.svg){#fig-pipeline}\n",
+        )
+        .file(
+            "results.tmd",
+            "# Results\n\nIt leans on the three stages in @fig-pipeline.\n",
+        );
+    let site = taliesin_core::Site::discover(&proj.0);
     let methods = site.render_page("methods.tmd").expect("methods renders");
     let results = site.render_page("results.tmd").expect("results renders");
     for (name, page) in [("methods.html", &methods), ("results.html", &results)] {
@@ -392,7 +400,7 @@ fn forward_xrefs_survive_the_backlink_deletion() {
     // resolves, with its number — this is `xref.rs`, which this deletion does not touch.
     assert!(
         results.contains(
-            "<a href=\"methods.html#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;2.1</a>"
+            "<a href=\"methods.html#fig-pipeline\" class=\"tali-xref\">Figure&nbsp;1</a>"
         ),
         "the forward cross-reference to fig-pipeline must still resolve: {results}"
     );

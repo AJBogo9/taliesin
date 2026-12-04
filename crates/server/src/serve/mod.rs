@@ -569,7 +569,7 @@ pub(crate) fn code_frame(src: &str, line: u32) -> String {
     out
 }
 
-const SKIP_DIRS: &[&str] = &["_site", "_book", "_freeze", "node_modules"];
+const SKIP_DIRS: &[&str] = &["_site", "_freeze", "node_modules"];
 
 /// Whether a path component names a tree the watcher leaves alone: a generated one, or a
 /// `.`-prefixed one (`.git`, a project's `.venv`), which discovery and the build skip too.
@@ -588,7 +588,7 @@ fn skipped_name(name: &str) -> bool {
 ///
 /// **The skip-dir scan runs on the path RELATIVE to `root`**, and that is load-bearing.
 /// The watcher hands this absolute event paths, so a whole-path scan asked whether any
-/// *ancestor* of the project happened to be called `_site`/`_book`/`_freeze`/`.git`/
+/// *ancestor* of the project happened to be called `_site`/`_freeze`/`.git`/
 /// `node_modules` — and vetoed every event in a project that merely lived under one, which
 /// is hot reload dead for that project, silently, with the page still serving 200. Inside a
 /// normally-located project the two readings agree, which is why it went unseen.
@@ -609,8 +609,8 @@ pub(crate) fn is_pruned_dir(dir: &Path) -> bool {
 }
 
 /// Every directory under `base` (inclusive) that we register a non-recursive watch on,
-/// pruning generated and `.`-prefixed subtrees (`node_modules`, `_site`, `_book`,
-/// `_freeze`, `.git`, `.venv`) whole. notify's `Recursive` mode walks the *entire* tree and adds one inotify watch
+/// pruning generated and `.`-prefixed subtrees (`node_modules`, `_site`, `_freeze`, `.git`,
+/// `.venv`) whole. notify's `Recursive` mode walks the *entire* tree and adds one inotify watch
 /// descriptor per directory — a big `node_modules` alone can exhaust `max_user_watches`
 /// and silently kill hot reload — so we enumerate only the directories a rebuild can
 /// actually depend on and watch each non-recursively (which reports create/modify/remove
@@ -895,7 +895,7 @@ pub(crate) fn not_a_project_error(path: &Path, verb: &str) -> String {
         // `join` rather than string concatenation, so the suggestion reads
         // `corpus/agent/<page>.tmd` whether or not the author typed a trailing slash.
         let label1 = format!("to {verb} one document:");
-        let label2 = "to make it a site or book:";
+        let label2 = "to make it a site:";
         // Right-pad the shorter label so both suggested commands start in the same
         // column regardless of the verb's length: a hardcoded gap only lined up for
         // `preview` (24 chars) and drifted for `build` (22 chars).
@@ -982,8 +982,8 @@ mod protocol_contract {
     #[test]
     fn the_skip_dir_scan_is_relative_to_the_project_root() {
         // The scan walked the WHOLE path, while the watcher hands it an absolute event
-        // path. A project that merely lives under a directory named `_site`/`_book`/
-        // `_freeze`/`.git`/`node_modules` therefore had every one of its own events
+        // path. A project that merely lives under a directory named `_site`/`_freeze`/
+        // `.git`/`node_modules` therefore had every one of its own events
         // vetoed: watches were registered, events arrived, and hot reload never fired
         // again — total and silent, with the page still serving 200.
         let root = Path::new("/home/me/_site/blog");
@@ -1072,7 +1072,7 @@ mod protocol_contract {
     /// WHICH headings are candidates at all: the headings the render emitted as blocks,
     /// which carry a `data-block-id`, a heading folded into a `:::` container included
     /// (`toc_items`). Measured 2026-08-13, the client listed a `## Inside a width escape`
-    /// the build then left out; since 2026-09-24 both list it, because a book numbers it.
+    /// the build then left out; since 2026-09-24 both list it.
     ///
     /// Pinned as a needle pair, not as an equivalence test: `buildToc` closes over `root` and
     /// `tocEl` inside client.js's single IIFE, so it cannot be called from Node without

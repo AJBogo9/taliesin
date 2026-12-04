@@ -808,8 +808,8 @@ fn build_page_executing(
         // The located diagnostics, structured, for `--format json`: the same set the human log
         // prints.
         let mut diagnostics: Vec<crate::lint::Diagnostic> = Vec::new();
-        // The project's own diagnostics: its `_site.yml` (whose `python:`, `bibliography:` and
-        // book order this page is built with) and this page's front matter as discovery reads
+        // The project's own diagnostics: its `_site.yml` (whose `python:` and `bibliography:`
+        // this page is built with) and this page's front matter as discovery reads
         // it, counted as the site build counts them. A malformed `_site.yml` fails the build
         // like a malformed front matter: nothing in it was read.
         let config = crate::lint::project_label(label, page, site);
@@ -823,7 +823,7 @@ fn build_page_executing(
             log_diag(&d);
             diagnostics.push(d);
         }
-        let render = crate::lint::PageRender::of(site, page);
+        let render = crate::lint::PageRender::of(site);
         let mut pass = crate::lint::PagePass::begin(&render, page, src, label);
         // What the page says as written prints before any cell runs.
         pass.diags.iter().for_each(log_diag);
@@ -1632,7 +1632,7 @@ async fn build_one_page(
     }
 }
 
-/// The result of a directory (site/book) build: whether it succeeded, and the structured
+/// The result of a directory (site) build: whether it succeeded, and the structured
 /// diagnostics it produced (for `--format json`), in deterministic page order.
 struct SiteBuildOutcome {
     ok: bool,

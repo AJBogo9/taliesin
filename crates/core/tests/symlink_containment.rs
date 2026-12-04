@@ -52,8 +52,7 @@ fn an_escaping_symlink_is_refused_when_the_doc_is_addressed_by_bare_filename() {
 
     let prev = std::env::current_dir().unwrap();
     std::env::set_current_dir(&proj).unwrap();
-    let doc =
-        render_document_scoped_with_site("{{< include leak.tmd >}}\n", Path::new(""), None, None);
+    let doc = render_document_scoped_with_site("{{< include leak.tmd >}}\n", Path::new(""), None);
     std::env::set_current_dir(prev).unwrap();
 
     assert!(
@@ -92,7 +91,7 @@ fn a_bibliography_symlinked_to_a_sibling_inside_the_repo_resolves() {
     symlink("../paper/references.bib", repo.join("book/references.bib")).unwrap();
 
     let src = "---\ntitle: T\nbibliography: references.bib\n---\n\nSee [@Fiedler1973].\n";
-    let doc = render_document_scoped_with_site(src, &repo.join("book"), None, None);
+    let doc = render_document_scoped_with_site(src, &repo.join("book"), None);
 
     let bib_warnings: Vec<&str> = doc
         .warnings
@@ -235,7 +234,7 @@ fn a_bibliography_symlinked_outside_the_repo_is_refused_and_says_why() {
     symlink(&outside, repo.join("references.bib")).unwrap();
 
     let src = "---\ntitle: T\nbibliography: references.bib\n---\n\nSee [@X].\n";
-    let doc = render_document_scoped_with_site(src, &repo, None, None);
+    let doc = render_document_scoped_with_site(src, &repo, None);
 
     assert!(
         !html(&doc).contains("Out Of Tree"),
