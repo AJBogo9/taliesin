@@ -1,10 +1,44 @@
 //! Helpers shared by the server's integration tests, which drive the built binary and so
-//! cannot reach the crate's own `testutil`. Each test file is its own binary and uses only
-//! some of this, hence the `dead_code` allowance.
-#![allow(dead_code)]
+//! cannot reach the crate's own `testutil`.
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The built `taliesin` binary, ready for arguments.
+pub fn taliesin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_taliesin"))
+}
+
+/// Run `taliesin <args>` to completion: (success, stdout, stderr).
+pub fn run(args: &[&str]) -> (bool, String, String) {
+    let out = taliesin().args(args).output().expect("run taliesin");
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// `build <src> <dest>` against the live interpreter `py` with the freeze cache off, so
+/// every cell runs; fails the test on a failed build and returns the page's bytes.
+pub fn build_executed(src: &Path, dest: &Path, py: &Path) -> Vec<u8> {
+    let out = taliesin()
+        .arg("build")
+        .arg(src)
+        .arg(dest)
+        .env("TALIESIN_PYTHON", py)
+        .env("TALIESIN_NO_CACHE", "1")
+        .output()
+        .expect("run build");
+    assert!(
+        out.status.success(),
+        "build failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    std::fs::read(dest).expect("read built html")
+}
 
 /// The interpreter a live-kernel test runs against: `TALIESIN_PYTHON`, or `None` to skip.
 /// Under `TALIESIN_REQUIRE_KERNEL` a missing interpreter fails the test instead of
@@ -36,23 +70,6 @@ impl TempDir {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         TempDir(std::fs::canonicalize(&path).unwrap())
-    }
-
-    /// A temp dir holding `files`, each `(relative path, contents)`.
-    pub fn with_files(files: &[(&str, &str)]) -> TempDir {
-        let dir = TempDir::new();
-        for (rel, text) in files {
-            dir.file(rel, text);
-        }
-        dir
-    }
-
-    /// Write `rel` (parent dirs included) and hand the dir back for chaining.
-    pub fn file(&self, rel: &str, contents: impl AsRef<[u8]>) -> &Self {
-        let path = self.0.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, contents).unwrap();
-        self
     }
 }
 

@@ -1075,7 +1075,7 @@ mod protocol_contract {
     /// Pinned as a needle pair, not as an equivalence test: `buildToc` closes over `root` and
     /// `tocEl` inside client.js's single IIFE, so it cannot be called from Node without
     /// splitting the bundle (which `js-modularization` deliberately did not do). The Rust
-    /// half of the rule is pinned behaviourally by `render::tests::
+    /// half of the rule is pinned behaviourally by `render::tests::headings::
     /// toc_filter_is_relative_to_the_shallowest_heading`.
     #[test]
     fn the_previews_toc_uses_the_same_relative_window_as_the_build() {
@@ -1103,7 +1103,8 @@ mod protocol_contract {
     /// then assigned to `innerHTML`. Two consequences, one per layer — any `{#id}` carrying
     /// `"`/`<`/`&` corrupted the nav markup (and executed, in preview), and the resulting
     /// fragment stopped matching the anchor the heading actually carries, which is the
-    /// client half of `render::tests::toc_href_matches_an_explicit_heading_id_containing_an_entity`.
+    /// client half of
+    /// `render::tests::headings::toc_href_matches_an_explicit_heading_id_containing_an_entity`.
     ///
     /// Needled rather than executed for the reason the test above gives: `buildToc` closes
     /// over `root`/`tocEl` inside client.js's single IIFE and cannot be called from Node.

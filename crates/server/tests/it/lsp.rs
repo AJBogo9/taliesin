@@ -7,8 +7,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-mod support;
-use support::TempDir;
+use crate::support::TempDir;
 
 /// One `Content-Length`-framed LSP message.
 fn frame(body: serde_json::Value) -> String {

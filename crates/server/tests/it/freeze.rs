@@ -30,8 +30,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-mod support;
-use support::{TempDir, live_python};
+use crate::support::{TempDir, live_python};
 
 /// A `python` that records kernel launches. `exec` (not a subshell) so signals, the
 /// connection file and stdio all behave exactly as they would for the real interpreter —

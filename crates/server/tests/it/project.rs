@@ -4,7 +4,7 @@
 //! `a_standalone_document_builds_and_previews_without_site_chrome` additionally drives a
 //! real `preview` over HTTP (the only way to reach `page_chrome` for a document with no
 //! ancestor `_site.yml`; `build` never constructs a `SiteCtx` at all). Its preview asks
-//! for port 0 and reads the port the banner names, as `save_to_open_tab.rs` does, so no
+//! for port 0 and reads the port the banner names, as the save tests in `preview.rs` do, so no
 //! port is guessed and the server answering is the one this test started.
 
 use std::fs;
@@ -14,20 +14,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-mod support;
-use support::TempDir;
-
-fn run(args: &[&str]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_taliesin"))
-        .args(args)
-        .output()
-        .expect("run taliesin");
-    (
-        out.status.success(),
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    )
-}
+use crate::support::{TempDir, run};
 
 fn corpus(rel: &str) -> String {
     format!("{}/../../corpus/{rel}", env!("CARGO_MANIFEST_DIR"))

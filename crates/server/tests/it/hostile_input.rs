@@ -21,8 +21,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-mod support;
-use support::TempDir;
+use crate::support::TempDir;
 
 /// What happened to one case's process.
 #[derive(Debug, PartialEq)]
@@ -95,7 +94,7 @@ fn assert_graceful(name: &str, src: &[u8], env: &[(&str, &str)], budget: Duratio
         // pipeline survived the document and said something about it. **A third code would
         // fail here**, which is what keeps this from passing vacuously on a mistyped verb:
         // an unknown command exits 1 too, so the argv above is pinned by
-        // `missing_input_suggests.rs`'s front-door list rather than by this exit check alone.
+        // the front-door list in `cli.rs` rather than by this exit check alone.
         Outcome::Exited(0 | 1) => {}
         Outcome::Signalled(sig) => panic!(
             "case `{name}` killed by signal {sig} — a crash, not a diagnostic \

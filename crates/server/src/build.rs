@@ -13,7 +13,7 @@
 //!
 //! **Load-bearing:** the concurrent site build (`build_site_async`/`PageOutcome`) defers
 //! all logging and replays it in `site.pages` order, so a parallel build is byte-for-byte
-//! identical to `--jobs 1`. Pinned by `tests/parallel_build_determinism.rs`. Do not
+//! identical to `--jobs 1`. Pinned by `tests/it/reproducible.rs`. Do not
 //! restructure that ordering or the per-page output/freeze isolation.
 
 use crate::{build_budget, exec, freeze, log};
@@ -1809,7 +1809,7 @@ pub(crate) fn project_header(site: &taliesin_core::Site, root: &Path) -> Result<
 
 /// `build <dir>`: the site build ([`build_site_async`]) on a tokio runtime, its diagnostics
 /// printed as JSON under `--format json`. `cmd_build` has already refused a directory
-/// with no `_site.yml`, ahead of `--stdout` (`project_required.rs`).
+/// with no `_site.yml`, ahead of `--stdout` (`tests/it/project.rs`).
 fn build_site(
     root: &Path,
     out_override: Option<&str>,

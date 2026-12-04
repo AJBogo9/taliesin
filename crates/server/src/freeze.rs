@@ -68,7 +68,7 @@ use serde::{Deserialize, Serialize};
 /// where a `csv.writer` table or any other CRLF text was printed.
 ///
 /// (The v2/v3 notes deliberately describe the *change* rather than spelling the
-/// retired prefix, which `crates/core/tests/retired_names.rs` keeps out of the tree.)
+/// retired prefix, which `crates/core/tests/it/repo.rs` keeps out of the tree.)
 const FORMAT_VERSION: u32 = 5;
 
 /// Per-page entry cap. Entries beyond the live set are kept (so toggling an edit

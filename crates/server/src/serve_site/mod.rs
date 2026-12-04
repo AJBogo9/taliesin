@@ -2353,7 +2353,7 @@ mod protocol_contract {
     #[test]
     fn a_real_edit_serializes_to_one_update_with_links_rewritten() {
         // The full chain a previewing client receives: render two versions of a
-        // page, diff them, and serialize. `tests/incremental.rs` covers render->
+        // page, diff them, and serialize. `tests/it/live_edit.rs` covers render->
         // diff in core; this proves the serve-side serialization (incl. the
         // .tmd->.html rewrite that happens *in* `protocol::op`, not at render time).
         let v1 = render_document("Intro.\n\nSee [post](other.tmd).\n");
@@ -3005,7 +3005,7 @@ mod project_tests {
     /// `bibliography:` that climbs to a sibling of the checkout. The preview rendered the
     /// same document through the project path with no root, which infers one from the
     /// nearest `.git`, so it showed the sibling's text the build drops and let an untrusted
-    /// document read repo-local files through the preview. `include_root_parity.rs` pins
+    /// document read repo-local files through the preview. Core's `tests/it/includes.rs` pins
     /// the rule on `render_single_doc`; this pins that the preview calls it.
     #[test]
     fn a_loose_document_preview_resolves_includes_as_its_build_does() {

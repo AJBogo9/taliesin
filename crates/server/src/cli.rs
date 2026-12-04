@@ -60,7 +60,7 @@ const INIT_INDEX_TMD: &str = "---\ntitle: Hello, Taliesin\nlisting:\n  contents:
 /// carried slug validation, a kind register and a 337-line integration suite to write this
 /// one file; a starter that already contains it costs a const, gives the author a template
 /// to copy for the next post, and leaves the homepage's `listing:` with something to show.
-/// Every front-matter key here is one the validator knows, which `init_cli.rs` asserts by
+/// Every front-matter key here is one the validator knows, which `tests/it/cli.rs` asserts by
 /// running the real lint over what the real binary wrote.
 const INIT_POST_TMD: &str = "---\ntitle: \"My First Post\"\ndate: {date}\n\
     description: \"One sentence: what a reader will understand by the end.\"\n\
