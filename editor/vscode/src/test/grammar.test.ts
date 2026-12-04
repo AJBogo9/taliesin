@@ -300,18 +300,12 @@ test("Phase 2 (injection): @xref refs scoped; @sec- and email are NOT refs", asy
 // to text (cite/render.rs's XREF_LABELS doc comment). 97d8a697 dropped three of them from this
 // grammar's regex while 5330fd4a restored them in XREF_LABELS, so the two drifted out of step —
 // this pins them back together.
-test("Phase 2 (injection): retired-target refs are scoped too (xref-only, no live construct)", async () => {
-  const toks = await tokenizeTmd(
-    "see @prp-cauchy and @exm-euler and @rem-note but not bob@rem-server.com\n"
-  );
-  assert.ok(hasScope(toks, "@prp-cauchy", "markup.other.reference.tmd"), "bare @prp- is a reference");
-  assert.ok(hasScope(toks, "@exm-euler", "markup.other.reference.tmd"), "bare @exm- is a reference");
-  assert.ok(hasScope(toks, "@rem-note", "markup.other.reference.tmd"), "bare @rem- is a reference");
-  const email = toks.find((t) => t.text.includes("rem-server"));
-  assert.ok(
-    email && !email.scopes.some((s) => s.startsWith("markup.other.reference")),
-    "bob@rem-server.com is still NOT a reference now that rem- is back in the alternation"
-  );
+test("Phase 2 (injection): withdrawn prefixes are NOT refs, as in the engine", async () => {
+  // the engine reads these as literal text (theorem prefixes cut 2026-08-18)
+  const toks = await tokenizeTmd("see @prp-cauchy and @thm-a and @exm-euler and @rem-note\n");
+  for (const ref of ["@prp-cauchy", "@thm-a", "@exm-euler", "@rem-note"]) {
+    assert.ok(!hasScope(toks, ref, "markup.other.reference.tmd"), `${ref} is not a reference`);
+  }
 });
 
 test("Phase 2 (injection): [@cite] citation keys scoped", async () => {

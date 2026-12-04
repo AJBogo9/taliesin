@@ -280,7 +280,6 @@ impl CellOut {
         CellOut {
             html,
             failure: Some(failure),
-            ..CellOut::default()
         }
     }
 }

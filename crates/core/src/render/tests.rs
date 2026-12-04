@@ -150,7 +150,6 @@ fn title_block_includes_date_and_description() {
 fn title_block_in_site_by_ada(src: &str) -> String {
     let site = SiteDefaults {
         author: Some("Ada Lovelace".to_string()),
-        ..SiteDefaults::default()
     };
     let doc = render_document_scoped_with_site(src, &std::env::temp_dir(), Some(&site));
     doc.blocks
