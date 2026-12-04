@@ -256,6 +256,15 @@ push to `main`, every pull request and weekly, visibly to strangers.
 invisible in `.git/hooks`, **unset in a fresh clone**, skipped by a WIP-branch push and
 bypassed by `--no-verify`.
 
+**Where a test goes: the cheapest layer that can see the break it guards.** One module's
+functions: that module's inline `mod tests`. A `.tmd` or a project through the public API:
+`crates/core/tests`. Only what needs a real process (exit codes, files written, ports,
+signals, the stdio LSP): `crates/server/tests`. A test that needs a live kernel, a watcher or
+Node fails, never skips, under its `TALIESIN_REQUIRE_*` gate. Timing claims go in
+`tools/live-edit-bench`, not in a correctness test. One primary test per property, plus a
+wiring test at another layer only where the wiring can break on its own. Backlog 232 moves
+the existing suite to this rule.
+
 ## Conventions
 
 - Rust edition 2024, workspace resolver 3. Shared deps go in the root

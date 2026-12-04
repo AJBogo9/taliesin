@@ -36,6 +36,75 @@ audits and the roadmap are in git (`git show 30b8c1cd:notes/<file>`).
      checks; xref refresh into `xref.rs`; listings and hero), `serve/mod.rs` (server plumbing; CLI
      helpers), `includes.rs` (expansion; the publication rule). Moves only, so lower priority.
 
+232. **Test-suite architecture pass** (audit 2026-12-04). The tests (1,644 Rust tests, about 58k
+     lines, 60% of the Rust) grew fix by fix and never had the code's accretion pass: tests sit
+     where they were written, every integration test file is its own binary (75 in all),
+     helpers were copied, and one property is often pinned at three layers. No behaviour
+     change; a test is deleted only together with its feature (the ordering rule).
+     - **The target is the placement rule** in CLAUDE.md under "Gates".
+     - **Hazards first** (test code only):
+       - Every live-kernel test calls one `require_kernel()` that fails under
+         `TALIESIN_REQUIRE_KERNEL`, as `kernel.rs` does. Today 14 tests in `exec.rs`, 3 in
+         `serve_site/mod.rs` and `interpreter.rs`'s probe skip green whatever the gate says.
+       - One temp dir with Drop cleanup per crate, replacing over 50 helpers and inline copies,
+         most of which leak their dir when an assert fails.
+       - Drop the `set_current_dir` calls in `symlink_containment.rs` and
+         `include_relative_base.rs`; they race once the files share a process.
+       - Preview tests take port 0 and read the port from the log, as `save_to_open_tab.rs`
+         does, instead of the pid-modulo port bands in `project_required.rs` and
+         `preview_single_instance.rs`.
+       - `exec.rs`'s hang-probe script becomes `exec sleep 300`, so `kill_on_drop` kills the
+         sleep and no orphan holds the build lock.
+       - The 60 ms median in `a_save_reaches_its_open_page_without_a_fixed_wait`
+         (`serve_site/mod.rs`) moves to live-edit-bench, which measures the same path.
+     - **One integration binary per crate** (`tests/it/main.rs`, a module per topic), after the
+       hazards. `gate_script.rs` walks `crates/` and the canary grep accepts a module prefix;
+       re-run `./tools/gates.sh` to confirm.
+     - **Moves**, alongside 231 (both move code):
+       - `render/tests.rs` (260 tests, one flat list in the order they were written): the ~85
+         that read bundled CSS/JS and never render go to one theme-assets module with one
+         stylesheet reader; ~55 single-module tests go next to their module (tag walker, divs,
+         line passes, `strip_tags`, `humanize_date`); the rest become topic `mod`s.
+       - `lsp.rs` keeps its ~20 session tests (lifecycle, cancel, coalescing, partials,
+         watchers). The ~33 that test a provider through a JSON-RPC session become direct
+         calls next to the provider.
+       - `serve/mod.rs::protocol_contract` splits by subject; its `client.js`/CSS greps join the
+         assets module.
+       - Repo checks (`gate_script`, `output_exception`, `third_party`, the repo scans in
+         `retired_names`, the README check, `kernel_start_is_retried`, `lsp_source_hygiene`, the
+         watcher-glob check against `client.ts`) become one `repo` module.
+       - Server files merge by verb: the three kernel-missing files (one fixture), the three
+         exit-code files (`strict_robustness`, `error_severity_fails_build`,
+         `structured_build_errors`), the six `build --out` files, and the small CLI files
+         (`help_cli`, `version`, `init_cli`, `doctor_cli`, `missing_input_suggests`).
+     - **Overlaps to fold** into one primary test each: theme control removed (4 tests),
+       duplicate ids (4), the leading-h1 title fallback (3), argument grammar per verb (one table
+       across verbs), reproducibility (4 tests, one shared tree comparison), the lone-CR tests in
+       six `lsp_*` files (ban `.lines()` in `lsp_source_hygiene` too, then keep `lsp_pos`'s test
+       and one wiring test). `exec.rs` tests that start a kernel to check planning or event order
+       (`cell_state_reuses_earlier_cells_and_reruns_only_the_edited_last_cell`, the progress-sink
+       tests) move to the fake-kernel planner.
+     - **Leftovers**: `read_book.rs` and the `read` verb in `project_required.rs`'s header, the
+       search-index prose in `build_reproducibility.rs`, `19-book-outline.js` in
+       `render/tests.rs`, the dead `_extensions`/`expected` skips in `corpus.rs` and
+       `corpus_manifest.rs`, book names in fixtures, and `dx11_tests` plus the audit ids in test
+       names and comments (with 230).
+     - **Decided 2026-12-04** (the owner delegated these):
+       - Delete the `Suggestion` severity together with its tests. Nothing has emitted it since
+         2026-08-20; only `lint.rs`'s hand-built values keep it alive. `--strict` stays
+         accepted: plain `build --strict` still fails on warnings, and with `--check-only` it
+         then changes nothing, so the tech-blog's gate (`build site --check-only --strict`)
+         keeps working. Drop "fail on advice" from the help text and CLAUDE.md's command list.
+       - Delete the gone-pins for CSS that was never a vocabulary term (`sepia_is_gone…`,
+         `the_dev_menu_lost_the_five_panels…`, `…cut_12_landed`).
+       - No more HTML snapshots: the byte diff of the built blog taken at each cut does that job.
+     - Not planned: tests for `web-client/` (ruled FA22), or a sweep over the 590 `.contains(`
+       checks in `render/tests.rs`. Convert a check to `render::tags` / `render::attrs` when it
+       moves and it asserts an element or attribute.
+     - **Start after `cut/unused` merges.** The counts above are from main at a41da7b9. That
+       branch deletes `hero.rs`, `xref_cell_label_targets.rs` and `out_dir_mermaid.rs` and edits
+       about twenty more test files, so re-count before starting.
+
 ## Code cells: kept by review, not built yet
 
 From the 2026-09-24 code-cell DX brainstorm, whose parked ideas (each with a revive trigger)
