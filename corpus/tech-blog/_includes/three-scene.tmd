@@ -50,9 +50,9 @@ return async function makeScene3D(buildScene, invalidation, opts = {}) {
   return container;
 
   async function build() {
-    const THREE = await import("https://esm.sh/three@0.163.0");
+    const THREE = await import("/vendor/three@0.163.0/three.module.min.js");
     const { OrbitControls } = await import(
-      "https://esm.sh/three@0.163.0/examples/jsm/controls/OrbitControls"
+      "/vendor/three@0.163.0/OrbitControls.js"
     );
 
     // The canvas is ALWAYS transparent, and there is deliberately no clear-colour knob.

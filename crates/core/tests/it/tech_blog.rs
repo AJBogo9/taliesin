@@ -309,7 +309,7 @@ fn listing_frontmatter_emits_post_cards() {
     let site = Site::discover(&corpus_dir().join("tech-blog"));
 
     // The blog index lists every post as a card, newest-first. It uses the reading-first
-    // `type: list` layout (stacked rows → class `tali-listing-default`), NOT the grid.
+    // layout (stacked rows → class `tali-listing-default`), NOT the grid.
     // Match the emitted class ATTRIBUTE: the inlined site.css names every class as a bare
     // rule selector, so a `contains("tali-listing-grid")` would pass vacuously off the CSS.
     let blog = site.render_page("blog.tmd").expect("blog renders");
@@ -343,18 +343,11 @@ fn listing_frontmatter_emits_post_cards() {
     let fourier = blog.find("posts/fourier-transform/").unwrap(); // 2026-05-15
     let em = blog.find("posts/em-algorithm/").unwrap(); // 2026-04-14
     assert!(fourier < em, "blog: cards not sorted newest-first");
-    // Grid card <img> carries the post's front-matter `image-alt:` (a11y), not an
-    // empty alt: every tech-blog post supplies one.
+    // The blog sets no `type:`, so a row carries no thumbnail (`type: list` is what adds
+    // one, pinned in `site::frontmatter`'s and `site::mod`'s tests).
     assert!(
-        has_tag(
-            &blog,
-            "*",
-            &[(
-                "alt",
-                "Visualisation of the EM-algorithm fitting two Gaussian distributions to unlabelled data"
-            )]
-        ),
-        "blog: card image-alt not emitted from post front matter"
+        !has_tag(&blog, "*", &[("class", "tali-card-img")]),
+        "blog: a plain listing must not emit card images"
     );
 
     // An id-targeted

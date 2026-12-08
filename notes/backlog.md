@@ -82,3 +82,6 @@ and each problem was confirmed in the code on 2026-09-24:
 - **An author-side Claude Code hook** in the blog's settings that runs
   `taliesin build <file> --check-only --format json` on every `.tmd` an agent edits
   (about 0.25 s).
+- **Cut `listing: type: list`**, its card-image code and CSS, and the corpus pin, in one
+  commit, once the blog's `post/kalman-filter` and `post/cable-extrusion` branches have
+  merged main. The blog's four listings no longer set it.
