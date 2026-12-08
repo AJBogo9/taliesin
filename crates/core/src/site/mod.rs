@@ -131,6 +131,7 @@ pub struct Site {
 }
 
 mod chrome;
+pub(crate) use chrome::NAV_TOGGLE_JS;
 mod feed;
 mod meta;
 mod seo;
@@ -464,6 +465,11 @@ impl Site {
                 String::new()
             } else {
                 self.navbar_html(page, depth)
+            },
+            nav_script: if self.standalone {
+                String::new()
+            } else {
+                self.inline_nav_script()
             },
             footer_html: if self.standalone {
                 String::new()

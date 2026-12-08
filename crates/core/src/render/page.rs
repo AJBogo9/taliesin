@@ -11,6 +11,10 @@ use std::sync::LazyLock;
 #[derive(Debug, Clone, Default)]
 pub struct SiteCtx {
     pub navbar_html: String,
+    /// The `<script>` that wires the navbar (burger, Escape, the TOC move), emitted right
+    /// after it. The preview inlines the whole script; a site build swaps it for the
+    /// one-line mark and loads the rest from `app.js` ([`SiteCtx::bundled_nav`]).
+    pub nav_script: String,
     pub footer_html: String,
     /// The chrome's own `<head>` markup for this page: its OpenGraph/SEO meta and the feed
     /// links. Nothing an author writes reaches it.
@@ -30,6 +34,21 @@ pub struct SiteCtx {
 }
 
 impl SiteCtx {
+    /// This chrome for a site build: the nav toggle runs from the shared `app.js`, so only
+    /// the mark that keeps the stacked TOC out of the first paint stays inline (site.css,
+    /// `html.tali-nav-wired`). A chrome with no navbar script stays without one.
+    fn bundled_nav(&self) -> SiteCtx {
+        let nav_script = if self.nav_script.is_empty() {
+            String::new()
+        } else {
+            "<script>document.documentElement.classList.add('tali-nav-wired')</script>".to_string()
+        };
+        SiteCtx {
+            nav_script,
+            ..self.clone()
+        }
+    }
+
     /// Wrap a page's reading content in this site's chrome: **the one answer**, for the
     /// static build and the live preview alike. Returns `(body class attribute, body)`.
     ///
@@ -56,8 +75,9 @@ impl SiteCtx {
         (
             " class=\"tali-site\"".to_string(),
             format!(
-                "{nav}\n<div class=\"{main_cls}\">\n{content}</div>\n{footer}\n",
+                "{nav}{script}\n<div class=\"{main_cls}\">\n{content}</div>\n{footer}\n",
                 nav = self.navbar_html,
+                script = self.nav_script,
                 footer = self.footer_html,
             ),
         )
@@ -195,7 +215,7 @@ fn needs_js_libs(body: &str, mode: OutputMode) -> bool {
 /// servers. Keeping it here means a new meta tag, a bundled stylesheet, or a head
 /// reordering happens once instead of in three hand-rolled templates.
 pub fn assemble_html_page(p: &PageParts) -> String {
-    let theme_init = theme_head();
+    let theme_init = theme_head_for(p.mode);
     let scripts_pre = p.scripts_pre;
     let scripts_post = p.scripts_post;
     // Skip-to-content link: the first focusable thing in the body, so a keyboard /
@@ -237,7 +257,26 @@ pub fn assemble_html_page(p: &PageParts) -> String {
     // registry moved up to stay ahead of it. `01-registry.js` opens with
     // `if (window.taliEnhancers) return;`, so the later bundled copy (deferred app.js, or the
     // inline bundle) still no-ops exactly as it did before.
-    let enhancer_registry = format!("<script>{REGISTRY_JS}</script>\n");
+    //
+    // A site build (External) loads the registry from the deferred `app.js` and inlines it
+    // only where something runs before that file does: a `{js}` cell (its runtime registers
+    // at parse) or markup that names the registry. The text test over-approximates on
+    // purpose: a code sample that mentions `taliEnhancers` costs one inline copy. The
+    // single-file build and the preview have no `app.js` to defer to and keep it inline.
+    let registry_inline = match &p.assets {
+        AssetMode::Inline => true,
+        AssetMode::External(_) => {
+            has_js_cells(p.body)
+                || [p.head, p.body, p.before_body]
+                    .iter()
+                    .any(|m| m.contains("taliEnhance"))
+        }
+    };
+    let enhancer_registry = if registry_inline {
+        format!("<script>{REGISTRY_JS}</script>\n")
+    } else {
+        String::new()
+    };
     let (style_block, katex_block, js_head_html, framework_scripts) = match &p.assets {
         AssetMode::Inline => {
             let site_css: &str = if p.with_site_css {
@@ -460,6 +499,14 @@ pub fn render_doc_to_page(
 ) -> String {
     // In a site, name the site on every inner tab ("{page} · {site}"); the home + any
     // page already titled the site name stay bare (see `title_with_site_suffix`).
+    let bundled;
+    let site = match (site, &assets) {
+        (Some(s), AssetMode::External(_)) => {
+            bundled = s.bundled_nav();
+            Some(&bundled)
+        }
+        _ => site,
+    };
     let resolved = match site {
         Some(s) => site_page_title(doc, fallback_title, &s.site_name, s.is_home),
         None => resolve_title(doc, fallback_title, false),

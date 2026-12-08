@@ -51,7 +51,6 @@ const BROWSER_SELECTED_DATA_ATTRS: &[&str] = &[
     "data-inputs",
     "data-label",
     "data-name",
-    "data-nav-wired",
     "data-scroll-a11y",
     "data-source-file",
     "data-sourcepos",

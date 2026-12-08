@@ -321,3 +321,81 @@ fn preview_ships_the_js_libs_before_the_page_has_a_js_cell() {
         "the Build content-gate must still fire on a page that has a {{js}} cell"
     );
 }
+
+/// A site-build page (External assets), with a navbar the way `Site::page_chrome` hands it
+/// over: the preview-style inline toggle script, which the build must swap for the mark.
+fn site_build_page(src: &str, head: &str) -> String {
+    let chrome = SiteCtx {
+        navbar_html: "<header><button id=\"tali-nav-toggle\"></button>\
+                      <div id=\"tali-nav-links\"></div></header>"
+            .into(),
+        nav_script: format!("<script>{}</script>", crate::site::NAV_TOGGLE_JS),
+        ..SiteCtx::default()
+    };
+    let mut doc = render_document(src);
+    doc.head = head.to_string();
+    render_doc_to_page(
+        &doc,
+        "doc",
+        Some(&chrome),
+        AssetMode::External(ExternalAssets {
+            app_css: "_assets/app.css",
+            katex_css: "_assets/katex.css",
+            app_js: "_assets/app.js",
+            jslibs_js: "_assets/jslibs.js",
+        }),
+    )
+}
+
+/// The registry ships in `app.js`, and inline only where something runs before `app.js`
+/// does: a `{js}` cell, or markup that names `taliEnhancers`. A single-file build has no
+/// `app.js` and keeps it inline.
+#[test]
+fn a_built_page_without_js_cells_or_head_markup_has_no_inline_registry() {
+    const GUARD: &str = "if (window.taliEnhancers) return;";
+    let plain = site_build_page("# T\n\nProse.\n", "");
+    assert!(
+        !plain.contains(GUARD),
+        "a plain site page inlined the registry"
+    );
+
+    let cell = site_build_page("# T\n\n```{js}\nconst x = 1;\n```\n", "");
+    let reg = cell.find(GUARD).expect("a {js} page inlines the registry");
+    let runtime = cell.find("tali-js cell error:").expect("the cell runtime");
+    assert!(reg < runtime, "the registry must precede tali-js");
+
+    let hooked = site_build_page(
+        "# T\n\nProse.\n",
+        "<script>window.taliEnhancers.register(function(){})</script>",
+    );
+    let reg = hooked
+        .find(GUARD)
+        .expect("head markup that names the registry");
+    assert!(reg < hooked.find("register(function(){})").unwrap());
+
+    assert!(
+        render_html_page("# T\n\nProse.\n", "doc").contains(GUARD),
+        "a single-file build keeps the registry inline"
+    );
+}
+
+#[test]
+fn a_site_build_page_has_no_inline_nav_toggle() {
+    let page = site_build_page("# T\n\nProse.\n", "");
+    assert!(
+        !page.contains("tali-nav-toggle'"),
+        "the toggle script must not be inline in a site build"
+    );
+    assert!(
+        page.contains("classList.add('tali-nav-wired')"),
+        "the mark that keeps the stacked TOC out of first paint stays inline"
+    );
+    assert!(
+        !page.contains("navWired"),
+        "only the mark is inline, not the wiring"
+    );
+    let app = site_app_js();
+    for need in ["getElementById('tali-nav-toggle')", "tali-nav-wired"] {
+        assert!(app.contains(need), "app.js lacks the toggle: `{need}`");
+    }
+}

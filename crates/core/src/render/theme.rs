@@ -18,6 +18,22 @@
 //! cut: it is a READER-side override in `localStorage`, written only by the preview client,
 //! so previewing a page in either mode still works while a built page always follows the
 //! device. Author control and reader control were always different things.
+//!
+//! **Two scripts, picked by the OUTPUT mode** ([`theme_head_for`]). The preview script
+//! carries the stored override and `taliSetTheme`, because the dev menu writes them. A built
+//! page has no writer of `tali-theme`, so its script drops the override, and the canvas and
+//! status-bar colours move out of script into static `<meta>` tags that read the same two
+//! hex constants. The mode is a property of how the page is emitted, never of a document, so
+//! "a document cannot pin its theme" holds for both.
+
+use super::OutputMode;
+use std::sync::LazyLock;
+
+/// The page canvas in each mode: ONE source for the preview script's `BG` map and the
+/// built head's `color-scheme` and `theme-color` metas. `the_pre_paint_canvas_map_tracks_the_theme_tokens`
+/// pins these to `--tali-bg` in the two token sheets.
+const BG_DARK: &str = "#14130f";
+const BG_LIGHT: &str = "#ffffff";
 
 /// Inline `<head>` script (runs before paint, so no flash): set `<html data-theme>` from the
 /// reader's DEVICE (`prefers-color-scheme`), falling back to light when it expresses no
@@ -50,11 +66,9 @@
 /// nor `dark` reads as "follow the device". That is also the migration for any mode ever
 /// withdrawn: a reader whose localStorage still says `sepia` (removed 2026-08-02) degrades
 /// to the device rather than to a `data-theme` nothing paints, with no migration code.
-/// The script itself. A plain `const`, not a `format!`: it has carried no
-/// interpolated value since the theme toggle moved to `web-client/client.js`, so the
-/// braces are real JavaScript braces rather than `{{`/`}}` escapes, and rendering a page
-/// no longer formats a 6 kB string. Keep it that way; re-introducing an argument means
-/// re-escaping every brace below.
+/// The preview script. A plain `const` with two `@BG_*@` placeholders, not a `format!`:
+/// the braces stay real JavaScript braces rather than `{{`/`}}` escapes, and
+/// [`theme_head`] fills the placeholders once.
 const THEME_HEAD_SCRIPT: &str = r#"<script>
 (function(){
   // The reader's DEVICE decides the mode. DEVICE is a function (not a constant) so it
@@ -80,7 +94,7 @@ const THEME_HEAD_SCRIPT: &str = r#"<script>
     var c = choice();
     return c === "auto" ? DEVICE() : c;
   }
-  var BG = { dark: '#14130f', light: '#ffffff' };
+  var BG = { dark: '@BG_DARK@', light: '@BG_LIGHT@' };
   function apply(){
     var mode = pref();
     var el = document.documentElement;
@@ -150,6 +164,38 @@ const THEME_HEAD_SCRIPT: &str = r#"<script>
 })();
 </script>"#;
 
+static PREVIEW_HEAD: LazyLock<String> = LazyLock::new(|| {
+    THEME_HEAD_SCRIPT
+        .replace("@BG_DARK@", BG_DARK)
+        .replace("@BG_LIGHT@", BG_LIGHT)
+});
+
+/// The preview's head script, with the stored override. Takes no argument: see above.
 pub fn theme_head() -> String {
-    THEME_HEAD_SCRIPT.to_string()
+    PREVIEW_HEAD.clone()
+}
+
+/// The built page's script: the device sets `data-theme` before paint, an OS flip is
+/// followed live and announced as `tali:themechange`, and print drops to light and restores
+/// afterwards. No stored override (only the preview dev menu writes one) and no colours: the
+/// canvas and status bar come from the static metas in [`theme_head_for`]. Held under 400
+/// bytes by `a_built_page_ships_only_the_device_theme_script`.
+const BUILT_THEME_SCRIPT: &str = "<script>(function(){var d=document.documentElement,q=matchMedia('(prefers-color-scheme: dark)');function a(){var m=q.matches?'dark':'light';d.dataset.theme=m;dispatchEvent(new CustomEvent('tali:themechange',{detail:{mode:m}}))}a();q.onchange=a;onbeforeprint=function(){d.dataset.theme='light'};onafterprint=a})()</script>";
+
+static BUILT_HEAD: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "<meta name=\"color-scheme\" content=\"light dark\">\n\
+         <meta name=\"theme-color\" content=\"{BG_LIGHT}\" media=\"(prefers-color-scheme: light)\">\n\
+         <meta name=\"theme-color\" content=\"{BG_DARK}\" media=\"(prefers-color-scheme: dark)\">\n\
+         {BUILT_THEME_SCRIPT}"
+    )
+});
+
+/// The theme `<head>` markup for how the page is emitted. The argument is the OUTPUT mode,
+/// never a per-document input, so a document still cannot pin its theme.
+pub fn theme_head_for(mode: OutputMode) -> String {
+    match mode {
+        OutputMode::Preview => theme_head(),
+        OutputMode::Build => BUILT_HEAD.clone(),
+    }
 }

@@ -29,9 +29,10 @@ fn the_device_is_the_only_theme_control() {
         "`theme:` must be reported as a key this tool does not have: {:?}",
         doc.warnings.iter().map(|w| &w.message).collect::<Vec<_>>()
     );
+    let built = theme_head_for(OutputMode::Build);
     for src in [forced, "Prose.\n"] {
         assert!(
-            render_html_page(src, "doc").contains(&head),
+            render_html_page(src, "doc").contains(&built),
             "every page must embed the one unforced pre-paint script"
         );
     }
@@ -118,4 +119,73 @@ fn printing_forces_the_light_theme_even_from_dark() {
         head.contains("afterprint"),
         "the page must restore the reader's theme after printing"
     );
+}
+
+/// A built page has no writer of `tali-theme`, so its head script is only the device
+/// follower, and the canvas and status-bar colours are static metas. The preview head is the
+/// full script, unchanged.
+#[test]
+fn a_built_page_ships_only_the_device_theme_script() {
+    let built = theme_head_for(OutputMode::Build);
+    let script_at = built.find("<script>").expect("an inline script");
+    let script = &built[script_at..];
+    assert!(
+        script.ends_with("</script>"),
+        "one script element: {script}"
+    );
+    assert_eq!(script.matches("<script").count(), 1, "one script: {script}");
+    assert!(
+        script.len() <= 400,
+        "the whole <script> element is {} bytes, over the 400 budget",
+        script.len()
+    );
+    for need in ["prefers-color-scheme", "tali:themechange", "beforeprint"] {
+        assert!(
+            script.contains(need) || script.contains(&need.replace("before", "onbefore")),
+            "built script lost `{need}`"
+        );
+    }
+    for gone in ["taliSetTheme", "localStorage", "theme-color", "style."] {
+        assert!(
+            !script.contains(gone),
+            "built script must not carry `{gone}`: {script}"
+        );
+    }
+
+    // The colours are static markup, read from the same two constants as the preview's BG map.
+    assert!(has_tag(
+        &built,
+        "meta",
+        &[("name", "color-scheme"), ("content", "light dark")]
+    ));
+    for (media, hex) in [("light", "#ffffff"), ("dark", "#14130f")] {
+        assert!(
+            has_tag(
+                &built,
+                "meta",
+                &[
+                    ("name", "theme-color"),
+                    ("content", hex),
+                    ("media", &format!("(prefers-color-scheme: {media})")),
+                ]
+            ),
+            "missing the {media} theme-color meta in {built}"
+        );
+    }
+
+    // The same markup lands in a built page; the preview keeps its own.
+    assert!(render_html_page("Prose.\n", "doc").contains(&built));
+    let preview = theme_head_for(OutputMode::Preview);
+    assert_eq!(preview, theme_head());
+    assert!(!has_tag(&preview, "meta", &[("name", "theme-color")]));
+    assert!(preview.contains("window.taliSetTheme"));
+    assert!(preview.contains("localStorage"));
+}
+
+#[test]
+fn the_preview_keeps_the_stored_theme_override() {
+    let head = theme_head_for(OutputMode::Preview);
+    for need in ["taliSetTheme", "tali-theme", "style.background"] {
+        assert!(head.contains(need), "preview head lost `{need}`");
+    }
 }

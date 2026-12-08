@@ -110,7 +110,9 @@ pub use page::{
 };
 // Crate-internal: `Site::page_title` is the entry point for resolving a page's tab title.
 pub(crate) use page::site_page_title;
+#[cfg(test)]
 use theme::theme_head;
+use theme::theme_head_for;
 
 /// Render a `.tmd` source string into the `RenderedDoc` block model: the parse
 /// step only (no code execution, no page chrome). The dev server diffs these
@@ -1786,10 +1788,16 @@ pub fn core_enhance_js() -> String {
 /// The prefetch fallback for browsers without speculation rules (site builds only).
 const HOVER_PREFETCH_JS: &str = include_str!("../../assets/js/hover-prefetch.js");
 
-/// The site build's `app.<hash>.js`: [`core_enhance_js`] plus what only a site wants.
+/// The site build's `app.<hash>.js`: [`core_enhance_js`] plus what only a site wants: the
+/// hover prefetch and the navbar's toggle.
 /// Single-file builds and the preview keep the plain core bundle.
 pub fn site_app_js() -> String {
-    [core_enhance_js().as_str(), HOVER_PREFETCH_JS].join("\n;\n")
+    [
+        core_enhance_js().as_str(),
+        HOVER_PREFETCH_JS,
+        crate::site::NAV_TOGGLE_JS,
+    ]
+    .join("\n;\n")
 }
 
 /// The `{js}` drawing globals for the conditional `jslibs.<hash>.js` (ships only on pages

@@ -54,7 +54,14 @@ use super::*;
 /// site.css keeps the stacked block out of the flow under that mark. The mark means
 /// "this script will place the TOC", so a page with no navbar (a standalone document) or
 /// with JS off never gets it, and its stacked block stays.
-const NAV_TOGGLE_SCRIPT: &str = "<script>(function(){var b=document.getElementById('tali-nav-toggle'),m=document.getElementById('tali-nav-links');if(!b||!m||b.dataset.navWired)return;b.dataset.navWired='1';document.documentElement.classList.add('tali-nav-wired');function set(o){b.setAttribute('aria-expanded',o?'true':'false');m.classList.toggle('tali-nav-open',o);}b.addEventListener('click',function(){set(b.getAttribute('aria-expanded')!=='true');});m.addEventListener('click',function(e){if(e.target.closest('a'))set(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.getAttribute('aria-expanded')==='true'){set(false);b.focus();}});var q=window.matchMedia('(max-width: 60rem)');function toc(){var t=document.getElementById('TOC');if(!t)return;var home=t.parentNode,after=t.nextSibling,lab=document.createElement('p');lab.className='tali-nav-toc-label';lab.textContent='On this page';function place(){if(q.matches===(t.parentNode===m))return;if(q.matches){m.appendChild(lab);m.appendChild(t);}else{if(lab.parentNode)lab.parentNode.removeChild(lab);home.insertBefore(t,after);}document.documentElement.classList.toggle('tali-toc-in-nav',q.matches);}place();q.addEventListener('change',place);}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',toc);}else{toc();}})();</script>";
+///
+/// Where it runs: the preview inlines it in the navbar's own markup ([`inline_nav_script`]),
+/// so a hot-reload re-inject wires it. A site build ships it inside the shared `app.js`
+/// ([`crate::render::site_app_js`]), which defers past parse and runs before
+/// `DOMContentLoaded`, so the lookup above still finds `#TOC`. The build keeps only the
+/// one-line mark inline (`SiteCtx::bundled_nav`), because the mark has to precede the first
+/// paint of the stacked block. The script is idempotent, so it sets the mark again.
+pub(crate) const NAV_TOGGLE_JS: &str = "(function(){var b=document.getElementById('tali-nav-toggle'),m=document.getElementById('tali-nav-links');if(!b||!m||b.dataset.navWired)return;b.dataset.navWired='1';document.documentElement.classList.add('tali-nav-wired');function set(o){b.setAttribute('aria-expanded',o?'true':'false');m.classList.toggle('tali-nav-open',o);}b.addEventListener('click',function(){set(b.getAttribute('aria-expanded')!=='true');});m.addEventListener('click',function(e){if(e.target.closest('a'))set(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.getAttribute('aria-expanded')==='true'){set(false);b.focus();}});var q=window.matchMedia('(max-width: 60rem)');function toc(){var t=document.getElementById('TOC');if(!t)return;var home=t.parentNode,after=t.nextSibling,lab=document.createElement('p');lab.className='tali-nav-toc-label';lab.textContent='On this page';function place(){if(q.matches===(t.parentNode===m))return;if(q.matches){m.appendChild(lab);m.appendChild(t);}else{if(lab.parentNode)lab.parentNode.removeChild(lab);home.insertBefore(t,after);}document.documentElement.classList.toggle('tali-toc-in-nav',q.matches);}place();q.addEventListener('change',place);}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',toc);}else{toc();}})();";
 
 /// Resolve a `_site.yml` asset path (`logo:` and `favicon:`) for a page whose depth prefix
 /// is `up`. A project-relative path gets the `../` climb back to the site root; a
@@ -183,6 +190,11 @@ impl Site {
         file.is_file().then_some(file)
     }
 
+    /// The preview's inline nav-toggle `<script>`.
+    pub(super) fn inline_nav_script(&self) -> String {
+        format!("<script>{NAV_TOGGLE_JS}</script>")
+    }
+
     /// The site navbar: a brand (site title → home) plus the configured nav
     /// items. `depth` is the current page's path depth so links resolve
     /// relative to it (a post two levels deep prefixes `../../`).
@@ -218,12 +230,6 @@ impl Site {
         }
         s.push_str("</div>");
         s.push_str("</nav></header>");
-        // Wire the burger button: toggle `aria-expanded` + a `.tali-nav-open` class
-        // the CSS shows the menu on, and close on Escape / link click. Idempotent
-        // (a `dataset.navWired` guard) so re-running it (live hot-reload re-injects the
-        // navbar) never double-binds. Inlined here, in the navbar's own HTML, to
-        // keep this fix inside the two owned files (no new asset, no other JS).
-        s.push_str(NAV_TOGGLE_SCRIPT);
         s
     }
 
@@ -964,7 +970,7 @@ mod tests {
 
     #[test]
     fn the_page_toc_moves_into_the_burger_panel_where_the_rail_cannot_fit() {
-        let js = NAV_TOGGLE_SCRIPT;
+        let js = NAV_TOGGLE_JS;
         // Gated on the SAME width at which the rail collapses (site.css's `has-toc` block).
         // A narrower gate would strand the stacked block in the gap between the two; a wider
         // one would steal the TOC off the desktop rail.
@@ -1012,7 +1018,7 @@ mod tests {
         // It is created here rather than server-rendered because it must not exist at
         // desktop widths, where the TOC goes back to its rail and a stray "On this page"
         // would be left sitting in the navbar.
-        let js = NAV_TOGGLE_SCRIPT;
+        let js = NAV_TOGGLE_JS;
         assert!(
             js.contains("On this page"),
             "the TOC joins the site links with nothing separating the two kinds of \
@@ -1049,7 +1055,7 @@ mod tests {
         // The gate is the CLASS, not a media query, and that distinction is the test: with
         // JS off the TOC never moves, stays stacked above the article, and is still late in
         // the tab order — so the link must survive exactly there.
-        let js = NAV_TOGGLE_SCRIPT;
+        let js = NAV_TOGGLE_JS;
         assert!(
             js.contains("documentElement.classList.toggle('tali-toc-in-nav'"),
             "nothing marks the document while the TOC is in the panel, so the skip link \
@@ -1075,7 +1081,7 @@ mod tests {
         //
         // The button and the menu are exempt because they PRECEDE the script in the same
         // header; only the TOC lives further down the document.
-        let js = NAV_TOGGLE_SCRIPT;
+        let js = NAV_TOGGLE_JS;
         assert!(
             js.contains("readyState"),
             "the TOC lookup runs at parse time, before `#TOC` exists further down the \
@@ -1103,7 +1109,7 @@ mod tests {
         // jump (CLS 0.23 on a 390px phone, 2026-11-13). Set ahead of the wiring guard, it
         // would mark a page whose burger is missing, and the TOC there would never be
         // placed anywhere.
-        let js = NAV_TOGGLE_SCRIPT;
+        let js = NAV_TOGGLE_JS;
         let mark = js
             .find("documentElement.classList.add('tali-nav-wired')")
             .expect("the script never marks the page, so the stacked TOC is painted first");
@@ -1121,7 +1127,7 @@ mod tests {
         // most pages (every listing, every short one) have no `#TOC` at all,
         // and an early return placed above the wiring would leave those pages with a burger
         // button that does nothing.
-        let js = NAV_TOGGLE_SCRIPT;
+        let js = NAV_TOGGLE_JS;
         let toc_at = js.find("getElementById('TOC')").expect("no TOC lookup");
         for handler in [
             "b.addEventListener('click'",

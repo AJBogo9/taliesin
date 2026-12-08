@@ -262,19 +262,35 @@ fn head_carries_the_human_readable_generator_banner() {
 }
 
 #[test]
-fn pre_paint_script_keeps_a_theme_color_meta_in_sync() {
-    // The theme-color meta is created + set from the same `BG[mode]` the canvas uses, at the
-    // one `apply()` choke point every theme change routes through — so it tracks the reader's
-    // in-page toggle, not just the OS. Assert the wiring is present in the emitted head script.
+fn the_theme_color_meta_follows_the_device_in_both_outputs() {
+    // A built page carries the status-bar colours as static metas keyed on
+    // `prefers-color-scheme`, so no script has to run before the first paint. The preview
+    // keeps the script that creates the meta from the same `BG[mode]` as the canvas, so its
+    // dev-menu toggle moves the tint too.
     let page = render_html_page("# Hello\n\nBody.\n", "Hello");
     let head = &page[..page.find("</head>").expect("page has </head>")];
+    for media in ["light", "dark"] {
+        assert!(
+            has_tag(
+                head,
+                "meta",
+                &[
+                    ("name", "theme-color"),
+                    ("media", &format!("(prefers-color-scheme: {media})"))
+                ]
+            ),
+            "a built page needs the {media} theme-color meta; head:\n{head}"
+        );
+    }
+    let preview = taliesin_core::assemble_html_page(&taliesin_core::PageParts {
+        mode: taliesin_core::OutputMode::Preview,
+        ..taliesin_core::PageParts::defaults()
+    });
     assert!(
-        head.contains(r#"meta[name="theme-color"]"#) && head.contains(r#"createElement("meta")"#),
-        "the pre-paint script must create a theme-color meta; head:\n{head}"
-    );
-    assert!(
-        head.contains(r#"mc.setAttribute("content", BG[mode]"#),
-        "the theme-color meta's content must be set from the same BG[mode] as the canvas; head:\n{head}"
+        preview.contains(r#"meta[name="theme-color"]"#)
+            && preview.contains(r#"createElement("meta")"#)
+            && preview.contains(r#"mc.setAttribute("content", BG[mode]"#),
+        "the preview script must create the theme-color meta from BG[mode]:\n{preview}"
     );
 }
 
@@ -524,10 +540,19 @@ fn the_client_apis_that_survived_the_minimalism_passes_still_ship() {
     // real page output: a fragment-level test cannot see either half.
     let doc = taliesin_core::render::render_document("hello\n");
     let html = taliesin_core::render_doc_to_page(&doc, "t", None, taliesin_core::AssetMode::Inline);
+    // The preview owns the stored override; a built page has no writer of it and ships none.
+    let preview = taliesin_core::assemble_html_page(&taliesin_core::PageParts {
+        mode: taliesin_core::OutputMode::Preview,
+        ..taliesin_core::PageParts::defaults()
+    });
     for needle in ["taliSetTheme", "tali-theme"] {
         assert!(
-            html.contains(needle),
-            "`{needle}` must ship in every page's pre-paint bootstrap"
+            preview.contains(needle),
+            "`{needle}` must ship in the preview's pre-paint bootstrap"
+        );
+        assert!(
+            !html.contains(needle),
+            "`{needle}` has no writer on a built page, so it must not ship there"
         );
     }
 }
