@@ -1437,3 +1437,75 @@ fn a_deploy_metadata_only_output_directory_is_still_usable() {
     assert!(out.join(".nojekyll").is_file(), ".nojekyll survives");
     assert!(out.join("_headers").is_file(), "_headers survives");
 }
+// ---------------------------------------------------------------------------------------
+// cell figures as files
+// ---------------------------------------------------------------------------------------
+
+/// A matplotlib figure is a light and a dark inline image in the kernel's output. A site
+/// build writes each as a file and links the pair as one `<picture>`, so a reader downloads
+/// the copy their device theme picks; a single-file build has no folder to write into and
+/// keeps them inline.
+#[test]
+fn a_site_build_writes_figures_as_files_and_a_single_file_build_inlines_them() {
+    let Some(py) = crate::support::live_python() else {
+        return;
+    };
+    let base = TempDir::new();
+    let root = base.join("src");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("_site.yml"), "title: Figs\n").unwrap();
+    let page = "---\ntitle: Figs\n---\n\n```{python}\nimport matplotlib.pyplot as plt\nplt.plot([1, 2, 3])\nplt.show()\n```\n";
+    fs::write(root.join("index.tmd"), page).unwrap();
+    let build = |args: &[&Path]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_taliesin"))
+            .arg("build")
+            .args(args)
+            .env("TALIESIN_PYTHON", &py)
+            .output()
+            .expect("run build");
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+
+    let out = base.join("out");
+    build(&[&root, Path::new("--out"), &out]);
+    let html = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(!html.contains("data:image/png"), "a figure stayed inline");
+    let tags: Vec<_> = taliesin_core::render::tags(&html).collect();
+    let value = |t: &taliesin_core::render::Tag<'_>, name: &str| {
+        taliesin_core::render::attrs(t)
+            .find(|a| a.name == name)
+            .map(|a| a.value.into_owned())
+    };
+    let source = tags
+        .iter()
+        .find(|t| t.name == "source")
+        .expect("a <source>");
+    let img = tags
+        .iter()
+        .find(|t| value(t, "class").as_deref() == Some("tali-fig"))
+        .expect("the figure <img>");
+    for href in [value(source, "srcset").unwrap(), value(img, "src").unwrap()] {
+        let name = href
+            .strip_prefix("_assets/")
+            .expect("a root page links _assets/");
+        assert!(name.starts_with("fig.") && name.ends_with(".png"), "{href}");
+        assert!(out.join(&href).is_file(), "{href} was not written");
+    }
+    assert_ne!(
+        value(source, "srcset"),
+        value(img, "src"),
+        "two files, light and dark"
+    );
+    assert!(value(img, "width").is_some() && value(img, "height").is_some());
+    assert_eq!(tags.iter().filter(|t| t.name == "picture").count(), 1);
+
+    // the same page built as one file keeps the pair inline
+    let single = base.join("single.html");
+    build(&[&root.join("index.tmd"), &single]);
+    let single_html = fs::read_to_string(&single).unwrap();
+    assert!(
+        single_html.contains("data:image/png;base64,"),
+        "a single file must stay self-contained"
+    );
+    assert!(!single_html.contains("<picture"), "no files, no <picture>");
+}

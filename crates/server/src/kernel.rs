@@ -231,9 +231,12 @@ _tali_threading.Thread.start = _tali_start_in_context
 ///     before each inline image is produced, then restoring them. The two PNGs are
 ///     emitted together as a `text/html` fragment whose `.tali-fig-light` /
 ///     `.tali-fig-dark` images the page swaps on a `data-theme` change, so the axes
-///     and text always match the surrounding page exactly (same mechanism as the
-///     theme-matched `{{< video >}}`). The standalone `image/png` is suppressed so
-///     only the dual-theme HTML is emitted.
+///     and text always match the surrounding page exactly. The standalone
+///     `image/png` is suppressed so only the dual-theme HTML is emitted. The
+///     preview and a single-file build keep the pair inline as `data:` images. A
+///     site build writes each PNG under `_assets/` and links the pair as one
+///     `<picture>` with a dark `<source>` (`render::externalize_figures`), so a
+///     reader downloads one copy, the one their device theme picks.
 ///   - a legend frame is a `Patch`, not a `Text`, so it needs its own pass: it takes
 ///     the theme *background* (keeping the author's `framealpha`) rather than going
 ///     transparent, because the box is what makes a legend readable over the data.

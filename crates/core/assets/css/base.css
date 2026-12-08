@@ -673,7 +673,10 @@
   /* Theme-matched matplotlib figures: the kernel emits a light (near-black) and a
      dark (near-white) variant of each plot; show the one matching the active theme
      so axes/text match the page exactly. Same idea as the dual {{< video >}} clip.
-     Specificity is matched to `.tali-output img` so the right variant wins. */
+     Specificity is matched to `.tali-output img` so the right variant wins.
+     A site build writes the pair as files instead: one `<picture>` whose `<img class="tali-fig">`
+     carries neither theme class, so the hide rules below never reach it and the first rule sizes
+     it exactly as it sizes an inline figure; the browser picks the dark file by media query. */
   img.tali-fig { display: block; max-width: 100%; }
   img.tali-fig-dark { display: none; }
   html[data-theme="dark"] img.tali-fig-light { display: none; }

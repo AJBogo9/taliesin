@@ -2305,3 +2305,29 @@ fn the_width_escape_has_exactly_one_definition() {
         );
     }
 }
+
+#[test]
+fn a_figure_file_is_sized_like_an_inline_figure_and_never_hidden_by_the_theme_rules() {
+    // A site build's `<picture><img class="tali-fig">` has no theme class: the plain rule
+    // sizes it, and only the two themed variants are ever hidden.
+    let plain = rule_block(BASE_CSS, "img.tali-fig {");
+    assert!(plain.contains("display: block") && plain.contains("max-width: 100%"));
+    assert!(!plain.contains("display: none"), "{plain}");
+    assert_eq!(
+        declaration_in(BASE_CSS, "img.tali-fig-dark {", "display"),
+        Some("none")
+    );
+    assert_eq!(
+        declaration_in(
+            BASE_CSS,
+            "html[data-theme=\"dark\"] img.tali-fig-light {",
+            "display"
+        ),
+        Some("none")
+    );
+    assert_eq!(
+        declaration_in(BASE_CSS, "img {", "height"),
+        Some("auto"),
+        "the PNG's width and height attributes need `height: auto` to scale down"
+    );
+}

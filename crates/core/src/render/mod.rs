@@ -93,6 +93,9 @@ use figure::{emit_figure, figure_parts};
 // can reach a `base_dir`.
 mod image_meta;
 use image_meta::ImageAnnotator;
+// A site build's cell figures as files instead of inline `data:` images (`build.rs`).
+mod figure_files;
+pub use figure_files::externalize_figures;
 // The executor sizes a cell's embedded figures as it wraps the output (`exec.rs`).
 pub use image_meta::size_embedded_pngs;
 // Visible-text extraction, shared with the TOC/slug path rather than re-derived in

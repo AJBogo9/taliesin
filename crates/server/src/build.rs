@@ -1544,6 +1544,33 @@ async fn build_one_page(
         jslibs_js: &jslibs_js,
     };
     let html = site.page_html_external(page, &pass.doc, ext);
+    // A cell's figures leave the HTML as files under `_assets/`, written after the bundle
+    // above has cleared the folder: a dark-mode reader alone downloads the dark copy. If a
+    // file cannot be written the page keeps its inline figures and the failure is an error.
+    let mut fig_error: Option<std::io::Error> = None;
+    let externalized = taliesin_core::render::externalize_figures(&html, &mut |bytes, ext| {
+        let name = format!("fig.{:016x}.{ext}", taliesin_core::hash::fnv1a_bytes(bytes));
+        let path = out.join("_assets").join(&name);
+        if !path.exists()
+            && let Err(e) = std::fs::write(&path, bytes)
+        {
+            fig_error.get_or_insert(e);
+        }
+        asset_href(&page.url, &format!("_assets/{name}"))
+    });
+    let html = match fig_error {
+        None => externalized,
+        Some(e) => {
+            let msg = format!("cannot write a figure under {}/_assets: {e}", out.display());
+            diagnostics.push(crate::lint::Diagnostic::new(
+                page.rel.clone(),
+                None,
+                msg.clone(),
+            ));
+            warnings.push((taliesin_core::Severity::Error, msg));
+            html
+        }
+    };
     // Offline-guarantee, per page: flag any external reference this page keeps, exactly like the
     // single-doc build, so the common multi-page deploy (`build <dir>`) is covered too.
     // Informational — deferred into the page's warnings and carried into the structured

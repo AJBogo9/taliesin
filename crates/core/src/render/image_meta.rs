@@ -134,20 +134,15 @@ fn splice_img_attrs(
 /// height as big-endian `u32`s. Those 24 bytes are the first 32 base64 characters, so
 /// nothing past them is decoded.
 fn png_data_uri_size(src: &str) -> Option<(u32, u32)> {
-    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
     let b64 = src.strip_prefix("data:image/png;base64,")?;
-    let head = base64_prefix(b64.get(..32)?.as_bytes())?;
-    if head[..8] != SIGNATURE || &head[12..16] != b"IHDR" {
-        return None;
-    }
-    let w = u32::from_be_bytes([head[16], head[17], head[18], head[19]]);
-    let h = u32::from_be_bytes([head[20], head[21], head[22], head[23]]);
-    (w > 0 && h > 0).then_some((w, h))
+    png_size(&base64_decode(b64.get(..32)?.as_bytes())?)
 }
 
-/// Standard-alphabet base64 to bytes, four characters to three; `None` on any other
-/// character, padding included (the 32 characters read above never reach the padding).
-fn base64_prefix(chars: &[u8]) -> Option<Vec<u8>> {
+/// Standard-alphabet base64 to bytes, four characters to three, with or without trailing
+/// `=` padding; `None` on any other character. [`png_data_uri_size`] reads the first 32
+/// characters of a URI with it, and a figure file is the whole payload
+/// ([`super::figure_files`]).
+pub(super) fn base64_decode(chars: &[u8]) -> Option<Vec<u8>> {
     let sextet = |c: u8| -> Option<u32> {
         Some(u32::from(match c {
             b'A'..=b'Z' => c - b'A',
@@ -158,14 +153,36 @@ fn base64_prefix(chars: &[u8]) -> Option<Vec<u8>> {
             _ => return None,
         }))
     };
-    let mut out = Vec::with_capacity(chars.len() / 4 * 3);
-    for quad in chars.as_chunks::<4>().0 {
-        let n = quad
+    let trimmed = chars
+        .strip_suffix(b"==")
+        .or(chars.strip_suffix(b"="))
+        .unwrap_or(chars);
+    let mut out = Vec::with_capacity(trimmed.len() / 4 * 3 + 2);
+    for group in trimmed.chunks(4) {
+        // A lone trailing character carries under 8 bits: not a valid length.
+        if group.len() == 1 {
+            return None;
+        }
+        let n = group
             .iter()
-            .try_fold(0u32, |n, &c| Some((n << 6) | sextet(c)?))?;
-        out.extend_from_slice(&n.to_be_bytes()[1..]);
+            .try_fold(0u32, |n, &c| Some((n << 6) | sextet(c)?))?
+            << (6 * (4 - group.len()));
+        out.extend_from_slice(&n.to_be_bytes()[1..group.len()]);
     }
     Some(out)
+}
+
+/// Width and height from a PNG's own bytes: the IHDR chunk a PNG must open with. `None`
+/// for anything else, or a zero side.
+pub(super) fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
+    let head = bytes.get(..24)?;
+    if head[..8] != SIGNATURE || &head[12..16] != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes([head[16], head[17], head[18], head[19]]);
+    let h = u32::from_be_bytes([head[20], head[21], head[22], head[23]]);
+    (w > 0 && h > 0).then_some((w, h))
 }
 
 /// Intrinsic pixel size of a local relative raster `src`, or `None` if it is not one we

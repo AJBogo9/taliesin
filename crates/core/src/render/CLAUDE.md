@@ -14,6 +14,7 @@ Module map:
 - `client_lang.rs` the `{js}` cell: `is_client_lang`, `JS_CELL_MIME`, `JS_CELL_CLASS`, `has_js_cells`
 - `validate.rs` the closed body vocabularies (cell options, callout kinds, div classes) + did-you-mean
 - `image_meta.rs` intrinsic image dimensions, a post-emission pass over a block's finished HTML
+- `figure_files.rs` a site build's cell figures as `_assets/fig.<hash>.png` files, a dark-mode `<picture>` for a light/dark pair, a post-pass over the finished page (`build.rs` supplies the store)
 - `text.rs`   visible-text extraction (a page's `# H1` title, a cross-reference's heading title)
 - `workers.rs` the parked big-stack threads every render runs on
 - `tests/`    `mod.rs`'s test module. `tests/mod.rs` holds the shared helpers and the tests of
