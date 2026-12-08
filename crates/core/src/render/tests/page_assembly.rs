@@ -132,12 +132,11 @@ fn a_standalone_page_minifies_the_css_it_inlines() {
         super::BASE_CSS,
         super::DARK_CSS
     );
-    // Anti-vacuity, and the reason the comment check alone is not enough: most of `raw` is
-    // base64 font payload that no minifier can touch, so the saving has to be asserted in
-    // bytes or a regression that stripped comments and nothing else would read as a pass.
-    // Measured 2026-08-09: 239,499 B raw -> 195,352 B inlined, a 44,147 B saving, almost
-    // all of it the comments (41,823 B). Collapsing whitespace buys only ~2 KB, because the
-    // minifier collapses runs to a single space rather than deleting space around `{:;`.
+    // Anti-vacuity, and the reason the comment check alone is not enough: `raw` is the
+    // token, base, and dark sheets as written, comments included, so the saving has to be
+    // asserted in bytes or a regression that stripped nothing would read as a pass.
+    // Measured 2026-12-08, after the web fonts were cut: 82,122 B raw -> 23,501 B inlined,
+    // a 58,621 B saving, almost all of it comments. 40,000 leaves a margin under that.
     assert!(
         raw.len() > css.len() + 40_000,
         "the inlined CSS ({} B) must be materially smaller than the {} B of constants it is \
