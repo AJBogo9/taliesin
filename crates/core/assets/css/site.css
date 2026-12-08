@@ -46,8 +46,13 @@
      upscaled into blur. The three-way `min()` is the width budget: `45vw` keeps a wide
      wordmark from crowding out the nav links on a phone, and `100%` caps it at its
      container. */
-  .tali-brand-logo { display: block; max-height: 1.75rem; width: auto;
+  .tali-brand-logo { display: block; max-height: 1.75rem; width: auto; height: auto;
     max-width: min(14rem, 45vw, 100%); object-fit: contain; }
+  /* A project `.svg` logo is inlined (chrome.rs `inline_svg_logo`), so it inherits from the
+     brand link where an image document inherits nothing: `color` is wanted (it is what
+     `currentColor` draws), the wordmark's bold body font is not. `font: initial` gives the
+     logo's text the defaults it was drawn with, as it had as an `<img>`. */
+  svg.tali-brand-logo { font: initial; }
   .tali-nav-links { display: flex; align-items: center; gap: .35rem; flex: 1; }
   .tali-nav-link { display: inline-flex; flex-direction: column; align-items: flex-start;
     color: var(--tali-muted); text-decoration: none; padding: .35rem .6rem;

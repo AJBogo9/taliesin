@@ -37,7 +37,8 @@ pub struct SiteConfig {
     pub url: Option<String>,
     pub favicon: Option<String>,
     /// `logo:` — the brand image for the website navbar,
-    /// resolved like `favicon:` (a project-relative path, depth-prefixed per page).
+    /// resolved like `favicon:` (a project-relative path, depth-prefixed per page). A project
+    /// `.svg` is written inline instead, so it can draw in the page's ink (`currentColor`).
     /// Deliberately ONE image slot with no size/position sub-keys: the stylesheet caps
     /// it against the bar it sits in, and the `title:` supplies its `alt`, so a branded
     /// project needs exactly this one line.

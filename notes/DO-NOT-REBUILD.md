@@ -21,6 +21,15 @@ are about to add a paragraph here, it belongs in one of those files instead.
 Each of these was filed as a backlog item and is not a task. Kept because deleting them costs a
 session to rediscover.
 
+- **A project `.svg` `logo:` is inlined, not an `<img>` (2026-12-08). Do not "simplify" it back.**
+  The blog's logo carried its own two-palette `prefers-color-scheme` query, and WebKit answers
+  that query as light inside an image document, so every iPhone in dark mode showed it black on
+  the dark bar (reproduced in WebKit 26.4 on the live site; Firefox and Chrome were fine; WebKit
+  bug 199134). Safari 27 lists a fix, but it reaches only phones that update. Inline, the logo
+  draws `currentColor` in the brand link's ink in every engine; `svg.tali-brand-logo
+  { font: initial }` stops it inheriting the bold wordmark font. Pinned by
+  `a_project_svg_logo_is_inlined_so_it_takes_the_page_ink`.
+
 - **`web-client/` has no unit tests, DELIBERATELY (FA22, ruled 2026-08-18), and the verification
   path is the chrome-devtools MCP loop, not a DOM stub.** The op-application half of the client
   is checked by driving a real preview in a real browser; `tsc` covers the types. Two reasons a

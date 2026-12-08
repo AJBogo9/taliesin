@@ -486,37 +486,38 @@ fn site_favicon_link_is_emitted_depth_relative() {
     );
 }
 
-/// The site `logo:` is the navbar brand's image, with the site `title:` as its alt, and
-/// its href resolves depth-relative exactly like `favicon:` (a post two levels down has
-/// to climb back out, or the mirrored file 404s in `_site/`). Needles the whole
-/// `<a …><img …></a>` construct: every page inlines the full CSS + JS payload, so a bare
-/// `contains("logo")` is satisfied by the stylesheet and would pass with nothing rendered.
+/// The site `logo:` is the navbar brand, written inline with the site `title:` as its
+/// name, and drawn in `currentColor` so it takes the page's ink in both palettes. As an
+/// `<img>` it painted black on the dark palette in Safari, which answers
+/// `prefers-color-scheme` inside an image as light. Needles the brand link's opening
+/// markup: every page inlines the full CSS + JS payload, so a bare `contains("logo")` is
+/// satisfied by the stylesheet and would pass with nothing rendered.
 #[test]
-fn site_logo_is_the_navbar_brand_image_depth_relative() {
+fn site_logo_is_the_inline_navbar_brand_in_the_page_ink() {
     let site = Site::discover(&corpus_dir().join("tech-blog"));
-    let home = site.render_page("index.tmd").expect("home renders");
-    assert!(
-        home.contains(
-            "<a class=\"tali-nav-brand\" href=\"index.html\">\
-             <img class=\"tali-brand-logo\" src=\"logo.svg\" alt=\"Andreas Bogossian\" /></a>"
-        ),
-        "root page navbar brand is not the configured logo"
-    );
-    let post = site
-        .render_page("posts/em-algorithm/index.tmd")
-        .expect("post renders");
-    assert!(
-        has_tag(
-            &post,
-            "img",
-            &[
-                ("class", "tali-brand-logo"),
-                ("src", "../../logo.svg"),
-                ("alt", "Andreas Bogossian")
-            ]
-        ),
-        "post logo not resolved relative to its depth"
-    );
+    for rel in ["index.tmd", "posts/em-algorithm/index.tmd"] {
+        let html = site.render_page(rel).expect("page renders");
+        assert!(
+            has_tag(
+                &html,
+                "svg",
+                &[
+                    ("class", "tali-brand-logo"),
+                    ("role", "img"),
+                    ("aria-label", "Andreas Bogossian")
+                ]
+            ),
+            "{rel}: the navbar brand is not the inline logo"
+        );
+        let brand = &html[html
+            .find("<a class=\"tali-nav-brand\"")
+            .expect("brand link")..];
+        let brand = &brand[..brand.find("</a>").expect("brand link closes")];
+        assert!(
+            brand.contains("currentColor") && !brand.contains("prefers-color-scheme"),
+            "{rel}: the logo must draw in the page's ink, not pick a palette of its own:\n{brand}"
+        );
+    }
 }
 
 /// The site emits a self-contained `404.html`: a complete page, on-theme, whose

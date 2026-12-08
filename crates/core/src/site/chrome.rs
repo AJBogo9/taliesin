@@ -76,8 +76,8 @@ pub(super) fn site_asset_href(src: &str, up: &str) -> String {
 }
 
 impl Site {
-    /// The content of the brand link (`.tali-nav-brand`): the configured `logo:` as an
-    /// `<img>`, else the escaped brand text.
+    /// The content of the brand link (`.tali-nav-brand`): the configured `logo:` (a project
+    /// `.svg` inline, any other image as an `<img>`), else the escaped brand text.
     ///
     /// **One image slot, no knobs.** The logo *replaces* the wordmark rather than sitting
     /// beside it — a logo file almost always already carries the name, and "both" would
@@ -86,9 +86,9 @@ impl Site {
     /// project is one `logo:` line and nothing else.
     ///
     /// `text` names the link either way: it is the visible label without a logo, and the
-    /// image's `alt` with one, so the link keeps an accessible name. A blank/absent project
-    /// title falls back to `Home` (what the website brand already prints) rather than
-    /// shipping `alt=""` on an image that *is* the link.
+    /// image's `alt` (or the inline logo's `aria-label`) with one, so the link keeps an
+    /// accessible name. A blank/absent project title falls back to `Home` (what the website
+    /// brand already prints) rather than shipping `alt=""` on an image that *is* the link.
     fn brand_content(&self, text: &str, up: &str) -> String {
         // A script-bearing scheme is blanked like a markdown image's ([`safe_url`]), which
         // leaves no logo, so the wordmark stands in.
@@ -107,11 +107,80 @@ impl Site {
             "" => "Home",
             t => t,
         };
+        if let Some(svg) = self.inline_svg_logo(src, label) {
+            return svg;
+        }
         format!(
             "<img class=\"tali-brand-logo\" src=\"{}\" alt=\"{}\" />",
             esc(&site_asset_href(src, up)),
             esc(label)
         )
+    }
+
+    /// A project `.svg` logo's own markup, renamed for the brand link, or `None` for a logo
+    /// that stays an `<img>` (a raster, a remote source, a file the build does not publish).
+    ///
+    /// **Inline, because an image document cannot see the page's palette.** The page paints
+    /// dark from the device's `prefers-color-scheme`, and an `<img>` SVG was meant to follow
+    /// with the same query inside it; WebKit answers that query as light inside an image, so
+    /// on every iPhone in dark mode the logo painted black on the dark bar (WebKit bug
+    /// 199134; Safari 27 lists a fix, which reaches only phones that update). Inline markup
+    /// inherits the brand link's `color`, so a logo drawn in `currentColor` takes the page's
+    /// ink in both palettes and in every engine, with no palette of its own.
+    ///
+    /// The XML prolog and anything else before the root `<svg>` is dropped; the root tag
+    /// takes `tali-brand-logo` ahead of the author's own class, and `role="img"` with the
+    /// site title as its name in place of any the file carried, so the link is named the
+    /// same way as with an `<img>`. The rest is the author's file as written, like a raw
+    /// HTML block in a page: its `<style>` applies page-wide, and it is trusted like one.
+    fn inline_svg_logo(&self, src: &str, label: &str) -> Option<String> {
+        let file = self
+            .published_asset(src)
+            .filter(|f| f.extension().is_some_and(|x| x.eq_ignore_ascii_case("svg")))?;
+        let text = std::fs::read_to_string(file).ok()?;
+        let root = render::tags(&text).find(|t| t.name.eq_ignore_ascii_case("svg"))?;
+        let mut class = String::from("tali-brand-logo");
+        let mut attrs = String::new();
+        for a in render::attrs(&root) {
+            if a.name.eq_ignore_ascii_case("class") {
+                for c in a.value.split_whitespace() {
+                    class.push(' ');
+                    class.push_str(c);
+                }
+            } else if !["role", "aria-label", "aria-labelledby", "aria-hidden"]
+                .iter()
+                .any(|n| a.name.eq_ignore_ascii_case(n))
+            {
+                attrs.push_str(&format!(" {}=\"{}\"", a.name, esc(&a.value)));
+            }
+        }
+        // A self-closing root has no body to carry its close.
+        let rest = if root.text.ends_with("/>") {
+            "</svg>"
+        } else {
+            text[root.at + root.text.len()..].trim_end()
+        };
+        Some(format!(
+            "<svg class=\"{}\" role=\"img\" aria-label=\"{}\"{attrs}>{rest}",
+            esc(&class),
+            esc(label)
+        ))
+    }
+
+    /// The project file a `_site.yml` asset path (`logo:`, `favicon:`) names, when the build
+    /// publishes one there: `None` for an external source and for a path that is no
+    /// published file. A root-absolute `/brand.svg` is from the project root, which is where
+    /// [`site_asset_href`] points every page at it.
+    fn published_asset(&self, v: &str) -> Option<PathBuf> {
+        if v.starts_with("//") || v.contains("://") || v.starts_with("data:") {
+            return None;
+        }
+        let path = crate::render::asset_fs_path(v);
+        let rel = std::path::Path::new(path.trim_start_matches('/'));
+        let reach = crate::includes::Reach::Referenced;
+        let below = crate::includes::publishable(&self.root, &self.root, rel, reach).ok()?;
+        let file = self.root.join(below);
+        file.is_file().then_some(file)
     }
 
     /// The site navbar: a brand (site title → home) plus the configured nav
@@ -305,12 +374,7 @@ impl Site {
             if v.starts_with("//") || v.contains("://") || v.starts_with("data:") {
                 continue;
             }
-            let path = crate::render::asset_fs_path(v);
-            let rel = std::path::Path::new(path.trim_start_matches('/'));
-            let reach = crate::includes::Reach::Referenced;
-            if crate::includes::publishable(&self.root, &self.root, rel, reach)
-                .is_ok_and(|below| self.root.join(below).is_file())
-            {
+            if self.published_asset(v).is_some() {
                 continue;
             }
             out.push(
@@ -709,11 +773,11 @@ mod tests {
 
     #[test]
     fn website_brand_renders_the_configured_logo_inside_the_brand_link() {
-        let html = site_with("title: Acme Research\nlogo: brand.svg\n");
+        let html = site_with("title: Acme Research\nlogo: brand.png\n");
         assert!(
             html.contains(
                 "<a class=\"tali-nav-brand\" href=\"index.html\">\
-                 <img class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"Acme Research\" /></a>"
+                 <img class=\"tali-brand-logo\" src=\"brand.png\" alt=\"Acme Research\" /></a>"
             ),
             "the navbar brand must wrap the configured logo, with the site title as its \
              alt (the link's accessible name):\n{html}"
@@ -737,6 +801,43 @@ mod tests {
             !html.contains("<img class=\"tali-brand-logo\""),
             "an unconfigured project must emit no brand image at all:\n{html}"
         );
+    }
+
+    /// A project `.svg` logo is written into the navbar as markup, not loaded through an
+    /// `<img>`: an image document cannot see the page's palette (WebKit answers
+    /// `prefers-color-scheme` inside one as light on a dark page), while inline markup draws
+    /// `currentColor` in the brand link's ink. The XML prolog goes, the root tag takes the
+    /// logo class and the site title as its name, and the author's own `class` stays.
+    #[test]
+    fn a_project_svg_logo_is_inlined_so_it_takes_the_page_ink() {
+        let root = TempDir::with_files(&[
+            ("_site.yml", "title: Acme Research\nlogo: brand.svg\n"),
+            ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
+            ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
+            (
+                "brand.svg",
+                "<?xml version=\"1.0\"?>\n<!-- exported -->\n<svg \
+                 xmlns=\"http://www.w3.org/2000/svg\" class=\"mark\" viewBox=\"0 0 10 10\" \
+                 width=\"10\" height=\"10\" role=\"presentation\" aria-label=\"old\">\
+                 <path fill=\"currentColor\" d=\"M0 0h10v10z\"/></svg>\n",
+            ),
+        ]);
+        let site = Site::discover(&root);
+        let svg = "<svg class=\"tali-brand-logo mark\" role=\"img\" aria-label=\"Acme Research\" \
+                   xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" width=\"10\" \
+                   height=\"10\"><path fill=\"currentColor\" d=\"M0 0h10v10z\"/></svg>";
+        for rel in ["index.tmd", "posts/deep.tmd"] {
+            let html = site.render_page(rel).unwrap();
+            assert!(
+                html.contains(&format!("\">{svg}</a>")),
+                "{rel}: the brand link must hold the logo's own markup, renamed by the site \
+                 title:\n{html}"
+            );
+            assert!(
+                !html.contains("<img class=\"tali-brand-logo\"") && !html.contains("<?xml"),
+                "{rel}: no image element and no XML prolog in the page:\n{html}"
+            );
+        }
     }
 
     /// A directory-walked site has no required entry file, so a site
@@ -767,14 +868,14 @@ mod tests {
         // Same depth rule `favicon:` uses: a project-relative path is written from the
         // site root, so a nested page has to climb back out or the image 404s in `_site/`.
         let root = TempDir::with_files(&[
-            ("_site.yml", "title: Acme\nlogo: brand.svg\n"),
+            ("_site.yml", "title: Acme\nlogo: brand.png\n"),
             ("index.tmd", "---\ntitle: Home\n---\n\nx\n"),
             ("posts/deep.tmd", "---\ntitle: Deep\n---\n\ny\n"),
         ]);
         let site = Site::discover(&root);
         let deep = site.render_page("posts/deep.tmd").unwrap();
         assert!(
-            deep.contains("<img class=\"tali-brand-logo\" src=\"../brand.svg\" alt=\"Acme\" />"),
+            deep.contains("<img class=\"tali-brand-logo\" src=\"../brand.png\" alt=\"Acme\" />"),
             "a page one level down must climb back to the logo:\n{deep}"
         );
         // A site-absolute or external source is written as the author meant it: prefixing
@@ -837,13 +938,13 @@ mod tests {
         // The logo IS the link's content, so `alt=""` would leave a link with no
         // accessible name at all — the failure a decorative empty alt is correct for
         // everywhere else.
-        let html = site_with("title: \"  \"\nlogo: brand.svg\n");
+        let html = site_with("title: \"  \"\nlogo: brand.png\n");
         assert!(
-            html.contains("<img class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"Home\" />"),
+            html.contains("<img class=\"tali-brand-logo\" src=\"brand.png\" alt=\"Home\" />"),
             "a blank project title must fall back to a real name, never `alt=\"\"`:\n{html}"
         );
         assert!(
-            !html.contains("class=\"tali-brand-logo\" src=\"brand.svg\" alt=\"\""),
+            !html.contains("class=\"tali-brand-logo\" src=\"brand.png\" alt=\"\""),
             "a meaningful brand image must never ship an empty alt:\n{html}"
         );
     }
