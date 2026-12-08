@@ -859,6 +859,20 @@ fn the_chrome_margins_are_on_the_spacing_scale_too() {
     );
 }
 
+/// The open phone menu dims the page below the bar with the shared scrim token. The dimmed
+/// area is also what a tap outside the menu lands on (`nav_menu.rs` runs the close).
+#[test]
+fn the_open_phone_menu_dims_the_page_below_the_bar() {
+    let rule = SITE_CSS
+        .split(".tali-site-nav:has(.tali-nav-open)::before")
+        .nth(1)
+        .and_then(|r| r.split('}').next())
+        .expect("no scrim under the open phone menu");
+    for decl in ["top: 100%", "background: var(--tali-scrim)"] {
+        assert!(rule.contains(decl), "the scrim lacks `{decl}`:{rule}");
+    }
+}
+
 /// The sticky bar has one height, `--tali-nav-h`: the offset every `[data-block-id]`
 /// scroll-margin and the sticky TOC read.
 ///

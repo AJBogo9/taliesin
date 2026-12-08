@@ -9,7 +9,10 @@ use super::*;
 /// screen-reader-operable: it toggles the button's `aria-expanded` and a
 /// `.tali-nav-open` class on the `.tali-nav-links` menu (the CSS reveals the menu on
 /// that class instead of the old `:checked` selector), and closes the menu on
-/// Escape or when a nav link is followed. The `data-nav-wired` guard makes it safe
+/// Escape, when a nav link is followed, or on a tap outside it. On a phone that tap lands
+/// on the dimmed area site.css draws under the open panel, which belongs to the header, so
+/// the listener sits on the header: iOS Safari sends no click to a document listener for a
+/// tap on an element without one. The `data-nav-wired` guard makes it safe
 /// to re-run when the live preview re-injects the navbar on hot reload.
 ///
 /// It **also carries the page TOC into the panel below 60rem** (2026-09-11). Under that
@@ -61,7 +64,7 @@ use super::*;
 /// `DOMContentLoaded`, so the lookup above still finds `#TOC`. The build keeps only the
 /// one-line mark inline (`SiteCtx::bundled_nav`), because the mark has to precede the first
 /// paint of the stacked block. The script is idempotent, so it sets the mark again.
-pub(crate) const NAV_TOGGLE_SCRIPT: &str = "<script>(function(){var b=document.getElementById('tali-nav-toggle'),m=document.getElementById('tali-nav-links');if(!b||!m||b.dataset.navWired)return;b.dataset.navWired='1';document.documentElement.classList.add('tali-nav-wired');function set(o){b.setAttribute('aria-expanded',o?'true':'false');m.classList.toggle('tali-nav-open',o);}b.addEventListener('click',function(){set(b.getAttribute('aria-expanded')!=='true');});m.addEventListener('click',function(e){if(e.target.closest('a'))set(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.getAttribute('aria-expanded')==='true'){set(false);b.focus();}});var q=window.matchMedia('(max-width: 60rem)');function toc(){var t=document.getElementById('TOC');if(!t)return;var home=t.parentNode,after=t.nextSibling,lab=document.createElement('p');lab.className='tali-nav-toc-label';lab.textContent='On this page';function place(){if(q.matches===(t.parentNode===m))return;if(q.matches){m.appendChild(lab);m.appendChild(t);}else{if(lab.parentNode)lab.parentNode.removeChild(lab);home.insertBefore(t,after);}document.documentElement.classList.toggle('tali-toc-in-nav',q.matches);}place();q.addEventListener('change',place);}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',toc);}else{toc();}})();</script>";
+pub(crate) const NAV_TOGGLE_SCRIPT: &str = "<script>(function(){var b=document.getElementById('tali-nav-toggle'),m=document.getElementById('tali-nav-links');if(!b||!m||b.dataset.navWired)return;b.dataset.navWired='1';document.documentElement.classList.add('tali-nav-wired');function set(o){b.setAttribute('aria-expanded',o?'true':'false');m.classList.toggle('tali-nav-open',o);}b.addEventListener('click',function(){set(b.getAttribute('aria-expanded')!=='true');});m.addEventListener('click',function(e){if(e.target.closest('a'))set(false);});var h=b.closest('.tali-site-nav');if(h)h.addEventListener('click',function(e){if(b.getAttribute('aria-expanded')==='true'&&!b.contains(e.target)&&!m.contains(e.target))set(false);});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.getAttribute('aria-expanded')==='true'){set(false);b.focus();}});var q=window.matchMedia('(max-width: 60rem)');function toc(){var t=document.getElementById('TOC');if(!t)return;var home=t.parentNode,after=t.nextSibling,lab=document.createElement('p');lab.className='tali-nav-toc-label';lab.textContent='On this page';function place(){if(q.matches===(t.parentNode===m))return;if(q.matches){m.appendChild(lab);m.appendChild(t);}else{if(lab.parentNode)lab.parentNode.removeChild(lab);home.insertBefore(t,after);}document.documentElement.classList.toggle('tali-toc-in-nav',q.matches);}place();q.addEventListener('change',place);}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',toc);}else{toc();}})();</script>";
 
 /// [`NAV_TOGGLE_SCRIPT`] without its tags, for the shared `app.js`.
 pub(crate) fn nav_toggle_js() -> &'static str {

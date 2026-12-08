@@ -11,6 +11,7 @@ mod diagnostics;
 mod hover_prefetch;
 mod includes;
 mod live_edit;
+mod nav_menu;
 mod page;
 mod personas;
 mod repo;

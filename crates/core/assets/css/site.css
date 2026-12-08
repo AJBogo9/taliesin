@@ -163,6 +163,13 @@
     /* The button toggles this class (see the inline nav script); replaces the old
        `.tali-nav-toggle:checked ~ .tali-nav-links` checkbox-hack selector. */
     .tali-nav-links.tali-nav-open { display: flex; }
+    /* The page below the open menu is dimmed, and the dimmed area is what a tap outside
+       the menu lands on. It belongs to the header, so the tap arrives at the header's
+       listener (the nav script), which closes the menu, and never reaches a link under it.
+       It comes before the panel in tree order, so the panel paints above it. */
+    .tali-site-nav:has(.tali-nav-open)::before { content: ""; position: absolute;
+      top: 100%; left: 0; right: 0; height: 100vh; background: var(--tali-scrim);
+      cursor: pointer; }
     .tali-nav-link { padding: .7rem 1.15rem; border-radius: 0; }
 
     /* The panel holds two kinds of navigation now: links that LEAVE the page and a TOC
