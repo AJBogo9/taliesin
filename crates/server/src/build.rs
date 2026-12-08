@@ -1713,7 +1713,7 @@ impl AssetBundle {
 /// [`AssetBundle::write_conditional`] then writes whichever ones a page actually did link
 /// (item 137).
 fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
-    use taliesin_core::hash::{fnv1a, fnv1a_bytes};
+    use taliesin_core::hash::fnv1a;
     let dir = out.join("_assets");
     let _ = std::fs::remove_dir_all(&dir); // own the lifecycle; clear stale hashes
     std::fs::create_dir_all(&dir)?;
@@ -1740,11 +1740,7 @@ fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
     let mut katex_font_hrefs: Vec<(&str, String)> = Vec::new();
     let mut katex_fonts: Vec<(String, &'static [u8])> = Vec::new();
     for (src_name, bytes) in taliesin_core::KATEX_FONT_FILES {
-        let name = format!(
-            "{}.{:x}.woff2",
-            src_name.strip_suffix(".woff2").unwrap_or(src_name),
-            fnv1a_bytes(bytes)
-        );
+        let name = taliesin_core::katex_font_file(src_name, bytes);
         katex_font_hrefs.push((src_name, name.clone()));
         katex_fonts.push((name, *bytes));
     }

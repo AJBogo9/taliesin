@@ -301,7 +301,11 @@ pub fn assemble_html_page(p: &PageParts) -> String {
         AssetMode::External(a) => {
             let style_block = format!("<link rel=\"stylesheet\" href=\"{}\">", a.app_css);
             let katex_block = if p.ship_katex {
-                format!("\n<link rel=\"stylesheet\" href=\"{}\">", a.katex_css)
+                format!(
+                    "\n<link rel=\"stylesheet\" href=\"{}\">{}",
+                    a.katex_css,
+                    katex_face_preloads(a.katex_css, p.body)
+                )
             } else {
                 String::new()
             };
@@ -636,6 +640,30 @@ pub fn favicon_link(href: &str) -> String {
     format!("<link rel=\"icon\"{ty} href=\"{h}\" />")
 }
 
+/// Preloads for the two KaTeX faces nearly every formula draws, so a math page's fonts are
+/// requested with the HTML instead of after the math sheet has arrived and been applied:
+/// Main-Regular (digits, operators, brackets) always, Math-Italic only when a formula has a
+/// variable. A site build writes the faces beside `katex.<hash>.css` under the names
+/// [`katex_font_file`] gives them, so each href is the sheet's own, with the file name
+/// swapped.
+fn katex_face_preloads(katex_css: &str, body: &str) -> String {
+    let dir = &katex_css[..katex_css.rfind('/').map_or(0, |i| i + 1)];
+    let mut faces = vec!["KaTeX_Main-Regular.woff2"];
+    if has_class(body, |c| c == "mathnormal") {
+        faces.push("KaTeX_Math-Italic.woff2");
+    }
+    faces
+        .into_iter()
+        .filter_map(|name| KATEX_FONT_FILES.iter().find(|(n, _)| *n == name))
+        .map(|(name, bytes)| {
+            format!(
+                "\n<link rel=\"preload\" href=\"{dir}{}\" as=\"font\" type=\"font/woff2\" crossorigin>",
+                katex_font_file(name, bytes)
+            )
+        })
+        .collect()
+}
+
 /// The bundled taliesin mark (the T mark, `web-client/favicon.svg`), base64-encoded by
 /// `build.rs` for a `data:` URI: the default favicon when a project configures none.
 const FAVICON_SVG_BASE64: &str = include_str!(concat!(env!("OUT_DIR"), "/favicon.b64"));
@@ -764,6 +792,56 @@ mod tests {
         // Scripts as deferred external refs.
         assert!(html.contains("<script src=\"_assets/app.cccc.js\" defer></script>"));
         assert!(html.contains("src=\"_assets/jslibs.eeee.js\" defer"));
+    }
+
+    /// A math page preloads the two KaTeX faces nearly every formula draws, from beside the
+    /// math sheet, so its math shows in its own font sooner: Main-Regular whenever the page
+    /// has math, Math-Italic only when a formula has a variable (`mathnormal`). A math-free
+    /// page preloads nothing.
+    #[test]
+    fn external_math_pages_preload_their_katex_faces() {
+        let preloads = |body: &str, ship_katex: bool| -> Vec<String> {
+            let html = assemble_html_page(&PageParts {
+                with_site_css: true,
+                ship_katex,
+                body,
+                assets: AssetMode::External(ExternalAssets {
+                    app_css: "../_assets/app.aaaa.css",
+                    katex_css: "../_assets/katex.bbbb.css",
+                    app_js: "../_assets/app.cccc.js",
+                    jslibs_js: "../_assets/jslibs.eeee.js",
+                }),
+                ..PageParts::defaults()
+            });
+            tags(&html)
+                .filter(|t| t.name.eq_ignore_ascii_case("link"))
+                .filter(|t| attrs(t).any(|a| a.name == "rel" && a.value == "preload"))
+                .map(|t| {
+                    attrs(&t)
+                        .filter(|a| a.name != "rel")
+                        .map(|a| format!("{}={}", a.name, a.value))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        let face = |name: &str| {
+            let (_, bytes) = KATEX_FONT_FILES.iter().find(|(n, _)| *n == name).unwrap();
+            format!(
+                "href=../_assets/{} as=font type=font/woff2 crossorigin=",
+                katex_font_file(name, bytes)
+            )
+        };
+        let main = face("KaTeX_Main-Regular.woff2");
+        let italic = face("KaTeX_Math-Italic.woff2");
+
+        let variable =
+            "<main><span class=\"katex\"><span class=\"mord mathnormal\">x</span></span></main>";
+        assert_eq!(preloads(variable, true), [main.clone(), italic]);
+        let numbers = "<main><span class=\"katex\"><span class=\"mord\">2</span></span></main>";
+        assert_eq!(preloads(numbers, true), [main]);
+        let prose = "<main><p>The class mathnormal is only named here.</p></main>";
+        assert!(preloads(prose, false).is_empty());
     }
 
     #[test]

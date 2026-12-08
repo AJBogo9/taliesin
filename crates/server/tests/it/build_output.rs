@@ -350,7 +350,9 @@ fn external_inlines_enhancer_registry_before_an_author_script() {
 }
 
 /// The body and code faces are the reader's system fonts, so a site build ships no web
-/// font of its own: every `.woff2` in `_assets/` is a KaTeX face, and no page preloads one.
+/// font of its own: every `.woff2` in `_assets/` is a KaTeX face. Only a math page preloads
+/// fonts, and only KaTeX faces the build wrote (a preload of a missing file is a 404 on
+/// every math page).
 #[test]
 fn a_site_build_ships_no_web_font_but_katex() {
     let base = TempDir::new();
@@ -388,14 +390,36 @@ fn a_site_build_ships_no_web_font_but_katex() {
         assert!(face.starts_with("KaTeX_"), "a non-KaTeX web font: {face}");
     }
 
-    for page in ["index.html", "sub/math.html"] {
+    let preloaded_fonts = |page: &str| -> Vec<String> {
         let html = std::fs::read_to_string(out.join(page)).unwrap();
-        let preloads_font = taliesin_core::render::tags(&html).any(|t| {
-            t.name.eq_ignore_ascii_case("link")
-                && taliesin_core::render::attrs(&t)
-                    .any(|a| a.name.eq_ignore_ascii_case("as") && a.value == "font")
-        });
-        assert!(!preloads_font, "{page} preloads a font");
+        taliesin_core::render::tags(&html)
+            .filter(|t| {
+                t.name.eq_ignore_ascii_case("link")
+                    && taliesin_core::render::attrs(t)
+                        .any(|a| a.name.eq_ignore_ascii_case("as") && a.value == "font")
+            })
+            .filter_map(|t| {
+                taliesin_core::render::attrs(&t)
+                    .find(|a| a.name.eq_ignore_ascii_case("href"))
+                    .map(|a| a.value.into_owned())
+            })
+            .collect()
+    };
+    assert!(
+        preloaded_fonts("index.html").is_empty(),
+        "a prose page preloads a font"
+    );
+    let math = preloaded_fonts("sub/math.html");
+    assert_eq!(math.len(), 2, "Main-Regular and Math-Italic: {math:?}");
+    for href in &math {
+        let name = href
+            .strip_prefix("../_assets/")
+            .expect("beside the math sheet");
+        assert!(name.starts_with("KaTeX_"), "a non-KaTeX preload: {href}");
+        assert!(
+            faces.iter().any(|f| f == name),
+            "preloads a face never written: {href}"
+        );
     }
 }
 

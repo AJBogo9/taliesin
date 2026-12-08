@@ -1763,6 +1763,17 @@ pub fn katex_css_linked_fonts(hrefs: &[(&str, String)]) -> String {
     css
 }
 
+/// The content-hashed name a site build ships a KaTeX face under, beside `katex.<hash>.css`
+/// in `_assets/`: `KaTeX_Main-Regular.woff2` becomes `KaTeX_Main-Regular.<hash>.woff2`. One
+/// definition, so the file the build writes and the preload a math page emits agree.
+pub fn katex_font_file(src_name: &str, bytes: &[u8]) -> String {
+    format!(
+        "{}.{:x}.woff2",
+        src_name.strip_suffix(".woff2").unwrap_or(src_name),
+        crate::hash::fnv1a_bytes(bytes)
+    )
+}
+
 /// The base framework stylesheet (layout + reader chrome), for tests that need to
 /// assert a retired feature's CSS is gone without reaching into a full page render.
 pub fn base_css() -> &'static str {
