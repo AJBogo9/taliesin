@@ -1,7 +1,7 @@
 //! Code cells: the `{js}` runtime and its reactive graph, and the cells a container hands
 //! to the executor.
 
-use crate::support::{corpus_dir, has_tag};
+use crate::support::{corpus_dir, has_tag, node};
 use std::process::Command;
 use taliesin_core::OutputMode;
 use taliesin_core::render::{
@@ -217,39 +217,6 @@ fn extract(name: &str) -> String {
         + start
         + "\n  }\n".len();
     src[start..end].to_string()
-}
-
-/// Run `script` in node and return its stdout, or `None` when node is absent (which
-/// `TALIESIN_REQUIRE_NODE` turns into a failure).
-fn node(script: &str) -> Option<String> {
-    let require = std::env::var_os("TALIESIN_REQUIRE_NODE").is_some();
-    let have_node =
-        matches!(Command::new("node").arg("--version").output(), Ok(o) if o.status.success());
-    if !have_node {
-        assert!(
-            !require,
-            "TALIESIN_REQUIRE_NODE=1 but `node` is unavailable: the reactive runtime rules \
-             cannot run, and skipping them is how this coverage silently dies"
-        );
-        eprintln!("skipping reactive_downstream: node unavailable");
-        return None;
-    }
-    let out = Command::new("node")
-        .arg("-e")
-        .arg(script)
-        .output()
-        .expect("launch node");
-    assert!(
-        out.status.success(),
-        "node failed running the extracted rule:\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    Some(
-        String::from_utf8(out.stdout)
-            .expect("utf-8")
-            .trim()
-            .to_string(),
-    )
 }
 
 #[test]

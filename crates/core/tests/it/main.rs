@@ -8,6 +8,7 @@ mod cells;
 mod cite;
 mod corpus;
 mod diagnostics;
+mod hover_prefetch;
 mod includes;
 mod live_edit;
 mod page;

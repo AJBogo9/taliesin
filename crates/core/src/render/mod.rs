@@ -1783,6 +1783,15 @@ pub fn core_enhance_js() -> String {
     [CODE_ENHANCE_JS, TOC_SPY_JS].join("\n;\n")
 }
 
+/// The prefetch fallback for browsers without speculation rules (site builds only).
+const HOVER_PREFETCH_JS: &str = include_str!("../../assets/js/hover-prefetch.js");
+
+/// The site build's `app.<hash>.js`: [`core_enhance_js`] plus what only a site wants.
+/// Single-file builds and the preview keep the plain core bundle.
+pub fn site_app_js() -> String {
+    [core_enhance_js().as_str(), HOVER_PREFETCH_JS].join("\n;\n")
+}
+
 /// The `{js}` drawing globals for the conditional `jslibs.<hash>.js` (ships only on pages
 /// with `{js}` cells): vendored d3 + Observable Plot. **Must stay the External-mode twin of
 /// [`js_cell_head`]** — a global present on one path and absent on the other is a cell that

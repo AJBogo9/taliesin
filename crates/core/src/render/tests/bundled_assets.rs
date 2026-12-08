@@ -1574,6 +1574,20 @@ fn core_enhance_js_has_our_scripts_not_the_big_libs() {
     );
 }
 
+#[test]
+fn site_app_js_adds_hover_prefetch_to_the_core_bundle() {
+    let site = site_app_js();
+    assert!(site.starts_with(&core_enhance_js()), "core bundle first");
+    assert!(
+        site.contains("rel = \"prefetch\""),
+        "hover prefetch missing"
+    );
+    assert!(
+        !core_enhance_js().contains("rel = \"prefetch\""),
+        "single-file builds and the preview must not get the hover script"
+    );
+}
+
 /// PL10: a `{js}` runtime throw must not leak a raw stack trace to readers of BUILT output.
 /// The error box shows the full stack only in the live preview (client.js defines
 /// `taliOpenPageSource`); built/published pages get a terse themed message. The full error is

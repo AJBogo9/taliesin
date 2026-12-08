@@ -1708,7 +1708,7 @@ fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
         "css",
         &taliesin_core::minify_css(&taliesin_core::shared_site_css()),
     )?;
-    let app_js = named("app", "js", &taliesin_core::core_enhance_js())?;
+    let app_js = named("app", "js", &taliesin_core::site_app_js())?;
     // The KaTeX faces (T6, the math sibling of item 150): NAMED here because the math
     // sheet references them by hashed sibling name, but not written; they land beside
     // katex.css in `write_conditional`, so a prose-only project still ships no math
@@ -3894,8 +3894,12 @@ mod asset_bundle_tests {
             "the {{js}}-cell libs were rewritten on the way to disk"
         );
         assert!(
-            read(&bundle.app_js) == taliesin_core::core_enhance_js(),
+            read(&bundle.app_js) == taliesin_core::site_app_js(),
             "app.js should ship verbatim now that minify_js is gone"
+        );
+        assert!(
+            read(&bundle.app_js).contains("rel = \"prefetch\""),
+            "the site bundle carries the hover-prefetch fallback"
         );
         // Control: CSS IS still minified, or the assertions above would pass just as well
         // against a `write_asset_bundle` that had stopped transforming anything at all.

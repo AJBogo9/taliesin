@@ -6,6 +6,7 @@
 use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use taliesin_core::render::{Tag, attrs, tags};
 
@@ -212,4 +213,37 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+/// Run `script` in node and return its stdout, or `None` when node is absent (which
+/// `TALIESIN_REQUIRE_NODE` turns into a failure).
+pub fn node(script: &str) -> Option<String> {
+    let require = std::env::var_os("TALIESIN_REQUIRE_NODE").is_some();
+    let have_node =
+        matches!(Command::new("node").arg("--version").output(), Ok(o) if o.status.success());
+    if !have_node {
+        assert!(
+            !require,
+            "TALIESIN_REQUIRE_NODE=1 but `node` is unavailable: the node-backed rules \
+             cannot run, and skipping them is how this coverage silently dies"
+        );
+        eprintln!("skipping a node-backed test: node unavailable");
+        return None;
+    }
+    let out = Command::new("node")
+        .arg("-e")
+        .arg(script)
+        .output()
+        .expect("launch node");
+    assert!(
+        out.status.success(),
+        "node failed running the script:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Some(
+        String::from_utf8(out.stdout)
+            .expect("utf-8")
+            .trim()
+            .to_string(),
+    )
 }
