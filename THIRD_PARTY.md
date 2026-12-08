@@ -34,8 +34,8 @@ Plot) and
   No Octicons package is bundled; only individual path data. License:
   <https://github.com/primer/octicons/blob/main/LICENSE>.
 
-The other scripts under `crates/core/assets/js/` (`tali-js.js` and the `code-enhance/`
-fragments) are Taliesin's own, under the project's AGPL-3.0-only license.
+The other scripts under `crates/core/assets/js/` (`tali-js.js`, `hover-prefetch.js` and the
+`code-enhance/` fragments) are Taliesin's own, under the project's AGPL-3.0-only license.
 
 ## Loaded at runtime
 

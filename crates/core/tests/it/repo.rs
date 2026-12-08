@@ -315,7 +315,7 @@ fn is_asset(p: &Path) -> bool {
 /// Adding a new vendored lib without documenting it fails `vendored_js_is_attributed`.
 // (code-enhance.js is now authored as per-feature fragments under the
 // `code-enhance/` subdirectory, which the non-recursive read_dir below skips.)
-const OWN_JS: &[&str] = &["tali-js.js"];
+const OWN_JS: &[&str] = &["tali-js.js", "hover-prefetch.js"];
 
 fn third_party_md() -> String {
     let core = Path::new(env!("CARGO_MANIFEST_DIR"));
