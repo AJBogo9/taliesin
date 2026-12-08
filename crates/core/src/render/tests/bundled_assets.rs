@@ -514,6 +514,25 @@ fn no_bundled_stylesheet_opts_into_view_transitions() {
     }
 }
 
+/// A section link or a TOC click jumps in one frame: no bundled sheet makes the page glide
+/// there (on a long post the glide ran over a second, and only began once the page loaded).
+#[test]
+fn no_bundled_stylesheet_scrolls_smoothly() {
+    for (name, css) in [
+        ("tokens.css", TOKENS_CSS),
+        ("tokens-dark.css", TOKENS_DARK_CSS),
+        ("base.css", BASE_CSS),
+        ("dark.css", DARK_CSS),
+        ("site.css", SITE_CSS),
+    ] {
+        assert!(
+            !css.replace(char::is_whitespace, "")
+                .contains("scroll-behavior:smooth"),
+            "{name} turns on smooth scrolling"
+        );
+    }
+}
+
 /// The UI-boundary token must clear the WCAG 1.4.11 3:1 floor against BOTH surfaces a control
 /// can sit on: the page background and the code background (a `kbd` and the copy button sit on
 /// code-bg). The hairline `--tali-border` stays decorative and is deliberately not checked.

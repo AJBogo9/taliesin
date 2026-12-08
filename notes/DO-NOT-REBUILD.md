@@ -34,6 +34,11 @@ session to rediscover.
   owner: performance over analytics, everything should feel instant. Chrome keeps the old page on
   screen until the new one paints, and the fade cost about 300 ms per click. A page change now
   switches at once.
+- **Smooth scrolling is cut (2026-12-08). Do not re-add `scroll-behavior: smooth`.** Reason:
+  owner: everything should feel instant. On a long post a TOC click glided for up to a
+  second, and a link to a section (which Chrome only follows once the page has loaded) glided
+  5,000 px for 1.1 s on a throttled phone. A section jump now lands in one frame. The
+  preview's own scroll-to-source keeps its explicit smooth scroll; it is an author tool.
 - **The bundled web fonts are cut (2026-12-08). Do not re-add Literata, JetBrains Mono or any
   `@font-face` for the body or code.** Reason: owner: performance over analytics, everything should
   feel instant. They were 48 KB per first visit and caused a visible font swap. The body is

@@ -32,8 +32,8 @@
 (() => {
   const root = document.getElementById("tali-root");
   if (!root) return; // the client mounts into #tali-root; nothing to do without it
-  // Honour prefers-reduced-motion for JS-initiated scrolls (PA-B6): the CSS scroll-behavior
-  // gate never covers a programmatic scrollIntoView/scrollTo.
+  // The preview's own scrolls glide, except for a reader who asked for reduced motion
+  // (PA-B6). Pages themselves jump: no bundled sheet sets `scroll-behavior`.
   const scrollBehavior = () =>
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? "auto"
@@ -809,7 +809,7 @@
   // the left margin; that is reachable through raw HTML with an explicit oversized width, a
   // width-escape div, or a narrow / zoomed viewport. Guarding the call leaves the common
   // case with no programmatic scroll at all, which is what keeps anchoring alone.
-  // `instant` overrides the page's smooth scroll-behavior so the restore never animates.
+  // `instant`, so the restore never animates whatever an author's CSS sets.
   const keepScroll = (/** @type {() => void} */ fn) => {
     const x = window.scrollX;
     fn();

@@ -2,7 +2,6 @@
   /* The owned palette (light + dark) + fonts/geometry/motion tokens live in
      tokens.css, `include_str!`'d ahead of this file so they are
      declared exactly once. See tokens.css. */
-  html { scroll-behavior: smooth; }
 
   /* Reactive input controls ({{< input ... >}}). A labeled native control feeding the
      {js} reactive graph; native controls inherit color-scheme so dark just works. */
@@ -818,11 +817,10 @@
     h2 { font-size: 1.28rem; }                           /* 20.5px = 1.6rem  x .8 */
     h3 { font-size: 1.04rem; }                           /* 16.6px = 1.3rem  x .8 */
   }
-  /* honor reduced-motion: collapse transitions/animations (fades) to near-instant,
-     and drop smooth scrolling */
+  /* honor reduced-motion: collapse transitions/animations (fades) to near-instant */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important;
-      transition-duration: .001ms !important; scroll-behavior: auto !important; }
+      transition-duration: .001ms !important; }
     /* Except the preview's click-to-source outline: a colour fade, not motion, and
        collapsing it (fill-mode forwards) lands on its transparent end keyframe, so the
        target was never marked at all. */
