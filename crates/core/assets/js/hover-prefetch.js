@@ -48,7 +48,7 @@
   document.addEventListener("pointerout", function () { clearTimeout(timer); });
   document.addEventListener("pointerdown", function (e) {
     if (/** @type {PointerEvent} */ (e).pointerType !== "touch") return;
-    var href = pageUrl(e.target);
+    const href = pageUrl(e.target);
     if (href) prefetch(href);
   });
 })();

@@ -214,6 +214,11 @@ icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and th
 `width=`, `height=` and `dark=` (cut 2026-12-04), `code-fold: show` (cut 2026-12-04),
 `.column-margin` (cut 2026-12-04) and `@sec-` references (cut 2026-12-04).
 
+- **2026-12-08 hover prefetch, an own fallback** (owner: performance over analytics, everything
+  should feel instant): `assets/js/hover-prefetch.js` prefetches a page link after 65 ms of
+  pointer rest (a touch `pointerdown` at once) where `speculationrules` is unsupported. It is
+  our own small script, not the third-party instant.page module, and ships in site builds only
+  (`site_app_js()`), useful because HTML is now cacheable for five minutes.
 - **2026-12-08 prerender returns** (owner: performance over analytics, everything should feel
   instant): a site build's speculation rule is `prerender` at `moderate` eagerness, not `prefetch`.
   The old objection (a prerendered page runs its `{js}` cells for a visit that may never happen)
@@ -775,8 +780,3 @@ headings deliberately excluded).
   two signals are unaffected and stay separate.)
 - **2026-07-18 PMF re-derivations:** the reader "Cite this" box (D70) was REVIVED and shipped as B1;
   the deck desktop "async handout" reading view stays CUT (do not re-open without a fresh ruling).
-- **2026-12-08 hover prefetch, an own fallback** (owner: performance over analytics, everything
-  should feel instant): `assets/js/hover-prefetch.js` prefetches a page link after 65 ms of
-  pointer rest (a touch `pointerdown` at once) where `speculationrules` is unsupported. It is
-  our own small script, not the third-party instant.page module, and ships in site builds only
-  (`site_app_js()`), useful because HTML is now cacheable for five minutes.
