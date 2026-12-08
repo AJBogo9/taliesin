@@ -850,3 +850,59 @@ fn no_q_prefixed_identifier_ships_in_emitted_markup() {
         );
     }
 }
+
+/// A prerendered page runs no `{js}` cell until the reader opens it. The shipped
+/// `whenActive` gate is run in node against a stand-in document that fires the events.
+#[test]
+fn a_prerendered_page_starts_its_cells_on_activation() {
+    let script = format!(
+        "{}\n\
+         function world(prerendering) {{\n\
+           var listeners = {{}};\n\
+           global.document = {{\n\
+             prerendering: prerendering,\n\
+             addEventListener: function (type, fn) {{ (listeners[type] = listeners[type] || []).push(fn); }},\n\
+           }};\n\
+           return {{\n\
+             fire: function (type) {{ var l = listeners[type] || []; listeners[type] = []; l.forEach(function (f) {{ f(); }}); }},\n\
+           }};\n\
+         }}\n\
+         var out = {{}};\n\
+         // loaded while prerendering: DOMContentLoaded starts nothing, activation starts it once\n\
+         var w = world(true), n = 0;\n\
+         var start = whenActive(function () {{ n++; }});\n\
+         start(document); start(document);\n\
+         out.beforeActivation = n;\n\
+         document.prerendering = false; w.fire('prerenderingchange'); w.fire('prerenderingchange');\n\
+         out.afterActivation = n;\n\
+         // activation fired before DOMContentLoaded: the start, called at DOMContentLoaded, runs once\n\
+         w = world(true); n = 0;\n\
+         start = whenActive(function () {{ n++; }});\n\
+         document.prerendering = false; w.fire('prerenderingchange');\n\
+         out.activatedFirst = n;\n\
+         start(document);\n\
+         out.thenDomReady = n;\n\
+         // an ordinary page, or a browser without document.prerendering: runs at once, every call\n\
+         w = world(false); n = 0;\n\
+         start = whenActive(function () {{ n++; }});\n\
+         start(document); start(document);\n\
+         out.ordinary = n;\n\
+         console.log(JSON.stringify(out));",
+        extract("whenActive"),
+    );
+    let Some(got) = node(&script) else {
+        return;
+    };
+    assert!(
+        got.contains(r#""beforeActivation":0"#) && got.contains(r#""afterActivation":1"#),
+        "a prerendered page waits for activation and then starts once: {got}"
+    );
+    assert!(
+        got.contains(r#""activatedFirst":0"#) && got.contains(r#""thenDomReady":1"#),
+        "activation before DOMContentLoaded starts once, at DOMContentLoaded: {got}"
+    );
+    assert!(
+        got.contains(r#""ordinary":2"#),
+        "a page that is not prerendering starts as before: {got}"
+    );
+}

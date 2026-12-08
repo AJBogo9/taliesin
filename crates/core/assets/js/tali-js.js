@@ -706,9 +706,29 @@
       .then(function () { return runSequentially(plan.stale); });
   }
 
+  // A page the browser prerenders loads and parses like any other, but nobody is looking
+  // at it yet, and its cells must not run (they fetch, draw and may take seconds). The
+  // start waits for `prerenderingchange`, which fires when the reader opens the page, and
+  // runs once. A page that is not prerendering, or a browser without
+  // `document.prerendering`, starts on every call as before. This runs at DOMContentLoaded
+  // or later, so activation before DOMContentLoaded finds `prerendering` already false.
+  /** @param {(root?: ParentNode | null) => void} fn */
+  function whenActive(fn) {
+    var waiting = false;
+    /** @param {ParentNode | null} [root] */
+    return function (root) {
+      // `prerendering` is not in the DOM typings yet
+      if (!(/** @type {any} */ (document)).prerendering) return fn(root);
+      if (waiting) return;
+      waiting = true;
+      document.addEventListener("prerenderingchange", function () { fn(document); }, { once: true });
+    };
+  }
+
+  var start = whenActive(enhance);
   if (window.taliEnhancers && window.taliEnhancers.register) {
-    window.taliEnhancers.register(enhance);
+    window.taliEnhancers.register(start);
   } else {
-    document.addEventListener("DOMContentLoaded", function () { enhance(document); });
+    document.addEventListener("DOMContentLoaded", function () { start(document); });
   }
 })();

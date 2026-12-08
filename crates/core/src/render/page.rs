@@ -361,22 +361,28 @@ pub fn assemble_html_page(p: &PageParts) -> String {
     )
 }
 
-/// Prefetch a sibling page once the reader presses its link (pointer or touch down), so the
-/// HTML is on its way before the click completes. Measured on the tech blog 2026-09-23: a
-/// click spent 340 to 400 ms waiting on the document and its Cloudflare `.html` redirect,
-/// against 83 to 150 ms of rendering.
+/// Prerender a sibling page when the reader shows interest in its link, so the click lands
+/// on a page that is already loaded. The owner's call (2026-12-08) is that performance
+/// outranks analytics: every navigation should feel instant.
 ///
-/// `conservative`, not `moderate` (2026-11-16): moderate fetched a page after a 200 ms hover,
-/// so pages the reader never opened were requested anyway, and a site that counts page
-/// requests at the edge counted each of them as a view.
+/// `moderate` starts on a hover of about 200 ms or a pointer press, so a reader who only
+/// scrolls past links costs nothing. A site that counts page requests at the edge counts a
+/// prerender as a view, which is the price of the choice.
+///
+/// The old objection was that a prerendered page runs its `{js}` cells for a visit that may
+/// never happen. That is answered in the page itself: `tali-js.js` holds its start until
+/// `prerenderingchange`, when the reader opens the page, so a prerendered page loads
+/// without running a cell.
+///
+/// The `where` clause takes same-origin paths without a dot. A site build links a page by
+/// the URL the host serves, so a dot marks a file (a feed, a PDF, an image). In-page
+/// anchors, downloads and new-tab links are never page navigations here.
 ///
 /// Only [`AssetMode::External`] ships it, which is the multi-page site build and nothing
 /// else. A single-file page has no sibling pages, and the live preview must never carry it:
-/// there every prefetch would make the dev server render the pressed page. Prefetch, not
-/// prerender, because prerendering runs a page's `{js}` cells for a press that may never
-/// become a click. `/*.html` keeps it to same-origin pages, so feeds, assets and external
-/// links are never fetched. Browsers without speculation rules ignore the tag.
-const SPECULATION_RULES: &str = r#"<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/*.html"},"eagerness":"conservative"}]}</script>"#;
+/// there every prerender would make the dev server render the hovered page. Browsers
+/// without speculation rules ignore the tag.
+const SPECULATION_RULES: &str = r##"<script type="speculationrules">{"prerender":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/*.*"}},{"not":{"selector_matches":"[download], [target=_blank], [href^=\"#\"]"}}]},"eagerness":"moderate"}]}</script>"##;
 
 /// Run the client enhancers once on load (the static page has no websocket client
 /// to call them after a mount).
@@ -775,18 +781,16 @@ mod tests {
             .collect()
     }
 
-    /// A multi-page site build asks the browser to PREFETCH a sibling page once the reader
-    /// presses its link, so the HTML is on its way before the click completes. On press and
-    /// not on hover: a hover fetches pages the reader never opens. Prefetch and not
-    /// prerender: prerendering would run a page's `{js}` cells for a press that may never
-    /// become a click. Same-origin `.html` only, so no feed, asset or external link is
-    /// fetched.
+    /// A multi-page site build asks the browser to PRERENDER a sibling page once the
+    /// reader hovers its link or presses it, so the page is ready before the click. Only
+    /// same-origin paths without a dot are page links: a feed, a PDF or an image has a dot,
+    /// and an in-page anchor, a download or a new-tab link is never a navigation here.
     ///
-    /// Nothing else ships it. A single-file page has no sibling pages to fetch, and a live
-    /// preview must never: there a prefetch would make the dev server render every page the
-    /// author presses.
+    /// Nothing else ships it. A single-file page has no sibling pages, and a live preview
+    /// must never: there a prerender would make the dev server render every page the
+    /// author hovers.
     #[test]
-    fn only_a_site_build_prefetches_sibling_pages_on_press() {
+    fn only_a_site_build_prerenders_sibling_pages_on_hover() {
         let ext = ExternalAssets {
             app_css: "a.css",
             katex_css: "k.css",
@@ -805,9 +809,17 @@ mod tests {
         assert_eq!(
             rules[0],
             serde_json::json!({
-                "prefetch": [{ "where": { "href_matches": "/*.html" }, "eagerness": "conservative" }]
+                "prerender": [{
+                    "where": { "and": [
+                        { "href_matches": "/*" },
+                        { "not": { "href_matches": "/*.*" } },
+                        { "not": { "selector_matches": "[download], [target=_blank], [href^=\"#\"]" } },
+                    ] },
+                    "eagerness": "moderate",
+                }]
             })
         );
+        assert!(rules[0].get("prefetch").is_none(), "prerender only");
 
         let single_file = assemble_html_page(&PageParts {
             body,

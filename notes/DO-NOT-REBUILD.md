@@ -214,6 +214,13 @@ icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and th
 `width=`, `height=` and `dark=` (cut 2026-12-04), `code-fold: show` (cut 2026-12-04),
 `.column-margin` (cut 2026-12-04) and `@sec-` references (cut 2026-12-04).
 
+- **2026-12-08 prerender returns** (owner: performance over analytics, everything should feel
+  instant): a site build's speculation rule is `prerender` at `moderate` eagerness, not `prefetch`.
+  The old objection (a prerendered page runs its `{js}` cells for a visit that may never happen)
+  is answered by `whenActive` in `tali-js.js`, which holds the cells until `prerenderingchange`;
+  a page that is not prerendering starts as before. Do not re-cut it on that objection, and do not
+  drop the gate. Edge counts of page requests now include prerenders, by choice. instant.page
+  and the CDN preconnects stay out.
 - **2026-12-04 `@sec-` references were cut** (owner ruling 2026-12-04: build the smallest
   product; no blog page cites a section). `sec` is gone from `XREF_LABELS`, so `@sec-x` is
   literal text that reports nothing, like any unknown prefix, and a heading's `{#sec-x}` is a
@@ -520,8 +527,8 @@ icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and th
   2026-07-11 audit's `#custom-css-mostly-dead` prescription); item 173's `@view-transition` was cut
   2026-12-08 (see above); **do not re-add the two dropped prefetch mechanisms.** *Reopened in part 2026-09-23:* the
   drop's reason (redundant with hover previews) died with 762a75f8, so a site build ships its own
-  same-origin `prefetch` rule (`render/page.rs` `SPECULATION_RULES`); instant.page and a `prerender`
-  rule stay out.
+  same-origin `prefetch` rule (`render/page.rs` `SPECULATION_RULES`); instant.page stays out. The
+  rule became `prerender` on 2026-12-08 (see the entry below).
 - **2026-07-30 long-running cells** (175a + 175b): a cell is capped on **silence**
   (`TALIESIN_CELL_SILENCE`, default 600 s) instead of wall-clock, and a running cell **streams its
   output**. **Do not re-add a wall-clock default** on the theory that runaways are unguarded: a

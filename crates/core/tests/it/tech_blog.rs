@@ -407,14 +407,15 @@ fn listing_card_titles_are_h2_on_the_real_blog_index() {
 // `standalone_doc_carries_opengraph_seo_meta` in `corpus.rs` pins directly (both arms).
 
 /// The de-Quarto sweep stays swept. The blog dropped its Quarto nav-prefetch stack (CDN
-/// preconnects, a speculation-rules PRERENDER hint, the third-party instant.page module), so
-/// none may reappear; offline-first means zero external connections. The site
+/// preconnects, the third-party instant.page module), so neither may reappear;
+/// offline-first means zero external connections. The site
 /// `description:` is the single source of truth (exactly one `<meta description>`).
 ///
 /// The stack was dropped on 2026-07-11 as redundant with Taliesin's hover previews, which
-/// were themselves deleted later (762a75f8). Since 2026-09-23 a site build ships its own
-/// same-origin PREFETCH rule (`render/page.rs`, `SPECULATION_RULES`), so what stays
-/// forbidden is the prerender: it runs a page's `{js}` cells on a hover.
+/// were themselves deleted later (762a75f8). Since 2026-12-08 a site build ships its own
+/// same-origin PRERENDER rule (`render/page.rs`, `SPECULATION_RULES`), and `tali-js.js`
+/// holds a page's `{js}` cells until activation, so only the CDN and the third-party module
+/// stay forbidden.
 ///
 /// **If one of the negative assertions below fails, suspect the bundled assets before the
 /// site config.** Every page inlines `base.css` and the JS payload whole, so a *comment*
@@ -429,10 +430,6 @@ fn blog_nav_prefetch_stack_stays_dropped() {
     assert!(
         !post.contains("rel=\"preconnect\""),
         "no CDN preconnect may survive (offline-first)"
-    );
-    assert!(
-        !post.contains("prerender"),
-        "the speculation-rules prerender hint was dropped"
     );
     assert!(
         !post.contains("instantpage"),
