@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use taliesin_core::site::PageLookup;
 use taliesin_core::{Block, BlockOp, Page, Site, diff_blocks, needs_remount};
 use tokio::sync::{broadcast, mpsc};
 
@@ -843,8 +844,16 @@ async fn page_or_asset(
     } else {
         sub.to_string()
     };
-    // 1) A live page of this project.
-    let page = { project.site.lock().page(&lookup).cloned() };
+    // 1) A live page of this project, by its written file name or the URL links name.
+    let page = match project.site.lock().page_for_path(&lookup) {
+        PageLookup::Page(page) => Some(page.clone()),
+        // Never cached: the browser keeps a 308 for the port, which outlives this project.
+        PageLookup::RedirectTo(to) => {
+            let no_store = [(axum::http::header::CACHE_CONTROL, "no-store")];
+            return (no_store, axum::response::Redirect::permanent(&to)).into_response();
+        }
+        PageLookup::Missing => None,
+    };
     if let Some(page) = page {
         return Html(ensure_and_render_page(&project, &page)).into_response();
     }
@@ -1074,7 +1083,7 @@ fn live_page_html(frame: &SiteFrame, dir: &Path, page: &Page, live: &LivePage) -
         js_str(&dir.to_string_lossy()),
     );
     let ws_path = format!("/ws?page={}&scripts={scripts}", encode_query(&page.rel));
-    // Body links (author `.tmd` references) -> `.html`; chrome links already are.
+    // Body links (author `.tmd` references) -> served URLs; chrome links already are.
     let body = taliesin_core::site::rewrite_tmd_links(body);
     // The site's configured favicon (depth-relative); else the dev server's own.
     let favicon = if chrome.favicon.is_empty() {
@@ -2347,7 +2356,7 @@ mod protocol_contract {
             },
             1,
         ));
-        assert_eq!(up["html"], "<a href=\"blog.html\">b</a>");
+        assert_eq!(up["html"], "<a href=\"blog\">b</a>");
     }
 
     #[test]
@@ -2355,7 +2364,7 @@ mod protocol_contract {
         // The full chain a previewing client receives: render two versions of a
         // page, diff them, and serialize. `tests/it/live_edit.rs` covers render->
         // diff in core; this proves the serve-side serialization (incl. the
-        // .tmd->.html rewrite that happens *in* `protocol::op`, not at render time).
+        // .tmd->served URL rewrite that happens *in* `protocol::op`, not at render time).
         let v1 = render_document("Intro.\n\nSee [post](other.tmd).\n");
         let v2 = render_document("Intro.\n\nSee [the post](other.tmd) now.\n");
         let ops = diff_blocks(&v1.blocks, &v2.blocks);
@@ -2369,10 +2378,12 @@ mod protocol_contract {
             "update must target the edited block's existing id"
         );
         let html = msg["html"].as_str().unwrap();
-        assert!(
-            html.contains("other.html"),
-            "tmd link not rewritten: {html}"
-        );
+        let hrefs: Vec<String> = taliesin_core::render::tags(html)
+            .flat_map(|t| taliesin_core::render::attrs(&t).collect::<Vec<_>>())
+            .filter(|a| a.name == "href")
+            .map(|a| a.value.into_owned())
+            .collect();
+        assert_eq!(hrefs, ["other"], "tmd link not rewritten: {html}");
         assert!(!html.contains("other.tmd"), "raw .tmd link leaked: {html}");
     }
 
@@ -4471,6 +4482,70 @@ mod project_tests {
                 );
             }
         }
+    }
+
+    /// A site's links name the URL a host serves a page at (`blog`, `posts/x/`), so the
+    /// preview answers those URLs with the page. A directory index asked for without its
+    /// slash redirects to it, because the page's relative links resolve against the
+    /// directory. The written file name still answers.
+    #[test]
+    fn the_preview_serves_clean_urls() {
+        use axum::http::{Method, StatusCode, header};
+        let dir = TempDir::new();
+        std::fs::write(dir.join("_site.yml"), "title: T\n").unwrap();
+        std::fs::write(dir.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
+        std::fs::write(dir.join("blog.tmd"), "---\ntitle: Blog\n---\n\nThe blog.\n").unwrap();
+        std::fs::create_dir_all(dir.join("posts/x")).unwrap();
+        std::fs::write(
+            dir.join("posts/x/index.tmd"),
+            "---\ntitle: X\n---\n\nThe post.\n",
+        )
+        .unwrap();
+        let (project, _b, _f) = project_and_lanes(&dir);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let get = |uri: &str| {
+            let res = rt.block_on(page_or_asset(
+                State(project.clone()),
+                Method::GET,
+                uri.parse().unwrap(),
+            ));
+            let status = res.status();
+            let headers = res.headers().clone();
+            let bytes = rt
+                .block_on(axum::body::to_bytes(res.into_body(), usize::MAX))
+                .unwrap();
+            (
+                status,
+                headers,
+                String::from_utf8_lossy(&bytes).into_owned(),
+            )
+        };
+
+        let (status, _, body) = get("/blog");
+        assert_eq!(status, StatusCode::OK, "/blog: {body}");
+        assert!(body.contains("The blog."), "/blog is the blog page: {body}");
+
+        let (status, _, body) = get("/posts/x/");
+        assert_eq!(status, StatusCode::OK, "/posts/x/: {body}");
+        assert!(body.contains("The post."), "/posts/x/ is the post: {body}");
+
+        let (status, headers, _) = get("/posts/x");
+        assert_eq!(status, StatusCode::PERMANENT_REDIRECT, "/posts/x");
+        assert_eq!(
+            headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
+            Some("/posts/x/")
+        );
+        // The port outlives the project: a browser must not keep the redirect for it.
+        assert_eq!(
+            headers
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+
+        let (status, _, body) = get("/blog.html");
+        assert_eq!(status, StatusCode::OK, "/blog.html: {body}");
+        assert!(body.contains("The blog."), "/blog.html: {body}");
     }
 
     /// Audit 2026-09-24 F3 (perf #4). The watcher slept a fixed 80 ms after the first event

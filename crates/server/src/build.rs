@@ -819,8 +819,8 @@ fn build_page_executing(
         pass.finish(site, page);
         // The links this page carries, judged against the one page it is. This build writes
         // nothing else, so a link to another page of its project, or to a sibling document,
-        // is dead in the file it writes: it is reported, and written as the `.html` URL the
-        // preview writes, rather than passed as a link to the raw source (audit 2026-09-24,
+        // is dead in the file it writes: it is reported, and written as the URL the preview
+        // writes, rather than passed as a link to the raw source (audit 2026-09-24,
         // config-seam #15).
         pass.add(&site.validate_cross_page_links_for(&page.rel));
         // Then what running the cells and finishing the page found, execution's own findings
@@ -852,7 +852,7 @@ fn build_page_executing(
 }
 
 /// The one page `build <file>` writes, from its finished document: self-contained, and its
-/// `.tmd` links written as the `.html` URLs the preview writes.
+/// `.tmd` links written as the URLs the preview writes.
 fn single_doc_page(doc: &taliesin_core::RenderedDoc, stem: &str) -> String {
     let html = taliesin_core::render_doc_to_page(doc, stem, None, taliesin_core::AssetMode::Inline);
     taliesin_core::site::rewrite_tmd_links(&html)

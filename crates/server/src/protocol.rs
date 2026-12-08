@@ -170,8 +170,8 @@ pub fn cell_output_append(cell_id: &str, op: &str, html: &str) -> String {
 }
 
 /// A single incremental block op. The block HTML of `Update`/`Insert` has its author
-/// `.tmd` links rewritten to their `.html` targets before it goes over the wire, as the
-/// page's first paint has.
+/// `.tmd` links rewritten to the URLs their pages are served at before it goes over the
+/// wire, as the page's first paint has.
 ///
 /// Every op carries `generation` (wire key `gen`): the render generation the document
 /// reaches AFTER this op's burst is applied (all ops in one rebuild share it). The

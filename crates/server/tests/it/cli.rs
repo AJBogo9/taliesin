@@ -213,7 +213,7 @@ fn a_scaffolded_post_is_reachable_from_the_scaffolded_homepage() {
     // `my-first-post`, so an unanchored needle passes on prose the way the `help` test's
     // "no command was dropped" loop once passed on the word "run" inside a sentence.
     assert!(
-        has_element(&index, "a", &[("href", "posts/my-first-post/index.html")]),
+        has_element(&index, "a", &[("href", "posts/my-first-post/")]),
         "the homepage must LINK the scaffolded post, not just name the command that \
          creates one:\n{index}"
     );

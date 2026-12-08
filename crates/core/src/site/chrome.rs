@@ -646,17 +646,17 @@ mod tests {
         }
         let (links, _) = links_and_handlers(&blog);
         for want in [
-            "blog%22&.html",                  // the brand
-            "q\"onmouseover=\"alert(2).html", // the nav item, as a (broken) path
-            "f\"onfocus=\"alert(3).html",     // the footer item
-            "posts/a%22b&c.html",             // the listing card
-            "fav\"x.svg",                     // the favicon
+            "blog%22&",                   // the brand
+            "q\"onmouseover=\"alert(2)",  // the nav item, as a (broken) path
+            "f\"onfocus=\"alert(3).html", // the footer item
+            "posts/a%22b&c",              // the listing card
+            "fav\"x.svg",                 // the favicon
         ] {
             assert!(links.iter().any(|l| l == want), "{want} missing: {links:?}");
         }
         let (links, _) = links_and_handlers(&post);
         assert!(
-            links.iter().any(|l| l == "../blog%22&.html"),
+            links.iter().any(|l| l == "../blog%22&"),
             "back link: {links:?}"
         );
 
@@ -673,8 +673,8 @@ mod tests {
     /// fragment, `?` a query, `%` an escape and a space ends nothing but is no URL byte. So
     /// each is percent-encoded wherever a link is built from a file name (the brand, a
     /// listing card, the back link), or
-    /// `posts/p#1.html` links to `posts/p` with a
-    /// fragment `1.html` and the reader gets a 404.
+    /// `posts/p#1` links to `posts/p` with a
+    /// fragment `1` and the reader gets a 404.
     #[test]
     fn a_file_name_with_url_syntax_is_percent_encoded_in_every_href() {
         let root = TempDir::with_files(&[
@@ -699,8 +699,8 @@ mod tests {
         let blog = site.render_page("the blog.tmd").expect("the listing page");
         let (links, _) = links_and_handlers(&blog);
         for want in [
-            "posts/p%231.html",          // a listing card
-            "posts/q%3Fx%20100%25.html", // another
+            "posts/p%231",          // a listing card
+            "posts/q%3Fx%20100%25", // another
         ] {
             assert!(links.iter().any(|l| l == want), "{want} missing: {links:?}");
         }
@@ -708,11 +708,11 @@ mod tests {
         let brand = crate::render::tags(&blog)
             .find(|t| crate::render::attr_value(t, "class").as_deref() == Some("tali-nav-brand"))
             .and_then(|t| crate::render::attr_value(&t, "href").map(|h| h.into_owned()));
-        assert_eq!(brand.as_deref(), Some("posts/p%231.html"), "the brand");
+        assert_eq!(brand.as_deref(), Some("posts/p%231"), "the brand");
         let post = site.render_page("posts/p#1.tmd").expect("the post");
         let (links, _) = links_and_handlers(&post);
         assert!(
-            links.iter().any(|l| l == "../the%20blog.html"),
+            links.iter().any(|l| l == "../the%20blog"),
             "back link: {links:?}"
         );
     }
@@ -776,7 +776,7 @@ mod tests {
         let html = site_with("title: Acme Research\nlogo: brand.png\n");
         assert!(
             html.contains(
-                "<a class=\"tali-nav-brand\" href=\"index.html\">\
+                "<a class=\"tali-nav-brand\" href=\"./\">\
                  <img class=\"tali-brand-logo\" src=\"brand.png\" alt=\"Acme Research\" /></a>"
             ),
             "the navbar brand must wrap the configured logo, with the site title as its \
@@ -794,7 +794,7 @@ mod tests {
     fn website_brand_falls_back_to_the_title_text_without_a_logo() {
         let html = site_with("title: Acme Research\n");
         assert!(
-            html.contains("<a class=\"tali-nav-brand\" href=\"index.html\">Acme Research</a>"),
+            html.contains("<a class=\"tali-nav-brand\" href=\"./\">Acme Research</a>"),
             "with no `logo:` the brand stays exactly the escaped title text:\n{html}"
         );
         assert!(
@@ -854,11 +854,11 @@ mod tests {
         let site = Site::discover(&root);
         let beta = site.render_page("beta.tmd").unwrap();
         assert!(
-            !beta.contains("<a class=\"tali-nav-brand\" href=\"index.html\">"),
+            !beta.contains("<a class=\"tali-nav-brand\" href=\"./\">"),
             "no page emits index.html, so the brand must not point at it:\n{beta}"
         );
         assert!(
-            beta.contains("<a class=\"tali-nav-brand\" href=\"alpha.html\">"),
+            beta.contains("<a class=\"tali-nav-brand\" href=\"alpha\">"),
             "the brand points at the first page, the site's actual home:\n{beta}"
         );
     }

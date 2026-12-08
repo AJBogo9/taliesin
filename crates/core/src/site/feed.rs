@@ -60,11 +60,9 @@ impl Site {
             .filter(|u| !u.is_empty())
     }
 
-    /// A page's absolute clean URL, e.g. `https://site/posts/x/` or `https://site/blog`.
-    /// An index page is served at its directory and any other page at its name without
-    /// `.html`, the URL hosts such as Cloudflare Pages answer with a 200: Pages answers
-    /// `/blog.html` with a 308, so naming it sent every crawler to a redirect. In-page
-    /// links keep `.html`, which the portable `file://` build needs. `None` without `url:`.
+    /// A page's absolute clean URL, e.g. `https://site/posts/x/` or `https://site/blog`:
+    /// its [`served_path`](super::links::served_path) on the canonical origin. `None`
+    /// without `url:`.
     ///
     /// The path is percent-encoded: pages are discovered from the filesystem and never
     /// slugified, so a directory with a space (or any non-URL-safe byte) would otherwise
@@ -73,16 +71,7 @@ impl Site {
     /// `base` origin is left as the author wrote it.
     pub(crate) fn abs_page_url(&self, page: &Page) -> Option<String> {
         let base = self.canonical_base()?;
-        // Only the whole FILE NAME is an index page. As a bare suffix strip this ate the
-        // name of any page whose stem merely ends in "index": `search-index.html` published
-        // `https://site/search-` into `<loc>`, `og:url` and the Atom `<id>`/`<link>` alike,
-        // so every machine consumer followed a 404 while `--check-only` stayed green.
-        let clean = page
-            .url
-            .strip_suffix("index.html")
-            .filter(|p| p.is_empty() || p.ends_with('/'))
-            .or_else(|| page.url.strip_suffix(".html"))
-            .unwrap_or(&page.url);
+        let clean = super::links::served_path(&page.url);
         Some(format!("{base}/{}", percent_encode_path(clean)))
     }
 
@@ -627,13 +616,7 @@ mod tests {
         order.dedup();
         assert_eq!(
             order,
-            [
-                "posts/a.html",
-                "posts/e.html",
-                "posts/b.html",
-                "posts/d.html",
-                "posts/c.html"
-            ],
+            ["posts/a", "posts/e", "posts/b", "posts/d", "posts/c"],
             "newest first by the calendar day, unreadable dates last"
         );
         let feeds = site.atom_feeds();

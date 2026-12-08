@@ -5,9 +5,9 @@
 //! project-level concerns that the single-page path never had:
 //!
 //!   - parsing the root config (navbar / footer / title) into a typed [`SiteConfig`],
-//!   - discovering input pages and mapping each to its output URL (`.tmd` → `.html`),
+//!   - discovering input pages and mapping each to its output file (`.tmd` → `.html`),
 //!   - building the shared chrome (navbar, footer) injected into pages,
-//!   - rewriting intra-site `.tmd` links to their built `.html` targets.
+//!   - rewriting intra-site `.tmd` links to the URL their page is served at.
 //!
 //! Per the project's config decision there is **no `_metadata.yml` cascade**: the
 //! root config is the single source of project-wide defaults and a page's own
@@ -57,6 +57,16 @@ pub struct Page {
     /// draft surfaced in `DraftMode::Include` (preview). Drives the DRAFT badge/banner; a
     /// built page is always `false`, so those affordances are inert in a build.
     pub draft: bool,
+}
+
+/// What a request path names in a site ([`Site::page_for_path`]).
+#[derive(Debug)]
+pub enum PageLookup<'a> {
+    Page(&'a Page),
+    /// A directory whose index is a page, asked for without its slash: where to send the
+    /// reader, so the page's relative links resolve against its directory.
+    RedirectTo(String),
+    Missing,
 }
 
 impl Page {
@@ -358,6 +368,30 @@ impl Site {
         self.pages
             .iter()
             .find(|p| p.rel == needle || p.url == needle)
+    }
+
+    /// The page a percent-decoded request path names, read the way a host serving the
+    /// build reads it: what [`page`](Self::page) finds (the written file, `blog.html`), then
+    /// the URL every link names (`links::served_path`: `blog`, `posts/x/`, and the root
+    /// for an empty path). A directory whose index is a page, asked for without its slash
+    /// (`posts/x`), redirects to `/posts/x/`.
+    pub fn page_for_path(&self, path: &str) -> PageLookup<'_> {
+        let p = path.trim_start_matches('/');
+        let page = self
+            .page(p)
+            .or_else(|| self.page(&format!("{p}.html")))
+            .or_else(|| {
+                (p.is_empty() || p.ends_with('/'))
+                    .then(|| self.page(&format!("{p}index.html")))
+                    .flatten()
+            });
+        if let Some(page) = page {
+            return PageLookup::Page(page);
+        }
+        if self.page(&format!("{p}/index.html")).is_some() {
+            return PageLookup::RedirectTo(format!("/{}/", feed::percent_encode_path(p)));
+        }
+        PageLookup::Missing
     }
 
     /// The page whose source file is `input`, or `None` when this project publishes no such
@@ -1869,7 +1903,7 @@ pub(crate) mod tests {
     /// URL in it must be root-absolute, as the generated 404's already are. Relative ones
     /// resolve against the directory the reader mistyped: on the live blog on 2026-09-23,
     /// `/a/b/zz` rendered without its stylesheet, with a navbar of dead links. Every other
-    /// page keeps its relative URLs, which the portable `file://` build depends on.
+    /// page keeps its relative URLs.
     #[test]
     fn author_404_links_everything_from_the_site_root() {
         use std::fs;
@@ -1936,7 +1970,7 @@ pub(crate) mod tests {
             "/_assets/app.3.js",
             "/icon.svg",
             "/logo.svg",
-            "/blog.html",
+            "/blog",
             "/blog.xml",
             "/lost.png",
             "#top",
@@ -1949,10 +1983,10 @@ pub(crate) mod tests {
             );
         }
 
-        // Any other page is untouched: still relative, so the build opens from disk.
+        // Any other page is untouched: its URLs stay relative.
         let home = built("index.tmd");
         assert!(urls(&home).iter().any(|v| v == "_assets/app.1.css"));
-        assert!(urls(&home).iter().any(|v| v == "blog.html"));
+        assert!(urls(&home).iter().any(|v| v == "blog"));
     }
 
     /// `preview <file.tmd>` on a document with no ancestor `_site.yml` gets a project of
@@ -2402,7 +2436,7 @@ pub(crate) mod tests {
         let (post, _) = render_page(&site, "posts/one.tmd");
         assert!(
             post.contains(BACKNAV)
-                && post.contains("href=\"../blog.html\"")
+                && post.contains("href=\"../blog\"")
                 && post.contains("</span> Blog</a>"),
             "sole un-capped listing should own the post: {post}"
         );
@@ -2835,7 +2869,7 @@ pub(crate) mod tests {
         );
         assert_eq!(warnings[0].line, Some(3), "at the `listing:` key");
         let project = Site::discover(&root).render_page("index.tmd").unwrap();
-        assert!(project.contains("href=\"posts/one.html\""), "{project}");
+        assert!(project.contains("href=\"posts/one\""), "{project}");
     }
 
     /// A project never contains another: `build <parent>` publishes a nested project's pages

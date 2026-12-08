@@ -10,7 +10,8 @@ Module map:
 - `discovery.rs`  the `.tmd` page filesystem walk (`website_pages`) and `discovery_digest`,
                   what discovery reads of a page (its front matter and leading `# H1`): the
                   preview re-discovers only on a save that moves it
-- `links.rs`      `.tmd`→`.html` href rewrite (`rewrite_tmd_links`, pub) + cross-page link validation
+- `links.rs`      `.tmd`→served-URL href rewrite (`served_path`: `blog`, `posts/x/`;
+                  `rewrite_tmd_links`, pub) + cross-page link validation
 - `chrome.rs`     navbar / footer HTML + social-icon glyphs
                   (a second `impl Site`, methods `pub(super)` so `page_chrome()` calls them)
 - `frontmatter.rs` what discovery keeps of a page's front matter (`FrontInfo`, read from

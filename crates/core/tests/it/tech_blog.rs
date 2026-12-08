@@ -326,10 +326,10 @@ fn listing_frontmatter_emits_post_cards() {
         card_count >= 5,
         "blog: expected a card per post, got {card_count}"
     );
-    // Cards link to the built `.html`, show a card title, and a category badge.
+    // Cards link to the URL the post is served at, show a card title, and a category badge.
     assert!(
-        has_tag(&blog, "*", &[("href", "posts/em-algorithm/index.html")]),
-        "blog: post card link not rewritten to .html"
+        has_tag(&blog, "*", &[("href", "posts/em-algorithm/")]),
+        "blog: post card link not the served URL"
     );
     assert!(blog.contains("tali-card-title"), "blog: card has no title");
     // No category chips on a row: they went 2026-08-15 with spec §9's cut #12. Page-level
@@ -692,7 +692,7 @@ fn post_pages_link_back_to_their_listing() {
         "post: no back-to-listing link rendered"
     );
     assert!(
-        has_tag(&post, "*", &[("href", "../../blog.html")]),
+        has_tag(&post, "*", &[("href", "../../blog")]),
         "post: backlink not resolved to the Blog listing at the right depth"
     );
     assert!(
@@ -714,7 +714,7 @@ fn post_pages_link_back_to_their_listing() {
         "project: sole owner (the Projects page) should render a backlink"
     );
     assert!(
-        has_tag(&project, "*", &[("href", "../../projects.html")]),
+        has_tag(&project, "*", &[("href", "../../projects")]),
         "project: backlink not resolved to the Projects listing at the right depth"
     );
     assert!(

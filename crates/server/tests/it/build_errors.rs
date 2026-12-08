@@ -712,7 +712,7 @@ fn a_private_image_in_an_out_build_is_reported_once() {
 }
 
 /// A document with no project is a project of one page: its link to a sibling `.tmd` is
-/// written as that page's `.html` URL by `build` exactly as by `preview`, and both gates
+/// written as the URL that page is served at by `build` exactly as by `preview`, and both gates
 /// report it, because the single-file build publishes no such page. The build wrote a link
 /// to the raw source and `--check-only` passed it (audit 2026-09-24, config-seam #15).
 #[test]
@@ -749,7 +749,7 @@ fn a_link_to_a_sibling_source_is_one_answer_and_reported() {
         })
         .filter(|h| h.starts_with('b'))
         .collect();
-    assert_eq!(hrefs, ["b.html"], "the same href the preview writes");
+    assert_eq!(hrefs, ["b"], "the same href the preview writes");
 }
 
 /// A lone-CR document is read through the one normalizing reader, so its front matter is
