@@ -14,6 +14,7 @@ mod live_edit;
 mod page;
 mod personas;
 mod repo;
+mod scroll_a11y;
 mod site;
 mod tech_blog;
 mod token_contract;

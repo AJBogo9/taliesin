@@ -26,9 +26,8 @@
   function label(el) {
     return isTable(el) ? 'Scrollable table' : 'Scrollable code';
   }
-  /** @param {Element} el */
-  function sync(el) {
-    var overflows = el.scrollWidth - el.clientWidth > 1;
+  /** @param {Element} el @param {boolean} overflows */
+  function sync(el, overflows) {
     var tagged = el.hasAttribute('data-scroll-a11y');
     if (overflows && !tagged) {
       // Don't clobber an author/runtime tabindex or role already present.
@@ -55,7 +54,11 @@
   var roots = [];
   /** @param {ParentNode | null} [root] */
   function scan(root) {
-    (root || document).querySelectorAll('pre, table').forEach(sync);
+    var els = Array.prototype.slice.call((root || document).querySelectorAll('pre, table'));
+    // Measure every block before tagging any: a write between two reads makes the browser
+    // lay the page out again for the next read, once per block on a long post.
+    var overflows = els.map(function (el) { return el.scrollWidth - el.clientWidth > 1; });
+    els.forEach(function (el, i) { sync(el, overflows[i]); });
   }
   var raf = 0;
   function onResize() {
