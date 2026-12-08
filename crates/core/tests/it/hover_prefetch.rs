@@ -7,8 +7,10 @@ use crate::support::node;
 const SCRIPT: &str = include_str!("../../assets/js/hover-prefetch.js");
 
 /// Run the shipped script in a sandbox and evaluate `body` (JS) there. `env` is JS that
-/// runs first and may set `supports` or `saveData`. `body` sees `hover(href, ms)`,
-/// `touch(href)`, `plain(href, extra)` and `links()` (the prefetched hrefs, in order).
+/// runs first and may set `supports`, `saveData` or `linkPrefetch` (whether a `<link>`
+/// supports `rel=prefetch`). `body` sees `hover(href, ms)`, `touch(href)`,
+/// `plain(href, extra)`, `links()` (the prefetch links, in order) and `fetched` (the URLs
+/// fetched instead, in order).
 fn run(env: &str, body: &str) -> Option<String> {
     let script = format!(
         r#"
@@ -16,6 +18,8 @@ const vm = require('vm');
 let timers = [], nextId = 1, now = 0;
 const listeners = {{}};
 const appended = [];
+let linkPrefetch = true;
+const fetched = [];
 const sandbox = {{
   URL,
   location: {{ href: 'https://s/posts/a/#top', origin: 'https://s' }},
@@ -24,9 +28,13 @@ const sandbox = {{
   HTMLScriptElement: {{ supports: () => false }},
   document: {{
     head: {{ appendChild: (l) => appended.push(l) }},
-    createElement: (t) => ({{ tag: t }}),
+    createElement: (t) => ({{
+      tag: t,
+      relList: {{ supports: (r) => linkPrefetch && r === 'prefetch' }},
+    }}),
     addEventListener: (n, f) => {{ (listeners[n] = listeners[n] || []).push(f); }},
   }},
+  fetch: (u) => {{ fetched.push(u); return Promise.resolve({{ blob: () => Promise.resolve(null) }}); }},
   setTimeout: (f, ms) => {{ const id = nextId++; timers.push({{ id, f, at: now + ms }}); return id; }},
   clearTimeout: (id) => {{ timers = timers.filter((t) => t.id !== id); }},
 }};
@@ -105,10 +113,30 @@ fn hover_prefetch_stays_off_where_it_is_not_wanted() {
     ] {
         let Some(got) = run(
             env,
-            "hover('/blog', 65); touch('/tapped'); console.log(links().length + ' ' + Object.keys(listeners).length);",
+            "hover('/blog', 65); touch('/tapped'); console.log(links().length + ' ' + fetched.length + ' ' + Object.keys(listeners).length);",
         ) else {
             return;
         };
-        assert_eq!(got, "0 0", "env: {env}");
+        assert_eq!(got, "0 0 0", "env: {env}");
     }
+}
+
+/// Safari supports neither speculation rules nor `<link rel=prefetch>` (off by default
+/// through Safari 27), so there the script fetches the page into the HTTP cache itself, on
+/// the same hover and touch signals, and the click that follows finds it there.
+#[test]
+fn hover_prefetch_fetches_the_page_where_link_prefetch_is_off() {
+    let Some(got) = run(
+        "linkPrefetch = false;",
+        r#"
+hover('/blog', 65);
+hover('/blog', 65);   // same URL again: nothing new
+hover('/short', 64);  // left before 65 ms
+touch('/tapped');
+console.log(JSON.stringify([links(), fetched]));
+"#,
+    ) else {
+        return;
+    };
+    assert_eq!(got, r#"[[],["https://s/blog","https://s/tapped"]]"#);
 }

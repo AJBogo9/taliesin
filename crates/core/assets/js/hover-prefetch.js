@@ -1,6 +1,8 @@
 // @ts-check
 // Prefetch a page link when the pointer rests on it, for browsers without speculation
 // rules (Firefox, Safari). Chrome prerenders from the `speculationrules` script instead.
+// Safari has no `<link rel=prefetch>` either (off by default through Safari 27), so there
+// the page is fetched into the HTTP cache directly.
 // A page link is the same set that rule matches: same origin, no dot in the path, not the
 // current page, no `download`, not `target=_blank`.
 (function () {
@@ -8,6 +10,8 @@
   var conn = /** @type {any} */ (navigator).connection;
   if (conn && conn.saveData) return;
 
+  var probe = /** @type {HTMLLinkElement} */ (document.createElement("link"));
+  var linkPrefetch = !!(probe.relList && probe.relList.supports && probe.relList.supports("prefetch"));
   var HOVER_MS = 65;
   /** @type {Set<string>} */
   var seen = new Set();
@@ -34,6 +38,11 @@
   function prefetch(href) {
     if (seen.has(href)) return;
     seen.add(href);
+    if (!linkPrefetch) {
+      // Read the body so the whole page reaches the HTTP cache the click will read.
+      fetch(href).then(function (r) { return r.blob(); }).catch(function () {});
+      return;
+    }
     var l = document.createElement("link");
     l.rel = "prefetch";
     l.href = href;
