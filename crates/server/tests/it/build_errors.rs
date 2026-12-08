@@ -481,7 +481,7 @@ fn strict_build_fails_on_everything_the_lint_fails_on() {
 
 /// The same wiring on the single-document path, whose validator set differs by one rule
 /// (`validate_local_links` runs standalone but not in a site, where a `.tmd` link rewrites
-/// to `.html` and only the page registry knows the real url).
+/// to its served URL (`blog`, `posts/x/`) and only the page registry knows the real url).
 #[test]
 fn strict_single_doc_build_fails_on_a_missing_image() {
     let dir = TempDir::new();

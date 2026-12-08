@@ -31,11 +31,12 @@ session to rediscover.
   `Georgia, serif` and the code is `ui-monospace, monospace`. KaTeX's math fonts stay.
 - **Links between pages name the URL the host serves (2026-12-08). Do not bring back `.html`
   hrefs.** Reason: owner: performance over analytics, everything should feel instant. A click
-  through a `.html` link paid Cloudflare's 308 (170 to 260 ms on the first click per link in
-  Chrome, every click in Firefox). `links::served_path` writes `blog` for `blog.html` and
-  `posts/x/` for `posts/x/index.html`, and the preview serves both forms. A site build opened
-  from `file://` no longer navigates between pages; a single-file build reports a link to
-  another page as dead, as it did before.
+  on a `.html` link cost a redirect round trip (Cloudflare's 308) before the page request.
+  `links::served_path` writes `blog` for `blog.html` and `posts/x/` for `posts/x/index.html`,
+  and the preview serves both forms. A site build opened from `file://` no longer navigates
+  between pages; a single-file build reports a link to another page as dead, as it did before.
+  A single-file build also writes another page's link in served form (`b`, not `b.html`), so
+  two single-file builds written into one folder no longer link to each other from disk.
 - **A project `.svg` `logo:` is inlined, not an `<img>` (2026-12-08). Do not "simplify" it back.**
   The blog's logo carried its own two-palette `prefers-color-scheme` query, and WebKit answers
   that query as light inside an image document, so every iPhone in dark mode showed it black on

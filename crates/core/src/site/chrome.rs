@@ -60,8 +60,8 @@ const NAV_TOGGLE_SCRIPT: &str = "<script>(function(){var b=document.getElementBy
 /// is `up`. A project-relative path gets the `../` climb back to the site root; a
 /// site-absolute (`/brand.svg`) or external (`https://…`, `//cdn/…`) source is left exactly
 /// as written, since prefixing those produces a path that resolves nowhere. Never
-/// `.tmd`→`.html` rewritten: this is an image, not a page link, so `resolve_href` is the
-/// wrong helper.
+/// rewritten to a page's served URL (`blog`, `posts/x/`): this is an image, not a page
+/// link, so `resolve_href` is the wrong helper.
 ///
 /// `favicon:` shipped before this guard existed and prefixed unconditionally, so
 /// `favicon: /brand.svg` on a nested page emitted `..//brand.svg` and 404'd — which is the
