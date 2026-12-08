@@ -41,7 +41,7 @@ impl SiteCtx {
         let nav_script = if self.nav_script.is_empty() {
             String::new()
         } else {
-            "<script>document.documentElement.classList.add('tali-nav-wired')</script>".to_string()
+            crate::site::NAV_WIRED_MARK.to_string()
         };
         SiteCtx {
             nav_script,
@@ -246,17 +246,11 @@ pub fn assemble_html_page(p: &PageParts) -> String {
     // skip link, theme bootstrap, and passed-in pre/post scripts are identical.
     // The enhancer registry, emitted in <head> AHEAD of `{head}`.
     //
-    // `01-registry.js` defines `window.taliEnhancers` / `taliEnhanceCode`, and the documented
-    // way to ship an extension enhancer is a `<script>` in the project's `_site.yml` `head:`
-    // (docs/internals/extending.tmd). That markup lands in `<head>`, so the registry has to be
-    // defined by then or the extension's `window.taliEnhancers.register(fn)` throws at parse.
-    //
-    // It used to be emitted in the body beside `code_scripts`, which was correct while the
-    // documented route was the front-matter `include-after-body` (a body slot). That family was
-    // retired on 2026-08-02 leaving `head:` as the only route, which runs EARLIER — so the
-    // registry moved up to stay ahead of it. `01-registry.js` opens with
-    // `if (window.taliEnhancers) return;`, so the later bundled copy (deferred app.js, or the
-    // inline bundle) still no-ops exactly as it did before.
+    // `01-registry.js` defines `window.taliEnhancers` / `taliEnhanceCode`. An author's raw
+    // `<script>` that calls `window.taliEnhancers.register(fn)` runs at parse, so the registry
+    // has to be defined before it or the call throws. It is emitted in `<head>`, ahead of the
+    // page body. `01-registry.js` opens with `if (window.taliEnhancers) return;`, so a later
+    // bundled copy (the inline bundle, or app.js on a page that inlined it) no-ops.
     //
     // A site build (External) loads the registry from the deferred `app.js` and inlines it
     // only where something runs before that file does: a `{js}` cell (its runtime registers
@@ -333,11 +327,10 @@ pub fn assemble_html_page(p: &PageParts) -> String {
             } else {
                 String::new()
             };
-            // The registry itself is emitted in <head> (see `enhancer_registry` above), so this
-            // is just the deferred bundle. app.js stays deferred (non-blocking): when it runs
-            // after parse, its own bundled `01-registry` copy hits
-            // `if (window.taliEnhancers) return;` and no-ops, while its feature scripts (02-16)
-            // register into the already-created list. On DOMContentLoaded, STATIC_ENHANCE calls
+            // The registry is inline only where `enhancer_registry` says so; otherwise the
+            // deferred app.js defines it from its own `01-registry` copy, before its feature
+            // scripts (02-16) register. Where it was inlined, that copy no-ops on
+            // `if (window.taliEnhancers) return;`. app.js stays deferred (non-blocking). On DOMContentLoaded, STATIC_ENHANCE calls
             // `taliEnhanceCode` = registry.run, running every registered enhancer (core +
             // tali-js + any extension); the deferred jslibs (d3/Plot) have executed by then, so
             // `{js}` cells still run correctly.

@@ -1,4 +1,5 @@
-//! Theming: the pre-paint `<head>` script, and nothing else.
+//! Theming: the pre-paint `<head>` markup (the preview's script, the build's script and
+//! metas), and nothing else.
 //!
 //! **There is no author-facing theme control.** Both palettes always ship and the reader's
 //! DEVICE picks between them, so a document cannot pin itself to one. The `theme:` front
@@ -46,10 +47,10 @@ const BG_LIGHT: &str = "#ffffff";
 /// `[data-tali-theme-toggle]`, and a build ships no client, so on every built page that
 /// wiring ran once, matched nothing, and returned: 1,693 bytes (537 gzipped, 6% of a page)
 /// of JS that could not fire. It is now in `web-client/client.js` beside the button it
-/// wires. This script stays the ONE thing both the preview and the build need, and what
-/// crosses the boundary is `taliSetTheme` plus the resolved mode, which `apply` publishes
-/// as `html[data-theme]` (`pref` never returns `"auto"`, so the attribute IS the mode and
-/// the client needs no private access to read it).
+/// wires. This script is the PREVIEW's alone: a built page ships [`BUILT_THEME_SCRIPT`]
+/// instead. What crosses the boundary to the preview client is `taliSetTheme` plus the
+/// resolved mode, which `apply` publishes as `html[data-theme]` (`pref` never returns
+/// `"auto"`, so the attribute IS the mode and the client needs no private access to read it).
 ///
 /// The comment here used to claim the opposite, that the wiring was "Shipped here (not in
 /// the preview client) so the toggle works in `build` too". That was not a comment-only
@@ -81,8 +82,8 @@ const THEME_HEAD_SCRIPT: &str = r#"<script>
     return "light";
   }
   // The one stored override, written ONLY by the preview dev menu's quick toggle
-  // (web-client/client.js), which never ships in a build — so on a built page this is
-  // always absent and the device always wins. Absent or unrecognized reads as "auto",
+  // (web-client/client.js), which never ships in a build. This script runs in the
+  // preview only; a built page has its own script without the override. Absent or unrecognized reads as "auto",
   // which is also why withdrawing a mode needs no migration step.
   function choice(){
     var v = null;
@@ -180,7 +181,7 @@ pub fn theme_head() -> String {
 /// afterwards. No stored override (only the preview dev menu writes one) and no colours: the
 /// canvas and status bar come from the static metas in [`theme_head_for`]. Held under 400
 /// bytes by `a_built_page_ships_only_the_device_theme_script`.
-const BUILT_THEME_SCRIPT: &str = "<script>(function(){var d=document.documentElement,q=matchMedia('(prefers-color-scheme: dark)');function a(){var m=q.matches?'dark':'light';d.dataset.theme=m;dispatchEvent(new CustomEvent('tali:themechange',{detail:{mode:m}}))}a();q.onchange=a;onbeforeprint=function(){d.dataset.theme='light'};onafterprint=a})()</script>";
+const BUILT_THEME_SCRIPT: &str = "<script>(function(){var d=document.documentElement,q=matchMedia('(prefers-color-scheme: dark)');function a(){var m=q.matches?'dark':'light';d.dataset.theme=m;dispatchEvent(new CustomEvent('tali:themechange',{detail:{mode:m}}))}a();q.addEventListener('change',a);addEventListener('beforeprint',function(){d.dataset.theme='light'});addEventListener('afterprint',a)})()</script>";
 
 static BUILT_HEAD: LazyLock<String> = LazyLock::new(|| {
     format!(

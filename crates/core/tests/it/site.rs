@@ -239,6 +239,38 @@ fn a_project_page_still_renders_its_header() {
     );
 }
 
+/// The nav script reaches a page through `page_chrome`: the preview's layout carries the whole
+/// toggle, and a site build carries only the mark that keeps the stacked TOC out of the first
+/// paint (the toggle itself is in `app.js`). If `page_chrome` dropped `nav_script`, the preview
+/// would lose its burger and the build would lose the mark.
+#[test]
+fn the_nav_script_reaches_the_preview_layout_and_the_build_keeps_only_the_mark() {
+    let site = Site::discover(&corpus("journal"));
+    let page = site.pages.first().expect("a page");
+    let ctx = site.page_chrome(page);
+    let (_, preview) = ctx.layout("<main></main>\n", false);
+    assert!(
+        preview.contains("dataset.navWired"),
+        "the preview layout lacks the nav toggle: {preview}"
+    );
+
+    let doc = taliesin_core::render_document("# T\n\nProse.\n");
+    let built = taliesin_core::render_doc_to_page(
+        &doc,
+        "t",
+        Some(&ctx),
+        taliesin_core::AssetMode::External(taliesin_core::ExternalAssets {
+            app_css: "_assets/a.css",
+            katex_css: "_assets/k.css",
+            app_js: "_assets/a.js",
+            jslibs_js: "_assets/j.js",
+        }),
+    );
+    assert!(built.contains("classList.add('tali-nav-wired')"), "no mark");
+    assert!(!built.contains("navWired"), "the toggle must not be inline");
+    assert!(taliesin_core::site_app_js().contains("dataset.navWired"));
+}
+
 /// The backlink line is the REVERSE of cross-references (a target -> its referrers);
 /// the FORWARD direction (a `@fig-x` -> its target) must survive this deletion untouched.
 #[test]

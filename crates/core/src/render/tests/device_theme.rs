@@ -21,7 +21,7 @@ fn the_device_is_the_only_theme_control() {
     // dropping a name from `KNOWN_KEYS` alone would merely make it *diagnosed* while the
     // resolver went on honouring it. So both halves: `theme:` is reported as a key this tool
     // does not have, and every page embeds the SAME pre-paint script whatever the front
-    // matter says (`theme_head()` takes no argument).
+    // matter says (`theme_head_for` takes the output mode, never a document).
     let forced = "---\ntitle: x\ntheme: dark\n---\n\nProse.\n";
     let doc = render_document(forced);
     assert!(
@@ -139,10 +139,18 @@ fn a_built_page_ships_only_the_device_theme_script() {
         "the whole <script> element is {} bytes, over the 400 budget",
         script.len()
     );
-    for need in ["prefers-color-scheme", "tali:themechange", "beforeprint"] {
+    // The four behaviours the script keeps: the device decides, an OS flip is followed live,
+    // the event carries the mode, and print drops to light and comes back.
+    for need in [
+        "matchMedia('(prefers-color-scheme: dark)')",
+        "q.addEventListener('change',a)",
+        "new CustomEvent('tali:themechange',{detail:{mode:m}})",
+        "addEventListener('beforeprint',function(){d.dataset.theme='light'})",
+        "addEventListener('afterprint',a)",
+    ] {
         assert!(
-            script.contains(need) || script.contains(&need.replace("before", "onbefore")),
-            "built script lost `{need}`"
+            script.contains(need),
+            "built script lost `{need}`: {script}"
         );
     }
     for gone in ["taliSetTheme", "localStorage", "theme-color", "style."] {

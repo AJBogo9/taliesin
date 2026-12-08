@@ -21,6 +21,15 @@ are about to add a paragraph here, it belongs in one of those files instead.
 Each of these was filed as a backlog item and is not a task. Kept because deleting them costs a
 session to rediscover.
 
+- **Built pages carry a smaller script set (2026-12-08). Do not "restore parity" with the preview.**
+  Reason: owner: performance over analytics, everything should feel instant. A built page has no
+  `taliSetTheme` and no stored `tali-theme` override (only the preview dev menu writes one); its
+  theme script follows the device, and the canvas and status-bar colours are static metas. A plain
+  site page no longer defines `window.taliEnhancers` at parse: `app.js` does. An author script
+  that registers at parse without naming `taliEnhance` (a non-deferred `<script src>`) throws
+  there; one that names it, or a `{js}` cell, still gets the inline registry. The burger and the
+  TOC move run from `app.js`; only the `tali-nav-wired` mark stays inline so the stacked TOC
+  never paints first.
 - **The navigation fade (item 173) is cut (2026-12-08). Do not re-add `@view-transition`.** Reason:
   owner: performance over analytics, everything should feel instant. Chrome keeps the old page on
   screen until the new one paints, and the fade cost about 300 ms per click. A page change now

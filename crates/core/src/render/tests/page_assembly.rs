@@ -324,16 +324,15 @@ fn preview_ships_the_js_libs_before_the_page_has_a_js_cell() {
 
 /// A site-build page (External assets), with a navbar the way `Site::page_chrome` hands it
 /// over: the preview-style inline toggle script, which the build must swap for the mark.
-fn site_build_page(src: &str, head: &str) -> String {
+fn site_build_page(src: &str) -> String {
     let chrome = SiteCtx {
         navbar_html: "<header><button id=\"tali-nav-toggle\"></button>\
                       <div id=\"tali-nav-links\"></div></header>"
             .into(),
-        nav_script: format!("<script>{}</script>", crate::site::NAV_TOGGLE_JS),
+        nav_script: crate::site::NAV_TOGGLE_SCRIPT.to_string(),
         ..SiteCtx::default()
     };
-    let mut doc = render_document(src);
-    doc.head = head.to_string();
+    let doc = render_document(src);
     render_doc_to_page(
         &doc,
         "doc",
@@ -353,24 +352,22 @@ fn site_build_page(src: &str, head: &str) -> String {
 #[test]
 fn a_built_page_without_js_cells_or_head_markup_has_no_inline_registry() {
     const GUARD: &str = "if (window.taliEnhancers) return;";
-    let plain = site_build_page("# T\n\nProse.\n", "");
+    let plain = site_build_page("# T\n\nProse.\n");
     assert!(
         !plain.contains(GUARD),
         "a plain site page inlined the registry"
     );
 
-    let cell = site_build_page("# T\n\n```{js}\nconst x = 1;\n```\n", "");
+    let cell = site_build_page("# T\n\n```{js}\nconst x = 1;\n```\n");
     let reg = cell.find(GUARD).expect("a {js} page inlines the registry");
     let runtime = cell.find("tali-js cell error:").expect("the cell runtime");
     assert!(reg < runtime, "the registry must precede tali-js");
 
-    let hooked = site_build_page(
-        "# T\n\nProse.\n",
-        "<script>window.taliEnhancers.register(function(){})</script>",
-    );
+    let hooked =
+        site_build_page("# T\n\n<script>window.taliEnhancers.register(function(){})</script>\n");
     let reg = hooked
         .find(GUARD)
-        .expect("head markup that names the registry");
+        .expect("body markup that names the registry");
     assert!(reg < hooked.find("register(function(){})").unwrap());
 
     assert!(
@@ -381,7 +378,7 @@ fn a_built_page_without_js_cells_or_head_markup_has_no_inline_registry() {
 
 #[test]
 fn a_site_build_page_has_no_inline_nav_toggle() {
-    let page = site_build_page("# T\n\nProse.\n", "");
+    let page = site_build_page("# T\n\nProse.\n");
     assert!(
         !page.contains("tali-nav-toggle'"),
         "the toggle script must not be inline in a site build"

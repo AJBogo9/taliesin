@@ -1795,7 +1795,7 @@ pub fn site_app_js() -> String {
     [
         core_enhance_js().as_str(),
         HOVER_PREFETCH_JS,
-        crate::site::NAV_TOGGLE_JS,
+        crate::site::nav_toggle_js(),
     ]
     .join("\n;\n")
 }

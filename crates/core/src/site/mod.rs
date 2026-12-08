@@ -131,7 +131,9 @@ pub struct Site {
 }
 
 mod chrome;
-pub(crate) use chrome::NAV_TOGGLE_JS;
+#[cfg(test)]
+pub(crate) use chrome::NAV_TOGGLE_SCRIPT;
+pub(crate) use chrome::{NAV_WIRED_MARK, nav_toggle_js};
 mod feed;
 mod meta;
 mod seo;
