@@ -54,8 +54,18 @@ pub fn externalize_figures(html: &str, store: &mut dyn FnMut(&[u8], &str) -> Str
         let (replacement, spliced_to, consumed) = match (&light.theme, dark) {
             (Theme::Light, Some((dark, dark_end))) => {
                 let img = light.img(store);
+                // matplotlib's tight bbox differs per theme, so the dark file has its own box.
+                // An author-stated size on the dark image wins, as it does on the light one.
+                let stated = |n: &str| {
+                    attrs(dark.tag)
+                        .find(|a| a.name.eq_ignore_ascii_case(n))
+                        .map(|a| html_escape(&a.value))
+                };
+                let (pw, ph) = png_size(&dark.bytes).unwrap_or_default();
+                let dw = stated("width").unwrap_or_else(|| pw.to_string());
+                let dh = stated("height").unwrap_or_else(|| ph.to_string());
                 let source = format!(
-                    "<source media=\"{DARK_MEDIA}\" srcset=\"{}\">",
+                    "<source media=\"{DARK_MEDIA}\" srcset=\"{}\" width=\"{dw}\" height=\"{dh}\">",
                     store(&dark.bytes, "png")
                 );
                 (format!("<picture>{source}{img}</picture>"), dark_end, 2)
@@ -200,7 +210,7 @@ mod tests {
 
     #[test]
     fn a_light_dark_pair_becomes_one_picture() {
-        let (light, dark) = (png(600, 400, 1), png(600, 400, 2));
+        let (light, dark) = (png(600, 400, 1), png(592, 410, 2));
         let (out, files, _) = run(&pair(&light, &dark, ""));
         assert!(!out.contains("data:image"), "{out}");
         assert_eq!(files.len(), 2);
@@ -213,6 +223,8 @@ mod tests {
         let dark_href = format!("_assets/fig.{:x}.png", crate::hash::fnv1a_bytes(&dark));
         assert_eq!(get(&tags[2], "srcset"), Some(dark_href));
         assert_eq!(get(&tags[2], "media").as_deref(), Some(DARK_MEDIA));
+        assert_eq!(get(&tags[2], "width").as_deref(), Some("592"));
+        assert_eq!(get(&tags[2], "height").as_deref(), Some("410"));
         let img = &tags[3];
         assert_eq!(get(img, "src"), Some(light_href));
         assert_eq!(get(img, "class").as_deref(), Some("tali-fig"));
@@ -243,7 +255,15 @@ mod tests {
         assert_eq!(get("data-x").as_deref(), Some("1"));
         assert_eq!(get("width").as_deref(), Some("300"));
         assert_eq!(get("height").as_deref(), Some("200"));
-        assert_eq!(out.matches("width=").count(), 1, "{out}");
+        let source = tags(&out).find(|t| t.name == "source").unwrap();
+        let sget = |n: &str| {
+            attrs(&source)
+                .find(|a| a.name == n)
+                .map(|a| a.value.into_owned())
+        };
+        assert_eq!(sget("width").as_deref(), Some("300"), "{out}");
+        assert_eq!(sget("height").as_deref(), Some("200"));
+        assert_eq!(out.matches("width=").count(), 2, "{out}");
     }
 
     #[test]
