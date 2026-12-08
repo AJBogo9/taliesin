@@ -1522,65 +1522,13 @@ fn map_span(
 /// Self-contained KaTeX stylesheet (fonts inlined as data URIs at build time).
 const KATEX_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/katex-inlined.css"));
 
-/// The two owned faces' `@font-face` rules (Literata roman + italic, JetBrains Mono)
-/// inlined as data URIs at build time (see `build.rs`). Emitted ahead of the base
-/// stylesheet so `--tali-font-body`/`--tali-font-mono` resolve to the loaded faces.
-pub(crate) const FONTS_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/fonts-inlined.css"));
-
-/// The same `@font-face` rules with the faces left as `url(fonts/<name>.woff2)` refs
-/// instead of inlined base64 — the pre-`build.rs` source, for a target that can ship the
-/// faces as their own files. See [`FONT_FILES`] and [`shared_site_css_linked_fonts`].
-const FONTS_CSS_LINKED: &str = include_str!("../../assets/css/fonts.css");
-
-/// The body typeface's two variable faces as `(source filename, bytes)`, so a multi-page
-/// build can content-hash and write them beside the rest of `_assets/`.
-///
-/// Why they leave the stylesheet at all (item 150): base64 inflates ~33% and gzips poorly,
-/// and these two were **160 KB inside a render-blocking `<link>` on every page of a site** —
-/// the only weight a reader pays on all of them. As files they are fetched once, cached
-/// across every page, and no longer block first paint.
-///
-/// This is a **per-target** choice, not a global one. `build <file.tmd>` promises ONE
-/// self-contained file, so it keeps [`FONTS_CSS`]; only a target that already emits a
-/// sidecar `_assets/` directory uses these. Either way the face is self-hosted and offline:
-/// no CDN, no network at render time.
-///
-/// All three faces, so every `url(fonts/<name>.woff2)` in [`FONTS_CSS_LINKED`] has a
-/// matching entry: emitting a stylesheet that references a file the caller never writes
-/// is a defect (a 404 in production), not a policy choice deferred to a later plan — a
-/// site build was shipping exactly that for JetBrains Mono until this was caught. See
-/// [`FONT_PRELOAD_NAME`] for which one gets the render-blocking preload.
-pub const FONT_FILES: &[(&str, &[u8])] = &[
-    (
-        "literata-latin-wght-normal.woff2",
-        include_bytes!("../../assets/fonts/literata-latin-wght-normal.woff2"),
-    ),
-    (
-        "literata-latin-wght-italic.woff2",
-        include_bytes!("../../assets/fonts/literata-latin-wght-italic.woff2"),
-    ),
-    (
-        "jetbrains-mono-latin-wght-normal.woff2",
-        include_bytes!("../../assets/fonts/jetbrains-mono-latin-wght-normal.woff2"),
-    ),
-];
-
-/// The one [`FONT_FILES`] entry that should carry a render-blocking `<link rel=preload>`:
-/// the body's roman weight, because it is what first paint needs before anything else in
-/// `--tali-font-body`'s stack resolves. Named explicitly rather than picked by a
-/// `contains("normal")` scan over [`FONT_FILES`] — the mono's filename also contains
-/// `"normal"` (its regular weight), so that scan matched either entry depending on
-/// iteration order, and a build could silently preload the wrong face.
-pub const FONT_PRELOAD_NAME: &str = "literata-latin-wght-normal.woff2";
-
 /// The KaTeX stylesheet with its faces left as `url(fonts/<name>.woff2)` refs instead of
 /// inlined base64: the pre-`build.rs` source, for a target that can ship the faces as
 /// their own files. See [`KATEX_FONT_FILES`] and [`katex_css_linked_fonts`].
 const KATEX_CSS_LINKED: &str = include_str!("../../assets/katex/katex.min.css");
 
 /// The 20 KaTeX math faces as `(source filename, bytes)`, so a multi-page build can
-/// content-hash and write them beside the rest of `_assets/` (T6, the math sibling of
-/// [`FONT_FILES`]'s item 150).
+/// content-hash and write them beside the rest of `_assets/` (T6).
 ///
 /// Why they leave the stylesheet at all: base64 inflates ~33% and gzips poorly, and the
 /// 20 faces were 369,346 B inside the render-blocking `katex.<hash>.css` that every math
@@ -1588,14 +1536,14 @@ const KATEX_CSS_LINKED: &str = include_str!("../../assets/katex/katex.min.css");
 /// base64 tax). As separate files the sheet drops to ~23 KB and a browser fetches only
 /// the faces a page's math actually uses.
 ///
-/// This is a **per-target** choice, exactly like [`FONT_FILES`]: `build <file.tmd>`
+/// This is a **per-target** choice: `build <file.tmd>`
 /// promises ONE self-contained file, so it keeps the inlined `KATEX_CSS`; only a target
 /// that already emits a sidecar `_assets/` directory uses these. Either way the faces
 /// are self-hosted and offline: no CDN, no network at render time.
 ///
 /// All 20, so every `url(fonts/<name>.woff2)` in [`KATEX_CSS_LINKED`] has a matching
 /// entry: emitting a stylesheet that references a file the caller never writes is a
-/// defect (a 404 in production), the same rule [`FONT_FILES`] records for the body faces.
+/// defect (a 404 in production).
 pub const KATEX_FONT_FILES: &[(&str, &[u8])] = &[
     (
         "KaTeX_AMS-Regular.woff2",
@@ -1678,21 +1626,6 @@ pub const KATEX_FONT_FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../assets/katex/fonts/KaTeX_Typewriter-Regular.woff2"),
     ),
 ];
-
-/// [`FONTS_CSS_LINKED`] with each face's `url(fonts/<name>.woff2)` rewritten to the href
-/// the caller shipped it at.
-///
-/// The href a caller passes must be **relative to the stylesheet**, not to the page: a
-/// `url()` inside a sheet resolves against the sheet's own URL. Both the sheet and the
-/// faces live in `_assets/`, so a bare hashed filename is correct at every page depth,
-/// and a `../` climb here would be a bug that only shows up on nested pages.
-fn fonts_css_linked(hrefs: &[(&str, String)]) -> String {
-    let mut css = FONTS_CSS_LINKED.to_string();
-    for (name, href) in hrefs {
-        css = css.replace(&format!("url(fonts/{name})"), &format!("url({href})"));
-    }
-    css
-}
 
 /// The owned design tokens (the light palette, fonts, geometry, motion),
 /// `include_str!`'d ahead of `base.css` so
@@ -1802,27 +1735,17 @@ const CODE_ENHANCE_JS: &str = concat!(
 /// (`if (window.taliEnhancers) return;`), so app.js's bundled copy no-ops on its later run.
 const REGISTRY_JS: &str = include_str!("../../assets/js/code-enhance/01-registry.js");
 
-/// The raw framework CSS a non-bare site page inlines in its main `<style>` (fonts +
-/// tokens + base + dark + site chrome). Exposed so the multi-page build can externalize it
+/// The raw framework CSS a non-bare site page inlines in its main `<style>` (tokens +
+/// base + dark + site chrome). Exposed so the multi-page build can externalize it
 /// into one content-hashed `_assets/app.<hash>.css` instead of inlining a copy per page.
 pub fn shared_site_css() -> String {
-    format!("{FONTS_CSS}{TOKENS_CSS}{TOKENS_DARK_CSS}{BASE_CSS}{DARK_CSS}{SITE_CSS}")
-}
-
-/// [`shared_site_css`] with the body typeface **linked** rather than inlined: the same
-/// sheet minus 160 KB of base64, referencing the faces `hrefs` names. For a build that
-/// writes [`FONT_FILES`] beside it in `_assets/` (item 150).
-pub fn shared_site_css_linked_fonts(hrefs: &[(&str, String)]) -> String {
-    format!(
-        "{}{TOKENS_CSS}{TOKENS_DARK_CSS}{BASE_CSS}{DARK_CSS}{SITE_CSS}",
-        fonts_css_linked(hrefs)
-    )
+    format!("{TOKENS_CSS}{TOKENS_DARK_CSS}{BASE_CSS}{DARK_CSS}{SITE_CSS}")
 }
 
 /// [`KATEX_CSS_LINKED`] with each face's `url(fonts/<name>.woff2)` rewritten to the href
 /// the caller shipped it at, for the externalized `katex.<hash>.css` (T6).
 ///
-/// Same contract as [`fonts_css_linked`]: an href must be relative to the STYLESHEET,
+/// Contract: an href must be relative to the STYLESHEET,
 /// not the page, so a bare hashed filename is correct at every page depth when the sheet
 /// and the faces all live in `_assets/`. The woff/ttf fallback refs are deliberately
 /// left alone: the woff2 source is listed first in every `src:` list, so a browser never

@@ -164,7 +164,7 @@ impl<'a> PageParts<'a> {
 /// `minify_css`'s token-fusion rule has nothing to fuse across the join.
 static INLINE_APP_CSS: LazyLock<String> = LazyLock::new(|| {
     crate::minify_css(&format!(
-        "{FONTS_CSS}{TOKENS_CSS}{TOKENS_DARK_CSS}{BASE_CSS}{DARK_CSS}"
+        "{TOKENS_CSS}{TOKENS_DARK_CSS}{BASE_CSS}{DARK_CSS}"
     ))
 });
 /// The multi-page site chrome (navbar / footer), appended when `with_site_css`.
@@ -266,23 +266,7 @@ pub fn assemble_html_page(p: &PageParts) -> String {
             (style_block, katex_block, js_head_html, framework_scripts)
         }
         AssetMode::External(a) => {
-            // Item 150: the body face is its own file here, so start its fetch beside the
-            // stylesheet instead of after it parses. Emitted BEFORE the sheet — a preload
-            // that follows the request it is meant to beat buys nothing. `crossorigin` is
-            // required even same-origin: fonts are fetched in CORS mode, and a preload
-            // whose mode disagrees is fetched twice.
-            let font_preload = if a.font_preload.is_empty() {
-                String::new()
-            } else {
-                format!(
-                    "<link rel=\"preload\" as=\"font\" type=\"font/woff2\" href=\"{}\" crossorigin>",
-                    a.font_preload
-                )
-            };
-            let style_block = format!(
-                "{font_preload}<link rel=\"stylesheet\" href=\"{}\">",
-                a.app_css
-            );
+            let style_block = format!("<link rel=\"stylesheet\" href=\"{}\">", a.app_css);
             let katex_block = if p.ship_katex {
                 format!("\n<link rel=\"stylesheet\" href=\"{}\">", a.katex_css)
             } else {
@@ -647,7 +631,6 @@ mod tests {
                 katex_css: "_assets/katex.bbbb.css",
                 app_js: "_assets/app.cccc.js",
                 jslibs_js: "_assets/jslibs.eeee.js",
-                font_preload: "",
             };
             assemble_html_page(&PageParts {
                 mode: OutputMode::Build,
@@ -707,7 +690,6 @@ mod tests {
             katex_css: "_assets/katex.bbbb.css",
             app_js: "_assets/app.cccc.js",
             jslibs_js: "_assets/jslibs.eeee.js",
-            font_preload: "",
         };
         let body = "<main id=\"tali-main\"><span class=\"katex\">x</span>\
                     <script type=\"application/tali-js\">1</script></main>";
@@ -745,7 +727,6 @@ mod tests {
             katex_css: "k.css",
             app_js: "a.js",
             jslibs_js: "j.js",
-            font_preload: "",
         };
         let html = assemble_html_page(&PageParts {
             mode: OutputMode::Build,
@@ -811,7 +792,6 @@ mod tests {
             katex_css: "k.css",
             app_js: "a.js",
             jslibs_js: "j.js",
-            font_preload: "",
         };
         let body = "<main id=\"tali-main\"><p><a href=\"other.html\">x</a></p></main>";
         let site = assemble_html_page(&PageParts {

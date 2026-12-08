@@ -271,7 +271,7 @@ fn no_first_party_asset_smuggles_a_licence_header_into_every_page() {
     // into every page, a per-file licence header would add roughly a kilobyte to each page
     // to assert a licence the exception exists to disclaim. The notice lives in
     // `LICENSES.md` instead, where it costs a reader nothing. This is the same reader-cost
-    // discipline that moved the body font off the critical path.
+    // discipline that keeps every page light.
     let dir = repo_root().join("crates/core/assets");
     let mut checked = 0;
     for sub in ["css", "js", "js/code-enhance"] {

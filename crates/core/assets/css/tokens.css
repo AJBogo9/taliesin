@@ -68,22 +68,21 @@
     --tali-status-live: var(--tali-callout-tip);
     --tali-status-warn: var(--tali-callout-warning);
     --tali-status-error: var(--tali-callout-important);
-    /* TWO owned faces with separate jobs. Literata sets every WORD on the page, whoever
-       wrote it: prose, headings, and the tool's own labels (nav, TOC, footer, dates, table
-       heads, callout kinds), which are the same face at .85rem, in the case the
-       string already has; figure numbers take their caption's face, upright. JetBrains
-       Mono sets CODE and nothing else. There is no third family and no separate heading
+    /* TWO faces with separate jobs, both the reader's own system fonts: no web font ships,
+       so there is nothing to download and no swap. Georgia sets every WORD on the page,
+       whoever wrote it: prose, headings, and the tool's own labels (nav, TOC, footer, dates,
+       table heads, callout kinds), which are the same face at .85rem, in the case the
+       string already has; figure numbers take their caption's face, upright. The system
+       mono sets CODE and nothing else. There is no third family and no separate heading
        face. Nothing on a built page is uppercased or tracked: the secondary register of the chrome labels
        is carried by SIZE, not by lightness, which is why the dark muted tier can stay
        bright without collapsing into the body. (Until 2026-09-23 labels were
        the mono at .78rem, uppercase and tracked; the branding audit confirmed that as the
        generated "technical minimal" label, and it also put the author's own words, button
        text and h4-h6, in the tool's voice.) */
-    --tali-font-body: 1.25rem/1.55 "Literata", Georgia, serif;
-    --tali-font-mono: "JetBrains Mono", ui-monospace, monospace;
-    /* The mono sits at .92em so its x-height MATCHES Literata's. Derived, not chosen:
-       0.5156 / 0.5625, both measured from the binaries 2026-08-14. Re-derive it if
-       either face changes. */
+    --tali-font-body: 1.25rem/1.55 Georgia, serif;
+    --tali-font-mono: ui-monospace, monospace;
+    /* The mono sits at .92em so a typical system mono's x-height sits near Georgia's. */
     --tali-mono-size: .92em;
 
     /* The measure is expressed in `em` of the BODY face and never in `ch`: `ch` is the
@@ -111,8 +110,8 @@
        get. It is a WIDTH and not a one-sided overhang, which is what lets the same number
        describe both of the positions base.css puts it in.
 
-       100 mono columns: 100 x 11.04px (JetBrains Mono's .6em advance of the derived 18.4px
-       mono) + 31px for the `pre`'s own 2 x .5U of padding = 1135px, rounded up to 71rem so
+       100 mono columns: 100 x 11.04px (the usual .6em advance of a system mono at the derived
+       18.4px) + 31px for the `pre`'s own 2 x .5U of padding = 1135px, rounded up to 71rem so
        the count lands at 100 rather than 99.9.
 
        WHY 100 and not the corpus's own widest line, which is 106 (a pinning that would be

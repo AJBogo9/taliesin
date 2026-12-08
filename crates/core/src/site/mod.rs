@@ -1280,7 +1280,6 @@ pub(crate) mod tests {
         katex_css: "_assets/katex.css",
         app_js: "_assets/app.js",
         jslibs_js: "_assets/jslibs.js",
-        font_preload: "",
     };
 
     impl Site {
@@ -1896,7 +1895,6 @@ pub(crate) mod tests {
             katex_css: "_assets/katex.2.css",
             app_js: "_assets/app.3.js",
             jslibs_js: "_assets/jslibs.5.js",
-            font_preload: "_assets/font.6.woff2",
         };
         // Rendered the way `build <dir>` renders each page.
         let built = |rel: &str| {
@@ -1936,7 +1934,6 @@ pub(crate) mod tests {
         for expected in [
             "/_assets/app.1.css",
             "/_assets/app.3.js",
-            "/_assets/font.6.woff2",
             "/icon.svg",
             "/logo.svg",
             "/blog.html",
@@ -2082,7 +2079,6 @@ pub(crate) mod tests {
             katex_css: "_assets/katex.b.css",
             app_js: "_assets/app.c.js",
             jslibs_js: "_assets/jslibs.e.js",
-            font_preload: "",
         };
         let (html, _w) = site.finish_page(page, doc, ext);
         // app.js is linked (carries the shared toc code now).

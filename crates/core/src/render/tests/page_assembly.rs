@@ -126,8 +126,7 @@ fn a_standalone_page_minifies_the_css_it_inlines() {
         "the inlined stylesheet still carries developer comments"
     );
     let raw = format!(
-        "{}{}{}{}{}",
-        super::FONTS_CSS,
+        "{}{}{}{}",
         super::TOKENS_CSS,
         super::TOKENS_DARK_CSS,
         super::BASE_CSS,
@@ -186,29 +185,16 @@ fn typography_polish_css_ships() {
 }
 
 #[test]
-fn body_uses_the_inlined_literata_face() {
+fn a_page_without_math_declares_no_web_font() {
     let doc = render_document("Body prose.\n");
     let page = built_page(&doc, "stem");
-    // Two real @font-face rules for the owned body face, family "Literata".
-    assert!(page.contains("@font-face"), "no @font-face in page head");
     assert!(
-        page.contains("\"Literata\""),
-        "Literata @font-face family missing"
-    );
-    // A true italic face (not synthesized) alongside the normal one.
-    assert!(
-        page.contains("font-style: italic"),
-        "italic Literata face missing"
-    );
-    // Inlined as a data URI (offline, self-contained), never a bare url(fonts/…) that
-    // would 404 since there is no served font path.
-    assert!(
-        page.contains("url(data:font/woff2;base64,"),
-        "font not inlined as a data URI"
+        !page.contains("@font-face"),
+        "a prose page declares a web font; the faces are the reader's own"
     );
     assert!(
-        !page.contains("url(fonts/literata"),
-        "a bare font url leaked into the page (would 404)"
+        !page.contains("data:font/"),
+        "a prose page inlines font bytes"
     );
 }
 

@@ -385,14 +385,6 @@ pub struct ExternalAssets<'a> {
     pub katex_css: &'a str,
     pub app_js: &'a str,
     pub jslibs_js: &'a str,
-    /// The roman body face, for a `<link rel="preload" as="font">` ahead of the stylesheet
-    /// (item 150). Unlike the `url()` refs *inside* the sheet, this href is resolved against
-    /// the **page**, so it carries the depth climb.
-    ///
-    /// Only the roman face: preload is an eager fetch, and the italic is a minority of a
-    /// page's text, so preloading it would pull 64 KB on every page for text most pages do
-    /// not have. `""` disables the link (nothing to preload).
-    pub font_preload: &'a str,
 }
 
 /// What a page inherits from its project's `_site.yml`. One value rather than a parameter

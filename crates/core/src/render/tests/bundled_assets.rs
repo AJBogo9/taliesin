@@ -496,35 +496,22 @@ fn base_css_aliases_the_conventional_sr_only_class() {
     );
 }
 
-/// Cross-document view transitions ship in the BUNDLE, so every multi-page project gets a
-/// crossfade between pages without authoring a stylesheet (C-NAV-1; promoted out of the
-/// blog's `custom.css`).
-///
-/// **The assertion is the NESTING, not the presence.** `@view-transition` opts navigation
-/// in, so the only way to honor `prefers-reduced-motion` is to not opt in — there is
-/// nothing a `reduce` override could override. A future edit that unnests the at-rule
-/// would still "contain @view-transition" while silently animating for a reader who asked
-/// for no motion, so this walks back from the at-rule to the query that must enclose it.
+/// A page change is instant: nothing in the bundled sheets opts navigation into a
+/// cross-document view transition (Chrome held the old page until the new one painted).
 #[test]
-fn cross_document_view_transitions_ship_bundled_and_respect_reduced_motion() {
-    // The RULE, not the token: the comment above it names `@view-transition` in prose, and
-    // a bare-token search finds that first and then walks back to the wrong media query.
-    let at = BASE_CSS
-        .find("@view-transition {")
-        .expect("base.css declares @view-transition");
-    let enclosing = BASE_CSS[..at]
-        .rfind("@media")
-        .expect("@view-transition sits inside a media query");
-    assert!(
-        BASE_CSS[enclosing..at].starts_with("@media (prefers-reduced-motion: no-preference)"),
-        "the nearest enclosing query must be the reduced-motion opt-in, got: {}",
-        &BASE_CSS[enclosing..at]
-    );
-    assert!(
-        BASE_CSS[at..].starts_with("@view-transition { navigation: auto; }"),
-        "same-origin navigation is what opts in: {}",
-        &BASE_CSS[at..(at + 60).min(BASE_CSS.len())]
-    );
+fn no_bundled_stylesheet_opts_into_view_transitions() {
+    for (name, css) in [
+        ("tokens.css", TOKENS_CSS),
+        ("tokens-dark.css", TOKENS_DARK_CSS),
+        ("base.css", BASE_CSS),
+        ("dark.css", DARK_CSS),
+        ("site.css", SITE_CSS),
+    ] {
+        assert!(
+            !css.contains("@view-transition"),
+            "{name} opts navigation into a view transition"
+        );
+    }
 }
 
 /// The UI-boundary token must clear the WCAG 1.4.11 3:1 floor against BOTH surfaces a control
@@ -904,16 +891,13 @@ fn the_dev_ui_carries_no_generated_design_tells_either() {
                 "backdrop-filter",
                 "an opaque ground and a 1px rule read the same",
             ),
-            ("system-ui", "the theme owns its faces"),
-            ("ui-sans-serif", "the theme owns its faces"),
+            ("system-ui", "the faces are Georgia and the system mono"),
+            ("ui-sans-serif", "the faces are Georgia and the system mono"),
             (
                 "border-radius: 999px",
                 "a pill badge is a tell; set the label as text",
             ),
-            (
-                "sfmono-regular",
-                "the mono is JetBrains Mono, through --tali-font-mono",
-            ),
+            ("sfmono-regular", "the mono is --tali-font-mono"),
         ] {
             assert!(!text.contains(needle), "{rel}: {needle} — {why}");
         }
@@ -1113,12 +1097,11 @@ fn the_syntax_palette_is_owned_and_scored() {
     );
 }
 
-/// The theme owns TWO faces and no more. `--tali-font-head` was `ui-sans-serif, system-ui`
-/// with 20 reads across four files: headings and chrome rendered in whatever the reader's OS
-/// shipped, so the page had a different voice on every platform and two of its three voices
-/// were not the tool's. Headings now take the body serif; labels take the mono.
+/// The body is Georgia and the code is the system mono: no web font ships, so there is no
+/// font to wait for and no swap. `--tali-font-head` was `ui-sans-serif, system-ui` with 20
+/// reads across four files; headings take the body serif, labels take the mono.
 #[test]
-fn the_theme_owns_exactly_two_faces_and_no_system_ui() {
+fn the_body_and_code_faces_are_system_fonts() {
     for (name, css) in [
         ("tokens.css", TOKENS_CSS),
         ("tokens-dark.css", TOKENS_DARK_CSS),
@@ -1128,15 +1111,19 @@ fn the_theme_owns_exactly_two_faces_and_no_system_ui() {
     ] {
         assert!(
             !css.contains("--tali-font-head"),
-            "{name} still reads --tali-font-head; headings take the body serif now"
+            "{name} still reads --tali-font-head; headings take the body serif"
         );
         assert!(
             !css.contains("system-ui"),
-            "{name} still names system-ui; the theme owns its faces"
+            "{name} names system-ui; the body is Georgia and the code is the system mono"
+        );
+        assert!(
+            !css.contains("@font-face"),
+            "{name} declares a web font; the faces are the reader's own"
         );
     }
-    assert!(TOKENS_CSS.contains(r#"--tali-font-body: 1.25rem/1.55 "Literata""#));
-    assert!(TOKENS_CSS.contains(r#"--tali-font-mono: "JetBrains Mono""#));
+    assert!(TOKENS_CSS.contains("--tali-font-body: 1.25rem/1.55 Georgia, serif;"));
+    assert!(TOKENS_CSS.contains("--tali-font-mono: ui-monospace, monospace;"));
 }
 
 /// The geometry and motion scales must describe what the sheets actually contain. The old
@@ -1459,53 +1446,6 @@ fn the_scrollspy_derives_its_line_from_scroll_margin_not_the_website_navbar() {
     );
 }
 
-/// The bundled faces are the two the theme owns, and nothing else. `fonts.css` must name
-/// each one exactly as it sits on disk, because `build.rs`'s inliner matches the literal
-/// `url(fonts/<name>.woff2)` and SILENTLY leaves an unmatched reference uninlined — which
-/// ships a page that fetches a font that is not there.
-#[test]
-fn the_bundled_faces_are_literata_and_jetbrains_mono() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/fonts");
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
-        .expect("assets/fonts")
-        .filter_map(|e| {
-            let p = e.ok()?.path();
-            (p.extension()? == "woff2").then(|| p.file_name()?.to_str().map(String::from))?
-        })
-        .collect();
-    names.sort();
-    assert_eq!(
-        names,
-        vec![
-            "jetbrains-mono-latin-wght-normal.woff2".to_string(),
-            "literata-latin-wght-italic.woff2".to_string(),
-            "literata-latin-wght-normal.woff2".to_string(),
-        ],
-        "the bundled woff2 set changed"
-    );
-    for n in &names {
-        assert!(
-            FONTS_CSS_LINKED.contains(&format!("url(fonts/{n})")),
-            "fonts.css does not reference {n} in the exact form build.rs inlines"
-        );
-    }
-    // The other direction: disk -> CSS above only proves every file on disk is referenced.
-    // A stray `url(fonts/typo.woff2)` added to fonts.css (a name that never landed on disk,
-    // or a leftover from a rename) would pass that loop while shipping a page that fetches
-    // a font build.rs never inlines. One `@font-face` src per vendored file, no more.
-    // (Matches on `"src: url(fonts/"`, not the bare `"url(fonts/"` substring, because the
-    // file's own doc comment names that pattern in prose.)
-    assert_eq!(
-        FONTS_CSS_LINKED.matches("src: url(fonts/").count(),
-        names.len(),
-        "fonts.css references a different number of fonts than assets/fonts/ holds"
-    );
-    assert!(
-        !FONTS_CSS_LINKED.to_ascii_lowercase().contains("newsreader"),
-        "Newsreader is retired; it must not be referenced"
-    );
-}
-
 /// T6's core half, the KaTeX twin of the test above: [`KATEX_FONT_FILES`] must be exactly
 /// the woff2 set vendored on disk, the linked sheet must reference each entry in the
 /// exact `url(fonts/<name>)` form [`katex_css_linked_fonts`] rewrites (an unmatched name
@@ -1570,7 +1510,7 @@ fn katex_font_files_match_the_vendored_sheet_and_rewrite_cleanly() {
 
 /// Upstream KaTeX declares no `font-display`, which means `auto`: the browser hides
 /// math text until its face arrives. A throttled trace of a site page held it invisible
-/// for up to 1.38 s (2026-11-13). The body faces in `fonts.css` already swap. The rule
+/// for up to 1.38 s (2026-11-13). The rule
 /// is an edit to the vendored `katex.min.css`, so this is what notices an upgrade that
 /// drops it, in both the linked sheet a site ships and the inlined one.
 #[test]
@@ -1927,92 +1867,6 @@ fn collapsible_callouts_carry_a_disclosure_caret() {
     );
 }
 
-/// Mean advance of English lowercase text in Literata, in `em`.
-///
-/// MEASURED 2026-08-15 with the chrome-devtools MCP, on `corpus/analyst/index.tmd` built
-/// with `--no-exec` and served statically at an 810px viewport (no mobile breakpoint
-/// engages below that; `body { max-width: var(--tali-measure) }` renders its full 640px
-/// column, confirmed via `getComputedStyle(document.body).maxWidth === "640px"`), 20px
-/// body font, `document.fonts.check('20px Literata')` true (the vendored face, not a
-/// fallback). A `white-space: pre` span holding four repeats of a 76-character ordinary
-/// English sentence (including its spaces — an alphabet run overstates density, because
-/// English is rich in narrow letters) was appended to a live paragraph and measured by
-/// `getBoundingClientRect().width`: 9.5500 px/char at 20px = 0.4775 em/char. Stable
-/// (identical to four decimal places) across five different paragraphs on the page,
-/// re-affirming the brief's own pre-subsetting estimate of 0.4776 to within 0.0001.
-///
-/// This is a measurement, so it carries its date. The font hash below is what makes it
-/// re-measurable rather than merely asserted: change the face and this test fails, which
-/// is the point.
-const LITERATA_MEAN_ADVANCE_EM: f64 = 0.4775;
-
-/// The measure is pinned in CHARACTERS, because that is what a reader experiences and it is
-/// what WCAG 1.4.8 bounds. Before this theme the column was 46rem: measured 96 characters of
-/// capacity with filled paragraphs at 80-92, past the 80-character AAA ceiling and far past
-/// the comprehension-optimal band.
-///
-/// This scores the token, which is the **widest** surface it produces: `body` is content-box,
-/// so a standalone page's text column is the full 32em. A site page (`.tali-site-main`) is
-/// `box-sizing: border-box` with `padding: 2rem 1rem`, so the same token yields a 608px column
-/// there — about 63.7 characters, three-and-a-bit narrower and still inside the band. The band, not
-/// the single number, is what this pins: both surfaces have to fit in it, so the assertion is
-/// written against the wider one.
-#[test]
-fn the_measure_is_sixty_to_seventy_characters() {
-    let em: f64 = {
-        let d = TOKENS_CSS
-            .split("--tali-measure:")
-            .nth(1)
-            .expect("--tali-measure is defined in tokens.css");
-        let v = d.split(';').next().unwrap().trim();
-        v.trim_end_matches("em")
-            .parse()
-            .unwrap_or_else(|_| panic!("--tali-measure must be in `em`, got `{v}`"))
-    };
-    let chars = em / LITERATA_MEAN_ADVANCE_EM;
-    // The padded site column is the same token minus `2 x 1rem` at a 20px body.
-    let padded = (em - 2.0 * 16.0 / 20.0) / LITERATA_MEAN_ADVANCE_EM;
-    for (surface, c) in [
-        ("a standalone page (content-box `body`)", chars),
-        ("a site page (border-box, `padding: 2rem 1rem`)", padded),
-    ] {
-        assert!(
-            (62.0..=72.0).contains(&c),
-            "the measure renders {c:.1} characters on {surface}; keep it in 62..=72 \
-             (WCAG 1.4.8 caps at 80). Either --tali-measure or the body face moved."
-        );
-    }
-}
-
-/// The advance constant above describes ONE font binary. If the binary changes, the constant
-/// is stale and the measure test is measuring nothing. Hash the file so a swap cannot be
-/// silent.
-#[test]
-fn the_body_face_is_the_one_the_measure_was_measured_on() {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("assets/fonts/literata-latin-wght-normal.woff2");
-    let bytes = std::fs::read(&p).expect("the vendored body face");
-    // FNV-1a: no dependency, and collision resistance is irrelevant here — this only has
-    // to notice that somebody replaced the file.
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in &bytes {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x100_0000_01b3);
-    }
-    assert_eq!(
-        (bytes.len(), h),
-        (48_072, 0x7176_a838_9de9_bbdb), // <- printed by the first run, 2026-08-15
-        "the body face's BYTES changed. Two very different causes, and the likelier one \
-         first: (a) `tools/subset-fonts.sh` was re-run and recompressed the same glyph data \
-         — woff2 is brotli, so a different brotli or fontTools rewrites every byte while \
-         every metric stays identical. Confirm the advance is unchanged and update only this \
-         hash. (b) The FACE actually changed, in which case LITERATA_MEAN_ADVANCE_EM is stale: \
-         re-measure it in a browser (render a paragraph, divide column width by realized \
-         characters per line, divide by font-size) and update it and this hash together, \
-         re-dating both."
-    );
-}
-
 /// `--tali-mono-size` is DERIVED (0.5156 / 0.5625, the two measured x-heights) and must be
 /// applied exactly ONCE, or the derivation it encodes is not what any page renders.
 ///
@@ -2225,7 +2079,7 @@ fn the_bundled_stylesheets_carry_no_generated_design_tells() {
                 "backdrop-filter",
                 "an opaque ground and a 1px rule read the same",
             ),
-            ("system-ui", "the theme owns its faces"),
+            ("system-ui", "the faces are Georgia and the system mono"),
             (
                 "border-radius: 999px",
                 "a pill badge is a tell; set the label as text",
@@ -2381,70 +2235,6 @@ fn the_margin_column_breakpoint_is_the_sum_of_its_tracks() {
     assert!(
         (got - want).abs() < 0.51,
         "the margin column engages at {got}rem but its tracks need {want}rem"
-    );
-}
-
-/// JetBrains Mono's advance, in `em`. MEASURED 2026-08-15 from the vendored binary with
-/// fontTools: `unitsPerEm` 1000, and all 229 non-combining glyphs carry an advance of 600.
-/// It is a monospace, so unlike Literata's mean this is exact — but it still describes ONE
-/// binary, which is what the hash below is for.
-const JETBRAINS_MONO_ADVANCE_EM: f64 = 0.6;
-
-/// A code block must leave the prose measure. At the measure a `pre` fits 55 columns inside
-/// its own padding, against PEP 8's 79 and Black's 88 — so the code a reader meets was
-/// clipped and scrolled in every render of this design. The grid gives it the band; this
-/// asserts the capacity that buys, computed from the tokens rather than asserted in prose.
-///
-/// The floor is 100 because that is what `--tali-band` is DEFINED as (100 columns plus the
-/// `pre`'s own padding, see tokens.css), so this is the arithmetic checking the token's own
-/// claim rather than an independent preference. It is deliberately not the corpus's widest
-/// line: that would be circular, and it is 106, which this does not fit.
-#[test]
-fn a_code_block_escapes_the_measure_and_clears_pep8() {
-    let measure_em = token_len(TOKENS_CSS, "--tali-measure:", "em"); // 32em OF THE BODY
-    let band_rem = token_len(TOKENS_CSS, "--tali-band:", "rem");
-    let mono_em = token_len(TOKENS_CSS, "--tali-mono-size:", "em");
-    let u_rem = token_len(TOKENS_CSS, "--tali-u:", "rem");
-
-    // The body is 1.25rem, so an `em` of the body face is 20px and a `rem` is 16px. The band
-    // is the WHOLE width of the box, not an overhang added to the measure — that is the
-    // change this arithmetic tracks.
-    let track_px = band_rem * 16.0;
-    // `pre`'s padding is .5U on each side, asserted literally so this arithmetic cannot
-    // drift away from the sheet it describes.
-    assert!(
-        BASE_CSS.contains("padding: calc(.5 * var(--tali-u))"),
-        "pre's padding must be .5U, which this capacity figure subtracts"
-    );
-    let content_px = track_px - u_rem * 16.0; // 2 x .5U
-    let col_px = JETBRAINS_MONO_ADVANCE_EM * mono_em * 20.0;
-    let cols = content_px / col_px;
-    let at_measure = (measure_em * 20.0 - u_rem * 16.0) / col_px;
-    assert!(
-        cols >= 100.0,
-        "a code block fits {cols:.0} columns ({at_measure:.0} at the bare measure); the band \
-         is defined as 100. Either --tali-band, the mono size or pre's padding moved."
-    );
-}
-
-/// The advance above describes ONE binary. Same instrument as the body face's pin: hash the
-/// file so a swap cannot be silent.
-#[test]
-fn the_mono_face_is_the_one_the_columns_were_measured_on() {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("assets/fonts/jetbrains-mono-latin-wght-normal.woff2");
-    let bytes = std::fs::read(&p).expect("the vendored mono face");
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in &bytes {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x100_0000_01b3);
-    }
-    assert_eq!(
-        (bytes.len(), h),
-        (19_768, 0x9433_d6f3_a3e2_860d),
-        "the mono face changed. Re-measure JETBRAINS_MONO_ADVANCE_EM from the binary \
-         (fontTools: hmtx advance / head.unitsPerEm), update it and this hash together, \
-         and re-date both."
     );
 }
 

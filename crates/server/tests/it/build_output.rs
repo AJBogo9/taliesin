@@ -349,23 +349,21 @@ fn external_inlines_enhancer_registry_before_an_author_script() {
     );
 }
 
-/// Item 150: the body typeface was 160 KB of base64 sitting inside the render-blocking
-/// stylesheet that **every** page of a site links (23 of 23 on a built `docs/guide`) — the
-/// only weight a reader pays on all of them. A site build already emits separate hashed
-/// assets, so there the three faces become their own `.woff2` files with a `preload`.
-///
-/// **Per-target, not global.** `build <file.tmd>` promises ONE self-contained file, so it
-/// must keep inlining; the last assertion here is what stops a future change from "fixing"
-/// this by breaking that promise. Still self-hosted, still offline, still no CDN either way.
+/// The body and code faces are the reader's system fonts, so a site build ships no web
+/// font of its own: every `.woff2` in `_assets/` is a KaTeX face, and no page preloads one.
 #[test]
-fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
+fn a_site_build_ships_no_web_font_but_katex() {
     let base = TempDir::new();
     let root = base.join("src");
     let out = base.join("out");
     std::fs::create_dir_all(root.join("sub")).unwrap();
     std::fs::write(root.join("_site.yml"), "title: Fonts\n").unwrap();
     std::fs::write(root.join("index.tmd"), "---\ntitle: Home\n---\n\nHi.\n").unwrap();
-    std::fs::write(root.join("sub/deep.tmd"), "---\ntitle: Deep\n---\n\nHi.\n").unwrap();
+    std::fs::write(
+        root.join("sub/math.tmd"),
+        "---\ntitle: Math\n---\n\nMath $x^2 = 1$.\n",
+    )
+    .unwrap();
     let ok = taliesin()
         .args(["build"])
         .arg(&root)
@@ -379,118 +377,26 @@ fn a_site_build_links_the_body_font_instead_of_inlining_160kb_of_base64() {
         String::from_utf8_lossy(&ok.stderr)
     );
 
-    let assets = std::fs::read_dir(out.join("_assets"))
+    let faces = std::fs::read_dir(out.join("_assets"))
         .expect("_assets dir")
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-
-    // All three faces ship as real files, content-hashed like every other shared asset.
-    let faces = assets
-        .iter()
         .filter(|n| n.ends_with(".woff2"))
-        .cloned()
         .collect::<Vec<_>>();
-    assert_eq!(
-        faces.len(),
-        3,
-        "the body roman, body italic and mono faces must each be their own file: {assets:?}"
-    );
-
-    let app_css_name = assets
-        .iter()
-        .find(|n| n.starts_with("app.") && n.ends_with(".css"))
-        .unwrap_or_else(|| panic!("no app.<hash>.css in {assets:?}"));
-    let app_css = std::fs::read_to_string(out.join("_assets").join(app_css_name)).unwrap();
-
-    // The point of the item: no base64 face inside the render-blocking sheet.
-    assert!(
-        !app_css.contains("data:font/woff2;base64,"),
-        "the body face must not be base64 inside app.css ({} bytes)",
-        app_css.len()
-    );
-    // ...and the @font-face rules still resolve, as SIBLING refs. A `url()` inside a
-    // stylesheet resolves against the STYLESHEET's url, not the page's, so a bare filename
-    // is correct from `_assets/` at every page depth — no `../` climb belongs here.
+    assert!(!faces.is_empty(), "the math page needs its KaTeX faces");
     for face in &faces {
-        assert!(
-            app_css.contains(&format!("url({face})")),
-            "app.css must reference {face} as a sibling: no `_assets/` prefix, no `../`"
-        );
+        assert!(face.starts_with("KaTeX_"), "a non-KaTeX web font: {face}");
     }
-    // Sanity floor on the saving. The sheet was measured at 224 KB raw with the faces in it.
-    assert!(
-        app_css.len() < 120_000,
-        "app.css is still font-sized: {} bytes",
-        app_css.len()
-    );
 
-    // The roman face is preloaded from the page, so its fetch starts beside the stylesheet
-    // instead of after it parses. Depth-adjusted, because THIS href is page-relative.
-    let index = std::fs::read_to_string(out.join("index.html")).unwrap();
-    let deep = std::fs::read_to_string(out.join("sub/deep.html")).unwrap();
-    // Match the body face's own stem, not the bare substring "normal": the mono face
-    // (`jetbrains-mono-latin-wght-normal.<hash>.woff2`) contains "normal" too, and
-    // `faces` is built from `read_dir`, whose order is not guaranteed, so a substring
-    // match here could silently select the mono face on some runs.
-    let roman = faces
-        .iter()
-        .find(|n| n.starts_with("literata-latin-wght-normal"))
-        .expect("a roman face");
-    assert!(
-        has_element(
-            &index,
-            "link",
-            &[
-                ("rel", "preload"),
-                ("as", "font"),
-                ("type", "font/woff2"),
-                ("href", &format!("_assets/{roman}")),
-                ("crossorigin", ""),
-            ]
-        ),
-        "a root page must preload the roman face"
-    );
-    assert!(
-        has_element(
-            &deep,
-            "link",
-            &[
-                ("href", &format!("../_assets/{roman}")),
-                ("crossorigin", "")
-            ]
-        ),
-        "a nested page's preload must climb: {deep:.0}"
-    );
-    // Preload only pays if it starts before the sheet it beats.
-    let (p, s) = (
-        deep.find("rel=\"preload\" as=\"font\"").expect("preload"),
-        deep.find("rel=\"stylesheet\"").expect("stylesheet"),
-    );
-    assert!(p < s, "the font preload must precede the stylesheet link");
-
-    // The single-file promise is untouched: `build <file.tmd>` is ONE file, so it inlines.
-    let solo = base.join("solo.html");
-    let ok = taliesin()
-        .args(["build"])
-        .arg(root.join("index.tmd"))
-        .arg(&solo)
-        .output()
-        .expect("standalone build");
-    assert!(
-        ok.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ok.stderr)
-    );
-    let one = std::fs::read_to_string(&solo).unwrap();
-    assert!(
-        one.contains("url(data:font/woff2;base64,"),
-        "a single-file build must still inline the face: it has no _assets/ to link"
-    );
-    assert!(
-        !one.contains(".woff2\" crossorigin"),
-        "a single-file build has nothing to preload"
-    );
+    for page in ["index.html", "sub/math.html"] {
+        let html = std::fs::read_to_string(out.join(page)).unwrap();
+        let preloads_font = taliesin_core::render::tags(&html).any(|t| {
+            t.name.eq_ignore_ascii_case("link")
+                && taliesin_core::render::attrs(&t)
+                    .any(|a| a.name.eq_ignore_ascii_case("as") && a.value == "font")
+        });
+        assert!(!preloads_font, "{page} preloads a font");
+    }
 }
 
 /// Item 137: `jslibs.js` (487 KB) and `katex.css` (369 KB) were written into every site
@@ -571,12 +477,11 @@ fn the_conditional_bundles_are_written_only_when_a_page_links_them() {
     );
 }
 
-/// T6, item 150's math sibling: the KaTeX sheet shipped its 20 faces as base64 inside the
+/// T6: the KaTeX sheet shipped its 20 faces as base64 inside the
 /// render-blocking `katex.<hash>.css` that every math page links: 369,346 B raw where the
 /// source woff2 total 259,792 B (base64 inflates ~33% and gzips poorly, so gzip roughly
-/// cancels the inflation and nothing more). A site build already ships the body faces as
-/// separate hashed files (item 150 above), so the math faces get the same treatment: the
-/// sheet drops to ~22 KB and a browser fetches only the faces a page's math actually uses.
+/// cancels the inflation and nothing more). A site build ships the math faces as
+/// separate hashed files, so the sheet drops to ~22 KB and a browser fetches only the faces a page's math actually uses.
 ///
 /// **Per-target, not global.** `build <file.tmd>` promises ONE self-contained file, so it
 /// must keep the base64; the last assertions are what stop a future change from "fixing"

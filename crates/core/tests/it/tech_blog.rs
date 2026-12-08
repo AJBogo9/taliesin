@@ -416,20 +416,9 @@ fn listing_card_titles_are_h2_on_the_real_blog_index() {
 /// same-origin PREFETCH rule (`render/page.rs`, `SPECULATION_RULES`), so what stays
 /// forbidden is the prerender: it runs a page's `{js}` cells on a hover.
 ///
-/// **This test used to end by asserting the page contains `@view-transition`, as proof
-/// that the site-level `css:` was still inlined.** That needle stopped proving anything
-/// the moment the rule moved into the bundled `base.css`, which every page inlines whole —
-/// it would have passed on a page with no `css:` at all, the standing inlined-asset trap.
-/// The blog's `custom.css` is gone with it (the 2026-07-11 audit's own prescription: its
-/// last live rule *belonged in* base.css), so there is no longer a `css:` claim to make
-/// here — and `css:` has not been a front-matter key since 2026-08-02, which
-/// `frontmatter.rs` pins directly.
-///
 /// **If one of the negative assertions below fails, suspect the bundled assets before the
-/// site config.** The same whole-page inlining cuts the other way: a *comment* in
-/// `base.css` or the JS payload that merely names a forbidden token fails this test with
-/// no config change at all. Not hypothetical — it happened while promoting
-/// `@view-transition` into `base.css`, whose comment named the two dropped mechanisms.
+/// site config.** Every page inlines `base.css` and the JS payload whole, so a *comment*
+/// there that merely names a forbidden token fails this test with no config change at all.
 #[test]
 fn blog_nav_prefetch_stack_stays_dropped() {
     let site = Site::discover(&corpus_dir().join("tech-blog"));
@@ -560,22 +549,7 @@ fn site_404_page_links_the_shared_bundle_in_a_build() {
         katex_css: "/_assets/katex.bbbb.css",
         app_js: "/_assets/app.cccc.js",
         jslibs_js: "",
-        font_preload: "/_assets/literata-latin-wght-normal.dddd.woff2",
     });
-    assert!(
-        has_tag(
-            &page,
-            "link",
-            &[
-                ("rel", "preload"),
-                ("as", "font"),
-                ("type", "font/woff2"),
-                ("href", "/_assets/literata-latin-wght-normal.dddd.woff2"),
-                ("crossorigin", "*")
-            ]
-        ),
-        "the body face is preloaded ahead of the sheet that would otherwise discover it"
-    );
     assert!(
         has_tag(
             &page,

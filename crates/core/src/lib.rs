@@ -55,11 +55,10 @@ pub use includes::single_doc_root;
 pub use minify::minify_css;
 pub use render::Severity;
 pub use render::{
-    AssetMode, Block, ExternalAssets, FONT_FILES, FONT_PRELOAD_NAME, KATEX_FONT_FILES, OutputMode,
-    PageParts, RenderedDoc, TOC_SPY_JS, assemble_html_page, core_enhance_js, escape_attr,
-    favicon_link, html_escape, js_cell_libs_js, katex_css_linked_fonts, render_doc_to_page,
-    render_document, render_document_scoped_with_site, render_single_doc, shared_site_css,
-    shared_site_css_linked_fonts, title_with_site_suffix,
+    AssetMode, Block, ExternalAssets, KATEX_FONT_FILES, OutputMode, PageParts, RenderedDoc,
+    TOC_SPY_JS, assemble_html_page, core_enhance_js, escape_attr, favicon_link, html_escape,
+    js_cell_libs_js, katex_css_linked_fonts, render_doc_to_page, render_document,
+    render_document_scoped_with_site, render_single_doc, shared_site_css, title_with_site_suffix,
 };
 pub use site::{DraftMode, Page, Site};
 pub use suggest::{closest, closest_of};

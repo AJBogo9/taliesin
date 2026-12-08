@@ -1537,13 +1537,11 @@ async fn build_one_page(
     let katex_css = asset_href(&page.url, &bundle.katex_css);
     let app_js = asset_href(&page.url, &bundle.app_js);
     let jslibs_js = asset_href(&page.url, &bundle.jslibs_js);
-    let font_preload = asset_href(&page.url, &bundle.font_preload);
     let ext = taliesin_core::ExternalAssets {
         app_css: &app_css,
         katex_css: &katex_css,
         app_js: &app_js,
         jslibs_js: &jslibs_js,
-        font_preload: &font_preload,
     };
     let html = site.page_html_external(page, &pass.doc, ext);
     // Offline-guarantee, per page: flag any external reference this page keeps, exactly like the
@@ -1605,8 +1603,6 @@ struct AssetBundle {
     katex_fonts: Vec<(String, &'static [u8])>,
     app_js: String,
     jslibs_js: String,
-    /// The roman body face, root-relative, for each page's `preload` (item 150).
-    font_preload: String,
 }
 
 /// The on-disk name inside `_assets/` for a root-relative asset href (`_assets/app.ab.css`
@@ -1707,31 +1703,10 @@ fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
         Ok(rel)
     };
 
-    // The body faces first: both stylesheets below reference them by hashed name, so their
-    // names have to exist before either sheet is hashed.
-    let mut font_hrefs: Vec<(&str, String)> = Vec::new();
-    let mut font_preload = String::new();
-    for (src_name, bytes) in taliesin_core::FONT_FILES {
-        let stem = src_name.strip_suffix(".woff2").unwrap_or(src_name);
-        let name = format!("{stem}.{:x}.woff2", fnv1a_bytes(bytes));
-        std::fs::write(dir.join(&name), bytes)?;
-        // The sheet references a SIBLING (both live in `_assets/`), so no path prefix: a
-        // `url()` resolves against the stylesheet, not the page. The preload href does the
-        // opposite and is depth-adjusted per page by `asset_href`.
-        //
-        // Matched by exact name, not `contains("normal")`: the mono's regular weight also
-        // contains "normal", so that scan matched either FONT_FILES entry depending on
-        // iteration order and could silently preload the wrong face.
-        if *src_name == taliesin_core::FONT_PRELOAD_NAME {
-            font_preload = format!("_assets/{name}");
-        }
-        font_hrefs.push((src_name, name));
-    }
-
     let app_css = named(
         "app",
         "css",
-        &taliesin_core::minify_css(&taliesin_core::shared_site_css_linked_fonts(&font_hrefs)),
+        &taliesin_core::minify_css(&taliesin_core::shared_site_css()),
     )?;
     let app_js = named("app", "js", &taliesin_core::core_enhance_js())?;
     // The KaTeX faces (T6, the math sibling of item 150): NAMED here because the math
@@ -1761,7 +1736,6 @@ fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
         katex_fonts,
         app_js,
         jslibs_js,
-        font_preload,
     })
 }
 
@@ -2124,13 +2098,11 @@ async fn build_site_async(
         let abs = |root_rel: &str| format!("/{root_rel}");
         let (app_css, katex_css) = (abs(&bundle.app_css), abs(&bundle.katex_css));
         let (app_js, jslibs_js) = (abs(&bundle.app_js), abs(&bundle.jslibs_js));
-        let font_preload = abs(&bundle.font_preload);
         let ext = taliesin_core::ExternalAssets {
             app_css: &app_css,
             katex_css: &katex_css,
             app_js: &app_js,
             jslibs_js: &jslibs_js,
-            font_preload: &font_preload,
         };
         let html = site.render_404_page_external(ext);
         // The generated 404 votes on the conditional blobs like any other emitted page

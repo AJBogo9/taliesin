@@ -21,6 +21,14 @@ are about to add a paragraph here, it belongs in one of those files instead.
 Each of these was filed as a backlog item and is not a task. Kept because deleting them costs a
 session to rediscover.
 
+- **The navigation fade (item 173) is cut (2026-12-08). Do not re-add `@view-transition`.** Reason:
+  owner: performance over analytics, everything should feel instant. Chrome keeps the old page on
+  screen until the new one paints, and the fade cost about 300 ms per click. A page change now
+  switches at once.
+- **The bundled web fonts are cut (2026-12-08). Do not re-add Literata, JetBrains Mono or any
+  `@font-face` for the body or code.** Reason: owner: performance over analytics, everything should
+  feel instant. They were 48 KB per first visit and caused a visible font swap. The body is
+  `Georgia, serif` and the code is `ui-monospace, monospace`. KaTeX's math fonts stay.
 - **A project `.svg` `logo:` is inlined, not an `<img>` (2026-12-08). Do not "simplify" it back.**
   The blog's logo carried its own two-palette `prefers-color-scheme` query, and WebKit answers
   that query as light inside an image document, so every iPhone in dark mode showed it black on
@@ -500,9 +508,9 @@ icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and th
 - **2026-07-31 reader affordances** (171, 172, 173, 56's backlinks half): live-HTTP mounts coverage,
   `publish --init`, the three C-READ/C-NAV affordances, and the first cross-chapter references either
   dogfooded book has carried. **Do not re-file C-READ-2's data half** (it is `{{< dataset >}}`, item
-  176) and **do not re-file 173**. `@view-transition` moved into `base.css` and
-  `corpus/tech-blog/custom.css` was deleted (finishing the 2026-07-11 audit's `#custom-css-mostly-dead`
-  prescription); **do not re-add the two dropped prefetch mechanisms.** *Reopened in part 2026-09-23:* the
+  176) and **do not re-file 173**. `corpus/tech-blog/custom.css` was deleted (finishing the
+  2026-07-11 audit's `#custom-css-mostly-dead` prescription); item 173's `@view-transition` was cut
+  2026-12-08 (see above); **do not re-add the two dropped prefetch mechanisms.** *Reopened in part 2026-09-23:* the
   drop's reason (redundant with hover previews) died with 762a75f8, so a site build ships its own
   same-origin `prefetch` rule (`render/page.rs` `SPECULATION_RULES`); instant.page and a `prerender`
   rule stay out.

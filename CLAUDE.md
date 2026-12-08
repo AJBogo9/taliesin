@@ -165,7 +165,7 @@ web-client/      browser scripts: client.js is the preview client (never ships i
                  build); toc-spy.js ships in built pages too
 corpus/          the real .tmd docs (the spec); cargo test renders them all
 notes/           backlog.md (open tasks) and DO-NOT-REBUILD.md, nothing else
-tools/           gates.sh, live-edit-bench/ (a workspace member), subset-fonts.sh
+tools/           gates.sh, live-edit-bench/ (a workspace member)
 ```
 
 `corpus/README.md` says what each test document exercises.

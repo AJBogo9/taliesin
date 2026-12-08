@@ -1,8 +1,8 @@
 //! Inline woff2 fonts into a stylesheet as `data:` URIs at build time, producing a
-//! single self-contained CSS string. Runs for two stylesheets: KaTeX's math fonts and
-//! the owned body typeface (`assets/css/fonts.css`). Each CSS lists woff2 first, so
-//! browsers use the embedded data URI and never request the woff/ttf fallbacks —
-//! rendered pages need no network and no sidecar assets. Also encodes the default
+//! single self-contained CSS string. Runs for KaTeX's math fonts only (the page's own
+//! faces are system fonts). The CSS lists woff2 first, so browsers use the embedded data
+//! URI and never request the woff/ttf fallbacks: rendered pages need no network and no
+//! sidecar assets. Also encodes the default
 //! favicon (`web-client/favicon.svg`) for the `data:` URI a page without one carries.
 
 use std::env;
@@ -67,11 +67,6 @@ fn main() {
         &root.join("assets/katex/katex.min.css"),
         &root.join("assets/katex/fonts"),
         "katex-inlined.css",
-    );
-    inline_woff2(
-        &root.join("assets/css/fonts.css"),
-        &root.join("assets/fonts"),
-        "fonts-inlined.css",
     );
     let favicon = root.join("../../web-client/favicon.svg");
     println!("cargo:rerun-if-changed={}", favicon.display());

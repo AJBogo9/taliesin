@@ -3089,7 +3089,6 @@ mod project_tests {
             katex_css: "_assets/katex.css",
             app_js: "_assets/app.js",
             jslibs_js: "_assets/jslibs.js",
-            font_preload: "",
         };
         site.page_html_external(page, &doc, assets)
     }
