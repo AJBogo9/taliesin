@@ -538,9 +538,10 @@ icons (cut 2026-12-04), the project-wide `bibliography:` (cut 2026-12-04) and th
   dogfooded book has carried. **Do not re-file C-READ-2's data half** (it is `{{< dataset >}}`, item
   176) and **do not re-file 173**. `corpus/tech-blog/custom.css` was deleted (finishing the
   2026-07-11 audit's `#custom-css-mostly-dead` prescription); item 173's `@view-transition` was cut
-  2026-12-08 (see above); **do not re-add the two dropped prefetch mechanisms.** *Reopened in part 2026-09-23:* the
+  2026-12-08 (see above); **do not re-add the two dropped prefetch mechanisms** (instant.page and CDN preconnects). *Reopened in part 2026-09-23:* the
   drop's reason (redundant with hover previews) died with 762a75f8, so a site build ships its own
-  same-origin `prefetch` rule (`render/page.rs` `SPECULATION_RULES`); instant.page stays out. The
+  same-origin `prefetch` rule (`render/page.rs` `SPECULATION_RULES`); instant.page and CDN
+  preconnects stay out. The
   rule became `prerender` on 2026-12-08 (see that entry above).
 - **2026-07-30 long-running cells** (175a + 175b): a cell is capped on **silence**
   (`TALIESIN_CELL_SILENCE`, default 600 s) instead of wall-clock, and a running cell **streams its

@@ -43,10 +43,10 @@ The other scripts under `crates/core/assets/js/` (`tali-js.js`, `hover-prefetch.
 
 Note that **author content can introduce its own CDN dependencies** outside
 Taliesin's control: a `{js}` cell may `import` from a CDN, and a project's `_site.yml`
-may add its own `<link rel="preconnect">` or `<script>`. The `three-scene` include does
-the first of those, importing `three` from esm.sh
-(`corpus/tech-blog/_includes/three-scene.tmd`). That is the author's choice, not
-shipped by Taliesin.
+may add its own `<link rel="preconnect">` or `<script>`. The `three-scene` include
+(`corpus/tech-blog/_includes/three-scene.tmd`) imports `three` from `/vendor/three@0.163.0/`,
+a path on the author's own site that the corpus does not contain. That is the author's
+choice, not shipped by Taliesin.
 No three.js bytes are redistributed under `crates/core/assets/`, which is why there is
 no attribution row for it above: nothing here is a copy, so no notice obligation
 attaches.

@@ -9,7 +9,7 @@ Module map:
 - `emit.rs`   per-block HTML (server-side highlight, the `code-fold` `<details>`)
 - `divs.rs`   `:::` fenced divs (callouts, the `column-page` width escape)
 - `figure.rs` numbered figures + captions
-- `theme.rs`  `theme_head`, the pre-paint script only (the `--tali-*` palettes are `assets/css/tokens.css` and `tokens-dark.css`)
+- `theme.rs`  `theme_head` and the preview's pre-paint script; also the built pages' script and head (`theme_head_for(mode)`) (the `--tali-*` palettes are `assets/css/tokens.css` and `tokens-dark.css`)
 - `extension/` shortcode expansion (`{{< input >}}`)
 - `client_lang.rs` the `{js}` cell: `is_client_lang`, `JS_CELL_MIME`, `JS_CELL_CLASS`, `has_js_cells`
 - `validate.rs` the closed body vocabularies (cell options, callout kinds, div classes) + did-you-mean

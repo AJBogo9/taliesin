@@ -57,7 +57,8 @@ crates/core      taliesin-core lib: parser (comrak + sourcepos) → block model 
     figure.rs        numbered figures + captions
     extension/       shortcode expansion: `{{< input >}}` only (`{{< include >}}` is
                      resolved a pass earlier). No format-extension mechanism, no `format:`
-    theme.rs         `theme_head`, the pre-paint script, and NOTHING ELSE. **Which
+    theme.rs         `theme_head`, the pre-paint script, and the built pages' script
+                     and head (`theme_head_for(mode)`): nothing else. **Which
                      palette paints is the reader's DEVICE**: `theme_head()` takes NO
                      argument, both palettes always ship, and there is **no author theme
                      control**. The `tali-theme` storage key is only the preview dev menu's

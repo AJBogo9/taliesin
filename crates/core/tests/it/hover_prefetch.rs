@@ -20,6 +20,7 @@ const sandbox = {{
   URL,
   location: {{ href: 'https://s/posts/a/#top', origin: 'https://s' }},
   navigator: {{}},
+  HTMLAnchorElement: class {{}},
   HTMLScriptElement: {{ supports: () => false }},
   document: {{
     head: {{ appendChild: (l) => appended.push(l) }},
@@ -38,12 +39,17 @@ const advance = (ms) => {{
   timers = timers.filter((t) => t.at > now);
   due.forEach((t) => t.f());
 }};
-const anchor = (href, extra) => Object.assign({{
-  href: new URL(href, 'https://s/posts/a/').href,
-  target: '',
-  hasAttribute: function (n) {{ return n in this.attrs; }},
-  attrs: {{}},
-}}, extra || {{}});
+const anchor = (href, extra) => {{
+  const svg = extra && extra.svg;
+  const a = svg ? {{}} : new sandbox.HTMLAnchorElement();
+  // an SVG <a> has an SVGAnimatedString for `href`, and is not an HTMLAnchorElement
+  return Object.assign(a, {{
+    href: svg ? {{ baseVal: href }} : new URL(href, 'https://s/posts/a/').href,
+    target: '',
+    hasAttribute: function (n) {{ return n in this.attrs; }},
+    attrs: {{}},
+  }}, extra || {{}});
+}};
 const target = (a) => ({{ closest: (sel) => (sel === 'a[href]' ? a : null) }});
 const hover = (href, ms, extra) => {{
   const a = anchor(href, extra);
@@ -77,6 +83,7 @@ hover('/posts/a/', 65);        // the current page
 hover('/posts/a/#later', 65);  // the current page, other hash
 hover('/dl', 65, { attrs: { download: '' } });
 hover('/blank', 65, { target: '_blank' });
+hover('/svg', 65, { svg: true }); // an SVG <a>: no throw, no prefetch
 hover('/short', 64);           // left before 65 ms
 touch('/tapped');              // no delay
 console.log(JSON.stringify(links()));

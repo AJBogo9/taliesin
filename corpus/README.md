@@ -70,15 +70,12 @@ the regression net.
 
 ## Two things worth knowing before you edit
 
-**The Three.js page needs the network, deliberately.**
+**The Three.js page needs files the corpus does not hold, deliberately.**
 `tech-blog/_includes/three-scene.tmd` `import()`s three.js, `OrbitControls` and
-`GLTFLoader` from `https://esm.sh` at *view* time, so `pca-geometry` does not draw its 3D
-figures offline, and the build says so per page. This is the corpus's own authored `{js}`,
-not something the tool injects, and it is the one place the corpus depends on a third
-party at view time. Taliesin vendors d3 and Observable Plot for exactly this
-reason, so vendoring three.js is the obvious symmetry. It is left undone on purpose, because it
-is ~600 kB plus an ESM bundling step, a `THIRD_PARTY.md` entry and a `crates/core/tests/it/repo.rs`
-version pin, which is a product decision rather than a bug fix.
+`GLTFLoader` from `/vendor/three@0.163.0/` at *view* time. Those files live in the blog's
+own `site/vendor/`, not in the corpus, so `pca-geometry` does not draw its 3D figures from
+the corpus alone. This is the corpus's own authored `{js}`, not something the tool injects.
+Taliesin ships no three.js: it is the blog's own vendored copy.
 
 **Every document must resolve its includes when built *alone*.**
 A single invoked document is confined to its own directory unless an `_site.yml` above it

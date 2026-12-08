@@ -25,7 +25,7 @@ const DARK_MEDIA: &str = "screen and (prefers-color-scheme: dark)";
 /// links. A light/dark pair (`img.tali-fig-light` straight followed by `img.tali-fig-dark`)
 /// becomes one `<picture>`; a lone `img.tali-fig` becomes a plain `<img>`. Both keep the
 /// light image's other attributes (`alt`, `title`, `data-*`, a `width`/`height` already
-/// stated) and gain the PNG's own `width`/`height` when absent, plus lazy loading.
+/// stated) and gain the PNG's own `width`/`height` when absent, plus lazy loading on every figure but the first.
 ///
 /// Anything else is left byte for byte: an image without the `tali-fig` class, a
 /// non-PNG `data:` URI, a dark image without its light partner, a PNG that does not decode.
@@ -36,6 +36,7 @@ pub fn externalize_figures(html: &str, store: &mut dyn FnMut(&[u8], &str) -> Str
     let mut out = String::with_capacity(html.len());
     let mut cursor = 0;
     let mut i = 0;
+    let mut placed = 0;
     while i < imgs.len() {
         let tag = &imgs[i];
         let Some(light) = Figure::read(tag) else {
@@ -51,9 +52,11 @@ pub fn externalize_figures(html: &str, store: &mut dyn FnMut(&[u8], &str) -> Str
                 .is_empty()
                 .then_some((dark, next.at + next.text.len()))
         });
+        // the first figure may sit in the first viewport: it loads at once, the rest lazily
+        let lazy = placed > 0;
         let (replacement, spliced_to, consumed) = match (&light.theme, dark) {
             (Theme::Light, Some((dark, dark_end))) => {
-                let img = light.img(store);
+                let img = light.img(store, lazy);
                 // matplotlib's tight bbox differs per theme, so the dark file has its own box.
                 // An author-stated size on the dark image wins, as it does on the light one.
                 let stated = |n: &str| {
@@ -70,7 +73,7 @@ pub fn externalize_figures(html: &str, store: &mut dyn FnMut(&[u8], &str) -> Str
                 );
                 (format!("<picture>{source}{img}</picture>"), dark_end, 2)
             }
-            (Theme::Plain, _) => (light.img(store), end, 1),
+            (Theme::Plain, _) => (light.img(store, lazy), end, 1),
             // A light or dark image alone has no partner for one plain `<img>` to stand for.
             _ => {
                 i += 1;
@@ -80,6 +83,7 @@ pub fn externalize_figures(html: &str, store: &mut dyn FnMut(&[u8], &str) -> Str
         out.push_str(&html[cursor..tag.at]);
         out.push_str(&replacement);
         cursor = spliced_to;
+        placed += 1;
         i += consumed;
     }
     out.push_str(&html[cursor..]);
@@ -127,7 +131,7 @@ impl<'a> Figure<'a> {
     }
 
     /// The `<img>` for this figure: its own attributes, the file as `src`.
-    fn img(&self, store: &mut dyn FnMut(&[u8], &str) -> String) -> String {
+    fn img(&self, store: &mut dyn FnMut(&[u8], &str) -> String, lazy: bool) -> String {
         let href = store(&self.bytes, "png");
         let mut img = format!("<img class=\"tali-fig\" src=\"{href}\"");
         let (mut has_w, mut has_h) = (false, false);
@@ -145,7 +149,10 @@ impl<'a> Figure<'a> {
             let (w, h) = png_size(&self.bytes).unwrap_or_default();
             img.push_str(&format!(" width=\"{w}\" height=\"{h}\""));
         }
-        img.push_str(" loading=\"lazy\" decoding=\"async\">");
+        if lazy {
+            img.push_str(" loading=\"lazy\"");
+        }
+        img.push_str(" decoding=\"async\">");
         img
     }
 }
@@ -231,7 +238,7 @@ mod tests {
         assert_eq!(get(img, "alt").as_deref(), Some("Plot"));
         assert_eq!(get(img, "width").as_deref(), Some("600"));
         assert_eq!(get(img, "height").as_deref(), Some("400"));
-        assert_eq!(get(img, "loading").as_deref(), Some("lazy"));
+        assert_eq!(get(img, "loading"), None, "the first figure is not lazy");
         assert_eq!(get(img, "decoding").as_deref(), Some("async"));
         // the pair stays inside its own container
         assert!(out.ends_with("</picture></div>"), "{out}");
@@ -283,8 +290,35 @@ mod tests {
                 .map(|a| a.value.into_owned())
         };
         assert_eq!(get("width").as_deref(), Some("30"));
-        assert_eq!(get("loading").as_deref(), Some("lazy"));
+        assert_eq!(get("loading"), None, "the first figure is not lazy");
+        assert_eq!(get("decoding").as_deref(), Some("async"));
         assert!(get("src").unwrap().starts_with("_assets/fig."));
+    }
+
+    #[test]
+    fn every_figure_after_the_first_is_lazy() {
+        let lone = format!(
+            "<img class=\"tali-fig\" alt=\"\" src=\"{}\">",
+            uri(&png(10, 10, 5))
+        );
+        let (out, _, _) = run(&format!(
+            "{}{}{lone}",
+            pair(&png(10, 10, 1), &png(10, 10, 2), ""),
+            pair(&png(10, 10, 3), &png(10, 10, 4), ""),
+        ));
+        let loading: Vec<_> = tags(&out)
+            .filter(|t| t.name == "img")
+            .map(|t| {
+                attrs(&t)
+                    .find(|a| a.name == "loading")
+                    .map(|a| a.value.into_owned())
+            })
+            .collect();
+        assert_eq!(
+            loading,
+            [None, Some("lazy".to_string()), Some("lazy".to_string())],
+            "{out}"
+        );
     }
 
     #[test]

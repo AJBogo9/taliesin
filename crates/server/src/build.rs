@@ -1708,13 +1708,10 @@ impl AssetBundle {
 /// return the (root-relative) filenames. Clears any stale `_assets/` first so old hashes
 /// do not accumulate across rebuilds.
 ///
-/// Two departures from "hash it and write it", both about weight:
-///
-/// * The body typeface's faces (item 150) are written **first**, because `app_css` now
-///   references them by hashed name and so cannot be hashed until those names exist.
-/// * The three conditional blobs are hashed here but **not** written, so a page has an
-///   href to link; [`AssetBundle::write_conditional`] then writes whichever ones a page
-///   actually did link (item 137).
+/// One departure from "hash it and write it", about weight: the three conditional blobs
+/// are hashed here but **not** written, so a page has an href to link;
+/// [`AssetBundle::write_conditional`] then writes whichever ones a page actually did link
+/// (item 137).
 fn write_asset_bundle(out: &Path) -> std::io::Result<AssetBundle> {
     use taliesin_core::hash::{fnv1a, fnv1a_bytes};
     let dir = out.join("_assets");

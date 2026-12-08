@@ -17,8 +17,9 @@
   /** @param {EventTarget | null} t @returns {string | null} the page URL to fetch, hash dropped */
   function pageUrl(t) {
     var a = t && /** @type {Element} */ (t).closest && /** @type {Element} */ (t).closest("a[href]");
-    if (!a) return null;
-    var el = /** @type {HTMLAnchorElement} */ (a);
+    // an SVG <a> matches too, but its `href` is not a string
+    if (!(a instanceof HTMLAnchorElement)) return null;
+    var el = a;
     if (el.hasAttribute("download") || el.target === "_blank") return null;
     var u = new URL(el.href);
     if (u.protocol !== "http:" && u.protocol !== "https:") return null;
